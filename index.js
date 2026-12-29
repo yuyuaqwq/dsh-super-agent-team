@@ -1,4 +1,5 @@
 import { TeamStore, TeamError } from './src/team-store.mjs'
+import { manageTick } from './src/tick.mjs'
 
 export const name = 'superteam'
 export const inject = ['tools', 'workingDirectory']
@@ -16,15 +17,35 @@ function stringParam(description) {
   return { type: 'string', description }
 }
 
+function toolOutput() {
+  return {
+    schema: { type: 'object', additionalProperties: true },
+    render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+  }
+}
+
+function applySessionTitle(ctx, agent, target) {
+  if (!target || !agent?.session) return
+  const titleService = typeof ctx.get === 'function' ? ctx.get('sessionTitle') : undefined
+  if (!titleService || typeof titleService.rename !== 'function') {
+    target.title_applied = false
+    return
+  }
+  try {
+    titleService.rename(agent.session, target.title)
+    target.title_applied = true
+  } catch (error) {
+    target.title_applied = false
+    target.title_error = error instanceof Error ? error.message : String(error)
+  }
+}
+
 function makeTool(ctx, definition) {
-  const tool = {
+  return {
     name: definition.name,
     description: definition.description,
     parameters: definition.parameters,
-    output: {
-      schema: { type: 'object', additionalProperties: true },
-      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
-    },
+    output: toolOutput(),
     async execute(args, exec) {
       try {
         const agent = exec.agent
@@ -32,27 +53,70 @@ function makeTool(ctx, definition) {
         const root = await ctx.workingDirectory.ensure(agent, exec.signal)
         const store = new TeamStore(root)
         const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
-        return await definition.run(store, input)
+        const sessionId = agent.session?.id ?? agent.id
+        const result = await definition.run(store, { ...input, sessionId }, { agent, exec })
+        if (definition.afterRun && result) await definition.afterRun(result, { agent, exec, store })
+        return result
       } catch (error) {
         if (error instanceof TeamError) throw new Error(error.message)
         throw error
       }
     },
   }
-  return tool
+}
+
+function makeTickTool(ctx, scheduleCtx) {
+  return {
+    name: 'superteam_tick',
+    description: 'Manage the long-term scheduled check-in for this project primary PM session. Call ensure ONLY when the user explicitly asks for long-term / scheduled / automatic / proactive follow-up of this project. Call status, pause, or disable when the user asks about, changes, or stops that schedule. Never call ensure, pause, or disable on your own initiative, and never call superteam_tick from a scheduled tick message. ensure creates or updates one recurring DSH schedule targeted at the current primary PM session; it does not work while DSH is not running. This tool is only available in the Superteam PM preset.',
+    parameters: objectSchema({
+      action: { type: 'string', enum: ['ensure', 'status', 'pause', 'disable'], description: 'ensure = create/update/resume the recurring check-in; status = inspect it; pause = temporarily stop it; disable = remove it.' },
+      every_minutes: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 10080,
+        description: 'For action=ensure: minutes between background check-ins, 1 through 10080. Omit to reuse the current interval, or 60 minutes when none exists.',
+      },
+    }, ['action']),
+    output: toolOutput(),
+    async execute(args, exec) {
+      try {
+        const agent = exec.agent
+        if (!agent) throw new Error('superteam_tick requires an agent context')
+        const root = await ctx.workingDirectory.ensure(agent, exec.signal)
+        const store = new TeamStore(root)
+        const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+        const sessionId = agent.session?.id ?? agent.id
+        return await manageTick({
+          schedule: scheduleCtx.schedule,
+          store,
+          args: input,
+          sessionId,
+          actorSessionId: sessionId,
+          signal: exec.signal,
+        })
+      } catch (error) {
+        if (error instanceof TeamError) throw new Error(error.message)
+        throw error
+      }
+    },
+  }
 }
 
 export function apply(ctx) {
   const tools = [
     makeTool(ctx, {
       name: 'superteam_status',
-      description: 'Read the Super Agent Team ledger for this workspace. Initializes .super-team on first use. Returns the project goal, role memory stats, PM memory, ready work and delivery packets, active claims, and tasks waiting for a human. Call this first and after every completion. This tool exists only in the Superteam PM preset.',
+      description: 'Read the Super Agent Team ledger for this workspace and bind this session as the project long-term PM headquarters on first use. Returns office status (is_primary_pm, pm_session_id, title, tick), project goal, role memory stats, PM memory, ready work/delivery, active claims, and tasks waiting for a human. Call this first and after every completion. If office.is_primary_pm is false, do not mutate team state: another session is the project primary PM. This tool exists only in the Superteam PM preset.',
       parameters: objectSchema({}),
-      run: (store) => store.status(),
+      run: (store, args) => store.status(args),
+      afterRun: (result, { agent }) => {
+        if (result.office?.newly_bound) applySessionTitle(ctx, agent, result.office)
+      },
     }),
     makeTool(ctx, {
       name: 'superteam_task_create',
-      description: 'Create a task for the team. The PM supplies title, objective, concrete acceptance criteria, and optionally an ordered list of assignable role ids in steps. The default flow is planner -> developer -> tester -> auditor. A goal argument, when supplied, updates the project goal. The PM should delegate the work instead of implementing it itself.',
+      description: 'Add a task to the project team queue. In the same long-lived PM session the user may keep assigning new requests; each request becomes a task in the ledger with title, objective, concrete acceptance criteria, and optional ordered assignable role ids in steps. The default flow is planner -> developer -> tester -> auditor unless the project config overrides it. A goal argument, when supplied, updates the project goal. The PM should delegate the work instead of implementing it itself.',
       parameters: objectSchema({
         title: stringParam('Short task title.'),
         objective: stringParam('What should be achieved and why.'),
@@ -60,7 +124,7 @@ export function apply(ctx) {
         steps: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Ordered assignable role ids, for example ["planner","developer","tester","auditor"]. Omit to use the default flow for the configured roles.',
+          description: 'Ordered assignable role ids, for example ["planner","developer","tester","auditor"]. Omit to use the configured default flow.',
         },
         priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'Task priority. Defaults to normal.' },
         context: stringParam('Additional constraints, relevant paths, or background.'),
@@ -69,7 +133,7 @@ export function apply(ctx) {
           items: { type: 'string' },
           description: 'Advisory workspace-relative paths the task may touch.',
         },
-        goal: stringParam('Optional overall project goal; stores it in the team ledger when provided.'),
+        goal: stringParam('Optional overall project goal; stores it in the project ledger when provided.'),
       }, ['title', 'objective', 'acceptance']),
       run: (store, args) => store.taskCreate(args),
     }),
@@ -133,8 +197,23 @@ export function apply(ctx) {
       }, ['role', 'action']),
       run: (store, args) => store.memory(args),
     }),
+    makeTool(ctx, {
+      name: 'superteam_adopt_session',
+      description: 'Move the project long-term PM headquarters to this session. Only call after the user explicitly confirms they want to move or replace the project primary PM session (for example, the old PM session is lost). Requires confirm=true. It refuses while a task is active/delivering; there must be no active work. If a tick schedule existed, call superteam_tick(action="ensure", every_minutes=...) afterwards to retarget it to this session without creating a duplicate.',
+      parameters: objectSchema({
+        confirm: { type: 'boolean', description: 'Must be true; only after the user explicitly confirms moving the project headquarters to this session.' },
+        reason: stringParam('Optional short reason supplied by the user for moving the headquarters.'),
+      }, ['confirm']),
+      run: (store, args) => store.adoptSession(args),
+      afterRun: (result, { agent }) => {
+        if (result.adopted || result.already_primary) applySessionTitle(ctx, agent, result)
+      },
+    }),
   ]
   for (const tool of tools) {
     ctx.effect(() => ctx.tools.register(tool))
   }
+  ctx.inject(['schedule'], (scheduleCtx) => {
+    scheduleCtx.effect(() => scheduleCtx.tools.register(makeTickTool(ctx, scheduleCtx)))
+  })
 }

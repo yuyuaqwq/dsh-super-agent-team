@@ -414,6 +414,7 @@ export class TeamStore {
     this.dir = path.join(this.root, TEAM_DIR)
     this.configFile = path.join(this.dir, 'config.json')
     this.stateFile = path.join(this.dir, 'state.json')
+    this.officeFile = path.join(this.dir, 'office.json')
     this.eventsFile = path.join(this.dir, 'events.jsonl')
     this.boardFile = path.join(this.dir, 'BOARD.md')
     this.rolesDir = path.join(this.dir, 'roles')
@@ -522,6 +523,66 @@ export class TeamStore {
     return { config, state }
   }
 
+  _makeOffice(config, sessionId) {
+    const at = nowIso()
+    return {
+      schemaVersion: 1,
+      pmSessionId: typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : null,
+      title: `PM · ${String(config.project.name).slice(0, 70)}`,
+      createdAt: at,
+      updatedAt: at,
+      lastSeenAt: at,
+      tick: null,
+    }
+  }
+
+  async _readOfficeUnsafe() {
+    const office = await this._readJson(this.officeFile, () => null)
+    if (office === null) return null
+    if (typeof office !== 'object' || Array.isArray(office) || office.schemaVersion !== 1) {
+      throw new TeamError('OFFICE_INVALID', '.super-team/office.json is malformed or has an unsupported schemaVersion')
+    }
+    if (office.pmSessionId !== null && typeof office.pmSessionId !== 'string') {
+      throw new TeamError('OFFICE_INVALID', '.super-team/office.json pmSessionId must be a string or null')
+    }
+    return office
+  }
+
+  async _ensureOfficeUnsafe(config, sessionId) {
+    const normalizedSessionId = typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : undefined
+    let office = await this._readOfficeUnsafe()
+    let newlyBound = false
+    if (office === null) {
+      office = this._makeOffice(config, normalizedSessionId)
+      await this._writeJson(this.officeFile, office)
+      newlyBound = Boolean(normalizedSessionId)
+    } else if (!office.pmSessionId && normalizedSessionId) {
+      const at = nowIso()
+      office.pmSessionId = normalizedSessionId
+      office.updatedAt = at
+      office.lastSeenAt = at
+      await this._writeJson(this.officeFile, office)
+      newlyBound = true
+    }
+    return { office, newlyBound }
+  }
+
+  _assertPrimarySession(office, sessionId) {
+    const normalizedSessionId = typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : undefined
+    if (!normalizedSessionId || !office.pmSessionId || office.pmSessionId === normalizedSessionId) return
+    throw new TeamError(
+      'NOT_PRIMARY_PM',
+      `this project already has a long-term PM session: ${office.pmSessionId} (${office.title}). Do not change team state from a different session. Return to that session; only if the user explicitly confirms moving the project headquarters to this session may you call superteam_adopt_session with confirm=true.`,
+    )
+  }
+
+  async _requirePrimaryUnsafe(config, args) {
+    const sessionId = typeof args.sessionId === 'string' && args.sessionId.trim() ? args.sessionId.trim() : undefined
+    const { office } = await this._ensureOfficeUnsafe(config, sessionId)
+    this._assertPrimarySession(office, sessionId)
+    return office
+  }
+
   async _appendEvent(event) {
     const entry = { at: nowIso(), ...event }
     await fs.appendFile(this.eventsFile, `${JSON.stringify(entry)}\n`, 'utf8')
@@ -586,9 +647,20 @@ export class TeamStore {
     await this._writeFileAtomic(this.boardFile, lines.join('\n'))
   }
 
-  async status() {
+  async status(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
+      const sessionId = typeof args.sessionId === 'string' && args.sessionId.trim() ? args.sessionId.trim() : undefined
+      const { office, newlyBound } = await this._ensureOfficeUnsafe(config, sessionId)
+      const isPrimaryPm = !sessionId || !office.pmSessionId || office.pmSessionId === sessionId
+      if (sessionId && isPrimaryPm) {
+        const at = nowIso()
+        const lastSeen = Date.parse(office.lastSeenAt)
+        if (!Number.isFinite(lastSeen) || Date.now() - lastSeen > 60000) {
+          office.lastSeenAt = at
+          await this._writeJson(this.officeFile, office)
+        }
+      }
       const activeExists = state.tasks.some(task => ['active', 'delivering'].includes(task.status))
       const active = state.tasks.filter(task => ['active', 'delivering'].includes(task.status)).map(task => {
         const kind = task.active?.kind ?? (task.status === 'delivering' ? 'delivery' : 'work')
@@ -675,6 +747,17 @@ export class TeamStore {
           name: config.project.name,
           goal: config.project.goal,
         },
+        office: {
+          title: office.title,
+          pm_session_id: office.pmSessionId,
+          is_primary_pm: isPrimaryPm,
+          newly_bound: newlyBound,
+          last_seen_at: office.lastSeenAt,
+          tick: office.tick ?? null,
+          warning: isPrimaryPm
+            ? null
+            : `This workspace already has a long-term PM session: ${office.pmSessionId} (${office.title}). Do not create or modify team state from this session. Continue in the primary session; only after the user explicitly confirms moving the project headquarters here may you call superteam_adopt_session with confirm=true.`,
+        },
         roles: Object.entries(config.roles).map(([role, def]) => ({
           role,
           name: def.name,
@@ -708,6 +791,7 @@ export class TeamStore {
   async taskCreate(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
       const title = assertString(args.title, 'title', { max: 300 })
       const objective = assertString(args.objective, 'objective', { max: 12000 })
       const acceptance = assertString(args.acceptance, 'acceptance', { max: 12000 })
@@ -774,6 +858,7 @@ export class TeamStore {
   async claim(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
       const taskId = assertString(args.task_id, 'task_id')
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
@@ -840,6 +925,7 @@ export class TeamStore {
   async complete(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
       const taskId = assertString(args.task_id, 'task_id')
       const token = assertString(args.token, 'token')
       const outcome = args.outcome
@@ -959,6 +1045,7 @@ export class TeamStore {
   async deliver(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
       const taskId = assertString(args.task_id, 'task_id')
       const token = assertString(args.token, 'token')
       const report = assertString(args.report, 'report', { max: 30000 })
@@ -1004,6 +1091,7 @@ export class TeamStore {
   async escalate(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
       const taskId = assertString(args.task_id, 'task_id')
       const question = assertString(args.question, 'question', { max: 6000 })
       const options = assertStringArray(args.options, 'options', { maxItems: 8 })
@@ -1029,6 +1117,7 @@ export class TeamStore {
   async resume(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
       const taskId = assertString(args.task_id, 'task_id')
       const answer = assertString(args.answer, 'answer', { max: 12000 })
       const task = state.tasks.find(item => item.id === taskId)
@@ -1055,6 +1144,7 @@ export class TeamStore {
   async memory(args = {}) {
     return this._lock(async () => {
       const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
       const roleId = assertString(args.role, 'role')
       this._role(config, roleId)
       const action = args.action
@@ -1077,6 +1167,79 @@ export class TeamStore {
       const next = `${memoryHeader(roleId, role)}${content}\n`
       await this._writeFileAtomic(file, next)
       return { role: roleId, action: 'replace', replaced: true, chars: countChars(next) }
+    })
+  }
+
+  async adoptSession(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
+      if (args.confirm !== true) {
+        throw new TeamError('CONFIRMATION_REQUIRED', 'moving the project PM session requires explicit user confirmation and confirm=true')
+      }
+      const active = state.tasks.find(task => ['active', 'delivering'].includes(task.status))
+      if (active) {
+        throw new TeamError('ACTIVE_TASK', `task ${active.id} is ${active.status}; finish or block it before moving the project PM session`)
+      }
+      let office = await this._readOfficeUnsafe()
+      if (office === null) office = this._makeOffice(config, sessionId)
+      const previous = office.pmSessionId
+      if (previous === sessionId) {
+        return {
+          adopted: false,
+          already_primary: true,
+          pm_session_id: sessionId,
+          title: office.title,
+          note: 'This session is already the primary PM session for the project.',
+        }
+      }
+      const at = nowIso()
+      office.pmSessionId = sessionId
+      office.updatedAt = at
+      office.lastSeenAt = at
+      await this._writeJson(this.officeFile, office)
+      await this._appendEvent({
+        event: 'pm_session_adopted',
+        role: 'pm',
+        previousSessionId: previous,
+        newSessionId: sessionId,
+      })
+      return {
+        adopted: true,
+        previous_pm_session_id: previous,
+        pm_session_id: sessionId,
+        title: office.title,
+        note: 'The project headquarters now points to this session. If a tick schedule existed, call superteam_tick(action="ensure", every_minutes=...) from this session so the existing schedule is retargeted here instead of creating a duplicate.',
+      }
+    })
+  }
+
+  async recordTick(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
+      const { office } = await this._ensureOfficeUnsafe(config, sessionId)
+      this._assertPrimarySession(office, sessionId)
+      const at = nowIso()
+      if (args.scheduleId === null || args.scheduleId === undefined || args.scheduleId === '') {
+        office.tick = null
+      } else {
+        const scheduleId = assertString(args.scheduleId, 'scheduleId', { max: 200 })
+        const everySeconds = Number.isInteger(args.everySeconds) && args.everySeconds >= 60
+          ? args.everySeconds
+          : (office.tick?.everySeconds ?? 3600)
+        const title = assertString(args.title, 'title', { required: false, max: 120 })
+        office.tick = {
+          scheduleId,
+          everySeconds,
+          title,
+          targetSessionId: sessionId,
+          updatedAt: at,
+        }
+      }
+      office.updatedAt = at
+      await this._writeJson(this.officeFile, office)
+      return office.tick
     })
   }
 }

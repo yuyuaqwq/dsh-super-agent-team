@@ -347,3 +347,78 @@ test('project config can change the default workflow without changing plugin cod
   assert.match(claim.instruction, /调研员/)
   assert.match(claim.instruction, /Collect evidence and report findings/)
 })
+
+test('binds one long-term PM session per project and rejects other sessions', async (t) => {
+  const { root, store } = await makeStore(t)
+  const first = await store.status({ sessionId: 'session-pm-a' })
+  assert.equal(first.office.is_primary_pm, true)
+  assert.equal(first.office.newly_bound, true)
+  assert.equal(first.office.pm_session_id, 'session-pm-a')
+  assert.match(first.office.title, /^PM · /)
+  await fs.access(path.join(root, TEAM_DIR, 'office.json'))
+
+  const second = await store.status({ sessionId: 'session-pm-b' })
+  assert.equal(second.office.is_primary_pm, false)
+  assert.equal(second.office.pm_session_id, 'session-pm-a')
+  assert.match(second.office.warning, /long-term PM session/)
+  await assert.rejects(
+    () => store.taskCreate({
+      sessionId: 'session-pm-b',
+      title: 'Rogue task',
+      objective: 'Should be rejected',
+      acceptance: 'Never created',
+      steps: ['developer'],
+    }),
+    (error) => error instanceof TeamError && /NOT_PRIMARY_PM/.test(error.message),
+  )
+  await assert.rejects(
+    () => store.adoptSession({ sessionId: 'session-pm-b', confirm: false }),
+    (error) => error instanceof TeamError && /CONFIRMATION_REQUIRED/.test(error.message),
+  )
+
+  const adopted = await store.adoptSession({ sessionId: 'session-pm-b', confirm: true })
+  assert.equal(adopted.adopted, true)
+  assert.equal(adopted.previous_pm_session_id, 'session-pm-a')
+  assert.equal(adopted.pm_session_id, 'session-pm-b')
+  const after = await store.status({ sessionId: 'session-pm-b' })
+  assert.equal(after.office.is_primary_pm, true)
+  await assert.rejects(
+    () => store.taskCreate({
+      sessionId: 'session-pm-a',
+      title: 'Old session task',
+      objective: 'Should be rejected',
+      acceptance: 'Never created',
+      steps: ['developer'],
+    }),
+    (error) => error instanceof TeamError && /NOT_PRIMARY_PM/.test(error.message),
+  )
+})
+
+test('does not move PM headquarters while a task is active', async (t) => {
+  const { store } = await makeStore(t)
+  await store.status({ sessionId: 'session-pm-a' })
+  await createTask(store, { sessionId: 'session-pm-a', steps: ['developer'] })
+  await store.claim({ task_id: 'T0001', sessionId: 'session-pm-a' })
+  await assert.rejects(
+    () => store.adoptSession({ sessionId: 'session-pm-b', confirm: true }),
+    (error) => error instanceof TeamError && /ACTIVE_TASK/.test(error.message),
+  )
+})
+
+test('records the long-term PM tick schedule on the office record', async (t) => {
+  const { store } = await makeStore(t)
+  await store.status({ sessionId: 'session-pm-a' })
+  const tick = await store.recordTick({
+    sessionId: 'session-pm-a',
+    scheduleId: 'schedule-1',
+    everySeconds: 1800,
+    title: 'Superteam tick · demo',
+  })
+  assert.equal(tick.scheduleId, 'schedule-1')
+  assert.equal(tick.everySeconds, 1800)
+  assert.equal(tick.targetSessionId, 'session-pm-a')
+  const status = await store.status({ sessionId: 'session-pm-a' })
+  assert.equal(status.office.tick.scheduleId, 'schedule-1')
+  const cleared = await store.recordTick({ sessionId: 'session-pm-a', scheduleId: null })
+  assert.equal(cleared, null)
+})

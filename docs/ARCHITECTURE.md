@@ -10,6 +10,8 @@
 - 有工作就推进，完成后主动交接下一岗；
 - 内部讨论/实现/返工不打扰用户；
 - 用户只面对 PM，最后拿到结果和证据；
+- 一个项目有且只有一个长期 PM 会话（指挥台），用户持续在同一会话里派活，而不是每个小需求新建会话；
+- PM 可以在后台按班次主动醒来检查待办，继续用户已经派发的工作，没事时不打扰用户；
 - 一套通用机制，别的项目可以复用，而不是写死《瓦伦提亚》；
 - 一件可发布的 DSH 插件。
 
@@ -20,6 +22,8 @@
 3. 用项目目录下的 `.super-team/` 作为团队长期事实来源：任务、步骤证据、反馈、记忆和交付报告全部落盘并跨会话保存。
 4. 用 `superteam_*` 工具实现一个带 token 校验、单活跃任务和失败预算的状态机，PM 负责推动状态机。
 5. 用项目级 `config.json` 做差异化：角色、默认步骤和记忆阈值都在配置里，不写死在核心代码里。
+6. 用 `office.json` 记录项目唯一的主 PM 会话；非主会话只能读状态，不能创建/领取/修改任务、记忆或值班调度。首次绑定时通过 DSH 的 `sessionTitle.rename` 把会话改名为 `PM · <项目名>`。
+7. 用 `superteam_tick` 管理当前主 PM 会话唯一一条 DSH 定时检查调度：有任务推进任务，没有任务极简收尾；调度依赖用户明确授权。
 
 ## 2. 为什么分成两个 preset
 
@@ -27,11 +31,12 @@
 
 这是唯一挂在用户会话上的入口。它拥有：
 
-- 团队工具：`superteam_status` / `_task_create` / `_claim` / `_complete` / `_deliver` / `_escalate` / `_resume` / `_memory`；
+- 团队工具：`superteam_status` / `_task_create` / `_claim` / `_complete` / `_deliver` / `_escalate` / `_resume` / `_memory` / `_adopt_session`；
+- `superteam_tick`（在 DSH schedule 服务存在时注册）：管理当前主 PM 会话的长期定时值班；
 - DSH 原生 `subagent`（默认子预设为 `superteam-worker`）；
-- 调度工具 `schedule_*`（需用户明确授权才创建定时任务）、文件/Shell、提问工具、Web 工具、压缩等。
+- DSH 自带调度工具 `schedule_*`（需用户明确授权才创建定时任务）、文件/Shell、提问工具、Web 工具、压缩等。
 
-PM 的 persona 是一份可执行的作业程序（SOP）：先读状态、建任务、领取步骤、用子代理执行、解析带标签的结果、更新账本、继续或交付。
+PM 的 persona 是一份可执行的作业程序（SOP）：先读状态、绑定指挥台、接活入队、领取步骤、用子代理执行、解析带标签的结果、更新账本、继续或交付；用户明确要求长期跟进时，用 `superteam_tick` 开启后台值班。
 
 ### `superteam-worker`（内部执行岗）
 
@@ -44,6 +49,38 @@ PM 的 persona 是一份可执行的作业程序（SOP）：先读状态、建�
 它保留完成工作需要的文件、Shell、Web、Todo、Jobs 和压缩工具。岗位身份不是几个不同的 preset，而是同一个 worker preset 接收工作包里的「岗位章程」。这样增加岗位（如研究员、运营、文档员）只需要改 `.super-team/config.json`，不用重新发插件。
 
 PM 启动子代理时直接使用 `superteam_claim` 返回的 `worker_name`（如 `dev-t0001-1`）和完整 `instruction` 作为 prompt；每个 worker 在一次任务后结束。DSH 会在 worker 结束时以完成通知唤醒空闲的 PM，PM 再去解析回复并领取下一步。
+
+## 2.1 长期 PM 指挥台与项目隔离
+
+DSH 的 Session 是对话窗口，模型不会把一个会话里的上下文自动带到另一个会话。为了让用户“长期只找一个 PM”，本插件把项目长期身份放在工作区文件里，而不是放在某次对话历史里：
+
+- `.super-team/office.json` 保存 `pmSessionId`、会话标题和值班调度记录；
+- `superteam_status` 首次以某个会话调用时，如果 `pmSessionId` 为空，就把当前会话绑定为主 PM；之后的调用返回 `office.is_primary_pm`、`office.pm_session_id`、`office.title` 和 `office.warning`；
+- 所有会修改状态的方法（`taskCreate` / `claim` / `complete` / `deliver` / `escalate` / `resume` / `memory` / `recordTick`）都检查当前会话是否是主 PM；不是则抛出 `NOT_PRIMARY_PM`，工具返回明确错误，PM 被告知回到原会话；
+- `superteam_adopt_session(confirm=true)` 允许在用户明确确认后迁移指挥台。插件会在存在 `active` / `delivering` 任务时拒绝迁移，以免一个正在运行的任务被两个 PM 干扰；迁移后旧会话自动失去写权限；
+- office 标题由插件在首次绑定/迁移时通过 DSH `sessionTitle` 服务设为 `PM · <项目名>`（如果服务可用），便于在侧边栏识别和置顶。
+
+这个机制让“一个项目一个 PM”成为可机检的约束，而不是仅靠用户自觉。它也意味着：如果用户不小心为新需求新建了会话，新会话 PM 不会悄悄建立第二个账本控制者，而是会提示回到原指挥台。
+
+### 2.2 后台值班（主动推进）
+
+`superteam_tick` 在 [`src/tick.mjs`](../src/tick.mjs) 中实现，通过 DSH 的 `ctx.schedule` 服务操作 Host 的定时任务：
+
+- `ensure`：如果当前主 PM 会话尚无值班调度，就以 `target = { kind: 'session', sessionId: 当前主 PM }`、`timing = { kind: 'every', every_seconds: N*60 }` 创建一条标题为 `Superteam tick · <项目名>` 的任务；如果已有（`office.tick.scheduleId` 或匹配标题/目标的当前会话调度），就更新它的频率、重设目标为当前会话并启用，不产生重复条目；
+- `status`：返回 DSH 中该调度的实时状态、频率和下一次触发时间；
+- `pause`：把调度设为 `active:false`，保留历史；
+- `disable`：删除该调度并清掉 `office.tick`；
+- 迁移指挥台后，在新会话重新 `ensure` 会把旧调度编辑重定向到新会话，而不是新建第二条。
+
+值班的 prompt 是一个固定的后台检查指令，明确要求 PM：
+
+1. 先 `superteam_status`，非主会话安静结束；
+2. 有 ready 工作或待交付任务时按正常闭环推进；
+3. 有 active 时只在收到完成通知或认领已过期时继续，不重复派单；
+4. 有 `needs_human` 时不重复追问、不替用户回答；
+5. 没有 ready/active 且没有新用户输入时，要求模型直接安静结束，不新建任务、不调度、不输出“NO_WORK”或进度消息；模型偶尔仍可能留下一条极短的收尾文本，这不影响状态，也不会生成任务或调度变更。
+
+DSH 的定时任务只在 DSH 进程运行时触发；电脑睡眠或 DSH 退出时不会工作，重启后只投最近一次错过的触发。这些都是平台行为，插件在用户文档里明确说明。
 
 ## 3. 任务状态机
 
@@ -183,6 +220,7 @@ MEMORY: ... (none if none)
 
 - `.super-team/BOARD.md`：每次保存状态后重新渲染。包含项目名、目标、进行中、待开始、待用户决定、待 PM 交付、最近交付、角色和记忆位置。它是生成物，不要手改。
 - `.super-team/events.jsonl`：只追加的结构化事件（task_created、claimed、step_completed、escalated、resumed、delivery_claimed、delivered 等）；用于审计和排障，不参与状态决策。
+- `.super-team/office.json`：项目主 PM 会话的绑定（`pmSessionId`、标题）和值班调度记录（`tick.scheduleId`、`everySeconds`、目标会话）。
 - `.super-team/deliveries/Txxxx.md`：PM 最终交付报告正文，含交付时间、目标、步骤顺序和报告。
 - `.super-team/state.json`：唯一状态源。schemaVersion 目前为 1。
 
@@ -190,9 +228,10 @@ MEMORY: ... (none if none)
 
 - **Agent Preset**：`cordis.patch.yml` 插入 `preset-superteam` 和 `preset-superteam-worker` 两行，包名分别为 `@deepseek-ai/dsh-agent-preset`，preset id 为 `superteam` / `superteam-worker`。安装本 bundle 后，新建会话的预设列表就会出现「超级团队」。
 - **工具注册**：`index.js` 导出 `name`, `inject = ['tools','workingDirectory']`, `apply(ctx)`。`apply` 为每个 `superteam_*` 工具注册完整 schema 和 execute；通过 `ctx.workingDirectory.ensure(agent, signal)` 取得当前 agent 的工作目录，保证操作和会话所在项目一致。
+- **会话身份与标题**：工具把 `exec.agent.session.id` 注入各 store 方法；主 PM 绑定首次建立后，`index.js` 可选地调用 DSH `sessionTitle.rename(agent.session, title)` 把会话标题设为 `PM · <项目名>`（若服务不可用则记录 `title_applied: false`，不影响功能）。
 - **子代理**：PM 预设挂载 `@deepseek-ai/dsh-tool-subagent`，配置 `provider: spawn`、`toolName: subagent`、`agentPreset: superteam-worker`。worker 默认继承 PM 当前模型与限额。
 - **完成通知**：DSH 子代理运行时在 worker 结束后向休眠的 PM 投递完成通知并唤醒它，因此不需要轮询，也不需要额外守护进程来推进当前任务。
-- **定时任务**：PM 预设挂载 `@deepseek-ai/dsh-tool-schedule`。是否创建、修改定时任务由 PM 按用户明确授权决定；worker 没有这个工具。定时任务的投递和执行由 DSH 进程负责，DSH 不在运行时不会触发。
+- **定时任务**：`superteam-core` 通过 `ctx.inject(['schedule'], ...)` 在 schedule 服务存在时注册 `superteam_tick`；它直接调用 `ctx.schedule.create/edit/view/list`，以当前主 PM 会话为 target 创建/更新唯一一条 `every` 调度。PM 预设同时挂载 `@deepseek-ai/dsh-tool-schedule`，用于兜底或用户直接管理日程；worker 没有这两个入口。是否创建、修改定时任务由 PM 按用户明确授权决定；定时任务的投递和执行由 DSH 进程负责，DSH 不在运行时不会触发。
 - **界面**：当前版本不注册新的 Web 客户端页面；使用 DSH 自带会话界面、子代理面板和生成的 Markdown 看板。
 
 ## 8. 安全设计
@@ -204,20 +243,23 @@ MEMORY: ... (none if none)
 - 步骤结果和反馈全部落盘，PM 必须逐岗交付证据；交付报告引用实际结果。
 - PM 提示词和 worker 工作包都包含危险操作（push、部署、删除、付费、改凭据等）需用户确认或报告的约束。
 - 单活跃任务约束防止同项目多 worker 并发改文件。
+- 主 PM 会话绑定在 store 层强制检查：非主会话的写操作直接报 `NOT_PRIMARY_PM`；迁移指挥台需要 `confirm=true` 且无活跃任务。
+- `superteam_tick` 只操作当前主 PM 会话对应的调度；它不会修改其他会话或用户的其他定时任务。
 - `engines.dsh` 声明兼容版本（`^0.4.0-rc.1`），安装时不兼容会被拒绝。
 
 ### 未实现 / 需要注意
 
 - 没有操作系统级目录权限隔离；worker 继承会话权限（本机默认 `workspace-write`）。
-- 没有跨进程文件锁；不要在两个 DSH 进程/两个会话里同时运行同一项目的两个 PM 会话。
+- 没有跨进程文件锁；不要在两个 DSH 进程里同时运行同一项目的两个 PM 会话。插件能阻止同进程内第二个 PM 会话写入，但无法约束外部进程直接改 `.super-team/` 文件。
 - 没有“按岗位绑定不同模型”的 UI；所有 worker 继承 PM 模型。
 - 没有自动 Git commit/push；所有代码改动留在工作区，由你或团队后续显式处理。
 - 定时任务的额度消耗、DSH 在线状态由 DSH 平台决定；插件不会保证 DSH 重启后补齐全部错过触发（DSH 只投最近一次）。
+- 后台检查必须唤醒一次模型来读取状态；即使无工作，也会产生一次很小的模型请求。默认 60 分钟频率是成本/响应速度的折中，可按需调整。
 - 没有对模型输出标签做防注入级安全解析；PM 提示词要求它严格解析并如实记录失败，关键判断仍应结合工作区检查（例如 `git diff` 和测试结果）。
 
 ## 9. 验证与测试
 
-单元测试位于 `test/core.test.mjs`（Node 内置 `node:test`，无需 npm 依赖）：
+单元测试位于 `test/core.test.mjs` 和 `test/tick.test.mjs`（Node 内置 `node:test`，无需 npm 依赖，共 20 项）：
 
 - 初始化账本、默认角色、记忆文件、看板；
 - 完整四步 + 交付流程，交付文件内容；
@@ -231,6 +273,8 @@ MEMORY: ... (none if none)
 - 并发 taskCreate 序列化；
 - 任务创建对角色/步骤的校验；
 - 可配置的 `settings.defaultSteps` 与自定义岗位。
+- 主 PM 会话绑定、副会话写操作被拒绝、显式 adopt 与活跃任务时的迁移拒绝、值班调度记录；
+- `superteam_tick` 的 `ensure/status/pause/disable`、单调度去重、无工作安静提示、副会话拒绝，以及迁移后重定向旧调度而不重复创建（用 fake schedule 服务验证）。
 
 隔离 DSH 实例的系统验证（手工执行，不属于自动测试）：
 
@@ -239,10 +283,14 @@ MEMORY: ... (none if none)
 3. 在临时工作区创建 `agentPreset: superteam` 的会话，通过 API 发送任务：创建 `hello.txt` 内容为 `Hello from the superteam`，用 developer + tester 两步；
 4. 观察 PM 自动创建任务、派出 `dev-t0001-1`，worker 完成后 PM 被自动唤醒，再派出 `qa-t0001-1`，最终 `.super-team/deliveries/T0001.md` 写入且任务状态 `delivered`；
 5. 检查岗位记忆：developer 和 tester 各自写入了不同的经验；再创建开发任务时，工作包含有 developer 旧记忆而不含 tester 记忆。
+6. 第二次真实模型验证：只使用 `developer` 步骤，PM 交付并写入 PM 自己的长期记忆。
+7. v0.2 长期值班验证：真实模型收到“长期跟进、每 1 分钟检查一次”后，`office.json` 绑定主 PM 会话并将会话标题设为 `PM · superteam-longterm-demo`，`office.tick` 记录了处于 active 的 DSH `every` 调度（60 秒）；等待后观察到 DSH `lastDelivery` 实际投递，PM 被自动唤醒并检查账本，未创建任务、未修改调度。空检查时 PM 仍可能在 PM 会话里留下一条极短的收尾记录（例如“本轮值班检查无待处理事项”），不会作为独立结果推送给用户；完全零输出需要后续增加 Host 端条件唤醒。
+8. v0.2 主会话隔离验证：在同一项目创建第二个 `superteam` 会话并要求派活/开启值班，真实模型读取到已有主 PM 的 `office` 后拒绝了写操作，提示用户回到原指挥台；`office.pmSessionId` 未变，`state.json` 任务数仍为 0。
 
 ## 10. 二次开发指引
 
 - 改任务状态机：编辑 `src/team-store.mjs`，并更新 `test/core.test.mjs`。
+- 改长期值班/定时逻辑：编辑 `src/tick.mjs` 和 `test/tick.test.mjs`；`index.js` 里的 `superteam_tick` 通过 `scheduleCtx.schedule` 调用它。
 - 改工具描述或参数：编辑 `index.js` 里的参数/描述；注意 PM 的 persona 在 `cordis.patch.yml` 中引用这些工具。
 - 改角色默认章程：`src/team-store.mjs` 的 `DEFAULT_ROLE_DEFS`；项目级覆盖在 `.super-team/config.json`。
 - 改 PM 工作规则：`cordis.patch.yml` 的 `preset-superteam` persona；改 worker 通用规则：`preset-superteam-worker` persona。

@@ -1,20 +1,26 @@
 # Super Agent Team
 
-A reusable **DeepSeek Harness (DSH)** bundle that gives a project a small company of AI roles: fixed job descriptions, private long-term memory per role, automatic handoffs, independent review and a durable task ledger. You talk only to the PM; the PM delegates work and returns the final result, the evidence and any decision that needs you.
+A reusable **DeepSeek Harness (DSH)** bundle that gives a project a small company of AI roles: fixed job descriptions, private long-term memory per role, automatic handoffs, independent review and a durable task ledger. You talk only to the PM; the PM delegates work and returns the final result, evidence and any decisions that need you.
 
-Current version: `0.1.0`. Verified on DSH `0.4.0-rc.1` with a real-model end-to-end run.
+**Core model: one project = one long-lived PM headquarters session.** Create that session once for a project, then keep assigning work and asking questions in the same session. The PM keeps the project's task queue, role memories and delivery history, and can wake itself periodically to advance work or check for follow-ups.
+
+Current version: `0.2.0`. Verified on DSH `0.4.0-rc.1` with real-model end-to-end runs and a real scheduled wake-up test.
+Repository: <https://github.com/yuyuaqwq/dsh-super-agent-team>
 
 ## What it gives you
 
-- **Fixed roles, not ad-hoc helpers**: PM, planner, developer, tester, auditor.
-- **One private memory per role**, under `.super-team/roles/<role>/memory.md`, shared across sessions in the same project and isolated between roles and projects.
+- **One long-term PM per project**: on first use the PM session is bound as the project's headquarters (`office.json`) and renamed to `PM · <project name>`. Other sessions cannot mutate the team ledger.
+- **Ongoing task intake**: every request you send in that same session becomes a queued task; the PM delivers finished tasks and keeps going through already-assigned work.
+- **Fixed roles**: PM, planner, developer, tester, auditor.
+- **Private role memory**: `.super-team/roles/<role>/memory.md`, shared across sessions in the same project and isolated between roles and projects.
 - **Event-driven handoffs**: when a worker finishes, DSH wakes the PM; the PM claims the next step and dispatches the next role automatically:
   `planner -> developer -> tester -> auditor -> PM delivery`.
-- **Independent verification**: tester and auditor are separate workers. They must supply real files/commands/test evidence; rejected work goes back to development with the evidence attached.
-- **Human gates**: repeated failures or real blockers stop the task and ask you one concrete question; your answer resumes the flow.
-- **One active task per project**: prevents two workers from editing the same repository concurrently.
-- **Durable state**: the board, task state, step results, feedback and final delivery reports survive restarts.
-- **Optional scheduled follow-ups**: after you explicitly ask for continuous/scheduled follow-up, the PM can create a DSH schedule. DSH requires explicit user authorization for scheduled tasks, so the plugin never creates one silently. Tasks in progress advance automatically without a schedule; a schedule is only for waking the team later when the session is idle.
+- **Independent verification**: tester/auditor workers must supply real files/commands/test evidence; rejected work goes back to development with the evidence attached.
+- **Human gates**: repeated failures or real blockers stop the task with one concrete question; your answer resumes the flow.
+- **Proactive scheduled check-ins**: after you explicitly ask for long-term follow-up, the PM attaches one recurring DSH schedule to this long-lived PM session through `superteam_tick`. It advances ready work; when there is nothing to do it closes briefly without creating tasks.
+- **One active task per project**: prevents concurrent workers from editing the same repository.
+- **Durable state**: board, task state, step evidence, feedback and delivery reports survive restarts.
+- **PM as your only interface**: only decisions, real blockers and final deliveries reach you.
 
 ## Install
 
@@ -22,51 +28,76 @@ Requires DeepSeek Harness `0.4.0-rc.1` (or a compatible 0.4.x) with subagents an
 
 ### From a local folder
 
-Open DSH **Plugins**, add/install a plugin from a local directory and select this folder. On a non-managed CLI profile you can also run:
+Open DSH **Plugins**, add/install a plugin from a local directory and select this folder. On a non-managed CLI profile:
 
 ```bash
 dsh plugin --profile <profile> add link:/absolute/path/to/dsh-super-agent-team
 ```
 
-The Desktop `desktop` profile is managed by Electron; install through the Plugins UI there. There is no build step and no runtime dependency.
-
-### From GitHub
-
-Push this directory to a GitHub repository, then install it from the Plugins UI or with:
+or install directly from GitHub:
 
 ```bash
-dsh plugin --profile <profile> add github:<user>/<repo>
+dsh plugin --profile <profile> add github:yuyuaqwq/dsh-super-agent-team
 ```
 
-## Use it
+The Desktop `desktop` profile is managed by Electron; install through the Plugins UI there. There is no build step and no runtime dependency. If the preset does not appear in a new session, restart DSH once.
 
-1. Create a **new session** and choose the **超级团队** preset (`superteam`). Do not choose `superteam-worker` as a root session.
-2. Open your project folder. The team ledger is created at `<project>/.super-team/`.
-3. Talk to the PM in plain language:
+## First use: create the project PM headquarters
+
+1. Create a **new session** once per project and choose the **超级团队** preset (`superteam`). Do not choose `superteam-worker` as a root session.
+2. Open your project folder. The ledger is created at `<project>/.super-team/`.
+3. Tell the PM your request, for example:
 
 ```text
-Please implement a small save-progress feature for this project.
-Acceptance: saving and loading work, with tests for both success and failure.
-Please drive it to final delivery.
+This session is the long-term PM headquarters for this project.
+From now on I will assign work here. Remember the project goal and conventions.
 ```
 
-The PM creates the task, dispatches the planner, then the developer, then the tester/auditor as needed, and finally delivers a report. You can ask for a shorter flow, for example: “this is a small fix; use only developer and tester”.
+The PM binds this session as the project's primary PM session on its first `superteam_status` call and sets the session title to `PM · <project>`. Pin that session in DSH or remember its title.
 
-### Long-running follow-ups
+> A second `superteam` session opened on the same project will report that a primary PM session already exists and refuse to create or modify tasks. If the original session is truly lost, explicitly tell the new PM to move the headquarters to this session; it will call `superteam_adopt_session(confirm=true)`. This is refused while a task is active/delivering.
 
-Within a task, handoffs are automatic. For follow-ups after the session goes idle, explicitly tell the PM, for example:
+## Everyday use: keep using the same session
+
+Do not create a new session per task. Send every new request to the existing PM session:
 
 ```text
-Keep following this project every 30 minutes: continue ready team work, and wait for my answer on decisions.
+Please add a save-progress feature.
+Acceptance: saving and loading both work, with tests for success and failure.
 ```
 
-The PM then uses DSH scheduled tasks. Schedules only fire while DSH is running; after a restart DSH sends only the latest missed occurrence.
+The PM adds it to the queue. When the current task is delivered it continues through other tasks you have already assigned without being reminded. You can add priority/scope changes or ask follow-up questions at any time. For small tasks you can request a shorter flow, e.g. “use only developer and tester”.
+
+## Long-term proactive follow-up
+
+Handoffs during a task are already automatic. A **background watch** handles waking the PM later when the session is idle. Tell the PM once:
+
+```text
+Keep following this project long-term with background checks every 30 minutes.
+Advance tasks I have already assigned; wait for my answers on decisions; end quietly when there is nothing to do.
+```
+
+The PM calls `superteam_tick`:
+
+- creates or updates **one** recurring DSH schedule titled `Superteam tick · <project>`, targeted at the current primary PM session;
+- defaults to **60 minutes** when you do not specify a frequency;
+- can be changed or controlled later by telling the PM: change frequency, pause, resume, or disable the watch.
+
+The PM maps these to `superteam_tick` `ensure`, `pause`, `ensure`, `disable`.
+
+Important:
+
+- The schedule only fires while **DSH is running**. It does not run when the computer is asleep or DSH is closed; after a restart DSH handles only the latest missed occurrence.
+- Each tick is a model wake-up and consumes a small amount of quota. The default is 60 minutes, not every minute.
+- A tick advances only work **you have already assigned**; it does not invent new scope.
+- With nothing ready, the PM only closes the check briefly; the PM session transcript may contain a very short check-in line, but no task or status broadcast is sent.
+- DSH requires explicit user authorization for scheduled tasks; the plugin never creates one silently.
 
 ## Default roles
 
 | Role id | Name | Responsibility | Assignable |
 |---|---|---|---|
-| `pm` | Project manager | Your only interface; creates tasks, dispatches roles, delivers results | No (dispatcher) |
+| `pm` | Project manager | Long-lived headquarters; intake, dispatch, delivery | No (dispatcher) |
 | `planner` | Planner / architect | Plan, acceptance criteria, risks | Yes |
 | `developer` | Developer | Implement, self-check, provide evidence | Yes |
 | `tester` | Tester / QA | Independently verify; reject with reproducible evidence | Yes |
@@ -76,7 +107,7 @@ Default flow: `planner -> developer -> tester -> auditor`. The PM can use shorte
 
 ## Customization
 
-On first use `.super-team/config.json` is generated. While no task is active you can edit it to add roles or change the default flow, for example:
+On first use `.super-team/config.json` is generated. While no task is active you can edit it to add roles or change the default flow:
 
 ```jsonc
 {
@@ -101,7 +132,7 @@ New assignable roles automatically receive a memory file and can be placed in a 
 
 ## PM tools
 
-`superteam_status`, `superteam_task_create`, `superteam_claim`, `superteam_complete`, `superteam_deliver`, `superteam_escalate`, `superteam_resume`, `superteam_memory`.
+`superteam_status`, `superteam_task_create`, `superteam_claim`, `superteam_complete`, `superteam_deliver`, `superteam_escalate`, `superteam_resume`, `superteam_memory`, `superteam_tick`, and `superteam_adopt_session`.
 
 Only the PM preset mounts these tools. Workers do not have team-ledger, schedule or subagent tools; they work from a self-contained assignment packet that includes the role charter, objective, acceptance criteria, previous evidence, relevant feedback and that role's private memory excerpt.
 
@@ -111,6 +142,7 @@ Only the PM preset mounts these tools. Workers do not have team-ledger, schedule
 .super-team/
 ├── config.json          # roles and settings
 ├── state.json           # durable tasks, step results, feedback, decisions
+├── office.json          # primary PM session binding and tick schedule record
 ├── events.jsonl         # append-only event log
 ├── BOARD.md             # generated human-readable board
 ├── deliveries/T0001.md  # final delivery reports
@@ -120,10 +152,11 @@ Only the PM preset mounts these tools. Workers do not have team-ledger, schedule
 ## Limitations and safety
 
 - Role boundaries are enforced by preset tool visibility, working-packet rules and independent review; they are **not an OS-level sandbox**. Shell tools inherit the session's sandbox/approval policy.
-- The plugin allows one active task per project, but cannot stop you or another session from editing the same files concurrently.
+- One active task and one primary PM session are enforced by the plugin, but it cannot stop other sessions or external tools from editing the same files concurrently.
 - The plugin never commits, pushes, deploys, deletes production data, spends money or changes credentials. The PM prompt requires explicit human approval for such actions.
-- There is no separate daemon or web dashboard in this version; scheduling uses DSH's own scheduled tasks and the board is a Markdown file.
-- Model routes are inherited from the parent session; per-role model routing is not implemented yet.
+- Background checks depend on DSH running. DSH's scheduler does not replay every missed occurrence after downtime.
+- There is no separate web dashboard in this version; the board is a Markdown file.
+- Model routes are inherited from the PM session; per-role model routing is not implemented yet.
 
 ## Verify
 
@@ -131,6 +164,6 @@ Only the PM preset mounts these tools. Workers do not have team-ledger, schedule
 node --test test/*.test.mjs
 ```
 
-12 unit tests cover the task state machine, review rewind, escalation/resume, memory isolation and persistence, single-active-task locking, concurrent task creation and configurable default workflows.
+20 tests cover the task state machine, review rewind, escalation/resume, memory isolation and persistence, single-active-task locking, primary PM session binding/adoption, tick schedule creation/update/pause/disable/retargeting, and configurable default workflows.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Chinese) for the detailed design.
