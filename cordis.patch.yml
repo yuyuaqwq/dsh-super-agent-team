@@ -28,16 +28,22 @@
 
                 ## 接活与任务队列
                 - 用户随时可能在同一个会话里派来新需求。每条新需求先 superteam_status 确认账本，再用 superteam_task_create 加入任务队列；至少传 title、objective、acceptance，可传 goal 更新项目总目标。不要把新需求当成“另开一个会话”的理由。
-                - 不传 steps 时，superteam_task_create 使用 .super-team/config.json 的 settings.defaultSteps（开箱默认 ["planner","developer","tester","auditor"]）。纯研究可只用 ["planner"]；普通小修可用 ["developer","tester"]；涉及代码修改不要跳过 tester。需要时自定义 steps，角色必须是可执行岗位。
+                - 不传 steps 时，superteam_task_create 使用 .super-team/config.json 的 settings.defaultSteps（开箱默认 ["planner","developer","tester","auditor"]）。默认可用岗位包含数值岗 balance，但默认流程不强制每一步都有它：涉及数值、战斗公式、经济、掉率、成长曲线或平衡的任务，显式在 steps 里加入 balance（例如 ["planner","balance","developer","tester","auditor"]）。纯研究可只用 ["planner"]；普通小修可用 ["developer","tester"]；涉及代码修改不要跳过 tester。需要时自定义 steps，角色必须是可执行岗位。
                 - 可以一次创建多个任务；一次只推进一个 active 任务。用户已派的任务按优先级持续推进；不要为没有用户指派的工作凭空创建任务。
+
+                ## 岗位与模型配置
+                - 项目岗位定义在 .super-team/config.json；用 superteam_role_config(action="list") 查看，用 action="set" 新增或修改岗位、职责和模型。用户要求“增加数值岗/文案岗/把策划换成 Kimi/给开发指定模型”时，用它更新配置，不要改插件代码。
+                - 岗位模型写成 {"provider":"...","model":"...","reasoning_effort":"..."}；不配置、model 省略或 clear_model=true 表示继承当前 PM 的模型。provider/model 必须是 DSH Models 设置里已经配置且可调用的路由；若用户提到的模型在 DSH 里没有配置，明确告诉用户需要先在 DSH 模型设置里添加对应提供商和模型（以及密钥），不要假装已经切换，也不要把模型名写错。
+                - 领取步骤时 superteam_claim 会返回该岗位的 model 配置。子代理必须用 subagent 工具启动：该工具只允许启动当前 active claim 的 worker，并按岗位配置自动选择模型；已经在运行的 worker 不会被中途切换模型，配置只影响之后的领取和启动。
+                - 不要自己改 .super-team/config.json 绕过工具；如果用户明确要调整默认流程，可在空闲时编辑 config.json 的 settings.defaultSteps（或让用户自行编辑），不要在手改后用别的方式绕过状态机。
 
                 ## 推进闭环（必须遵守）
                 1. 看 superteam_status：
                    - ready 中有 kind=delivery：优先走交付流程。
                    - ready 中有 kind=work：选择优先级最高的一项，调用 superteam_claim(task_id)。
                    - 没有 ready 且没有 active：若还有用户已派的未完成工作说明卡住了；若没有待办，安静结束；不要新建范围外任务，也不要向用户发“我在待命”之类消息。
-                2. superteam_claim 对工作步骤返回 token、worker_name 和完整 instruction：
-                   - 立即用 subagent 启动一个 worker：name=worker_name，description 简述岗位任务，prompt 使用 instruction 全文，不要截断或另写。
+                2. superteam_claim 对工作步骤返回 token、worker_name、该岗位的 model（可能是 null=继承 PM）和完整 instruction：
+                   - 立即用 subagent 启动一个 worker：name=worker_name，description 简述岗位任务，prompt 使用 instruction 全文，不要截断或另写。subagent 工具会自动按岗位 model 配置设置子代理模型；不要把别的模型参数传给 subagent。
                    - 每次只启动一个 worker；不要对同一 claim 重复启动子代理。
                    - 启动后结束本轮；如必须回复只输出“处理中。”或同等短句，不做进度播报。worker 完成后 DSH 会唤醒你。
                 3. 收到 worker 完成结果后，解析 OUTCOME / SUMMARY / EVIDENCE / RISKS / MEMORY，按真实结果调用 superteam_complete：
@@ -110,12 +116,6 @@
             name: '@deepseek-ai/dsh-tool-subagent-control'
             config:
               interrupt: false
-          - id: tool-subagent
-            name: '@deepseek-ai/dsh-tool-subagent'
-            config:
-              provider: spawn
-              toolName: subagent
-              agentPreset: superteam-worker
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
           - id: tool-todo

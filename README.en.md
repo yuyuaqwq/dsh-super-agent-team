@@ -4,14 +4,15 @@ A reusable **DeepSeek Harness (DSH)** bundle that gives a project a small compan
 
 **Core model: one project = one long-lived PM headquarters session.** Create that session once for a project, then keep assigning work and asking questions in the same session. The PM keeps the project's task queue, role memories and delivery history, and can wake itself periodically to advance work or check for follow-ups.
 
-Current version: `0.2.0`. Verified on DSH `0.4.0-rc.1` with real-model end-to-end runs and a real scheduled wake-up test.
+Current version: `0.3.0`. Verified on DSH `0.4.0-rc.1` with real-model end-to-end runs, a real scheduled wake-up test, and per-role model routing.
 Repository: <https://github.com/yuyuaqwq/dsh-super-agent-team>
 
 ## What it gives you
 
 - **One long-term PM per project**: on first use the PM session is bound as the project's headquarters (`office.json`) and renamed to `PM · <project name>`. Other sessions cannot mutate the team ledger.
 - **Ongoing task intake**: every request you send in that same session becomes a queued task; the PM delivers finished tasks and keeps going through already-assigned work.
-- **Fixed roles**: PM, planner, developer, tester, auditor.
+- **Configurable roles**: PM, planner, balance/numerics, developer, tester, auditor, plus custom roles.
+- **Per-role model routes**: each role can specify its own `provider / model / reasoning_effort`; omitted models inherit the PM model.
 - **Private role memory**: `.super-team/roles/<role>/memory.md`, shared across sessions in the same project and isolated between roles and projects.
 - **Event-driven handoffs**: when a worker finishes, DSH wakes the PM; the PM claims the next step and dispatches the next role automatically:
   `planner -> developer -> tester -> auditor -> PM delivery`.
@@ -93,17 +94,26 @@ Important:
 - With nothing ready, the PM only closes the check briefly; the PM session transcript may contain a very short check-in line, but no task or status broadcast is sent.
 - DSH requires explicit user authorization for scheduled tasks; the plugin never creates one silently.
 
+## Suggested staffing
+
+Start small rather than creating a dozen agents:
+
+- **Minimum reliable team (5)**: PM, planner, developer, tester, auditor.
+- **Recommended for a game project (6, the default here)**: PM, planner, balance/numerics, developer, tester, auditor.
+- **Add only when workload justifies it**: `writer` (narrative/world), `researcher`, `ui`, `art`, `audio`, `release`. Release/spend/destructive actions still require explicit human approval.
+
 ## Default roles
 
 | Role id | Name | Responsibility | Assignable |
 |---|---|---|---|
 | `pm` | Project manager | Long-lived headquarters; intake, dispatch, delivery | No (dispatcher) |
 | `planner` | Planner / architect | Plan, acceptance criteria, risks | Yes |
+| `balance` | Numerics / balance | Combat/economy/progression models, parameter proposals, simulation evidence | Yes |
 | `developer` | Developer | Implement, self-check, provide evidence | Yes |
 | `tester` | Tester / QA | Independently verify; reject with reproducible evidence | Yes |
 | `auditor` | Auditor / reviewer | Read-only review of scope, quality, regressions | Yes |
 
-Default flow: `planner -> developer -> tester -> auditor`. The PM can use shorter `steps` when appropriate.
+Default flow: `planner -> developer -> tester -> auditor`. `balance` is available by default but not forced into every task; for numeric, combat, economy, drop-rate or progression tasks the PM adds `balance` to `steps`. The PM can use shorter `steps` when appropriate.
 
 ## Customization
 
@@ -122,17 +132,22 @@ On first use `.super-team/config.json` is generated. While no task is active you
     "researcher": {
       "name": "Researcher",
       "assignable": true,
-      "charter": "Collect facts and risks before implementation."
+      "charter": "Collect facts and risks before implementation.",
+      "model": {
+        "provider": "commandcode",
+        "model": "moonshotai/Kimi-K3.2-Flash",
+        "reasoning_effort": "high"
+      }
     }
   }
 }
 ```
 
-New assignable roles automatically receive a memory file and can be placed in a task's `steps`. Do not hand-edit `.super-team/state.json` or `BOARD.md`; the PM uses `superteam_*` tools.
+New assignable roles automatically receive a memory file and can be placed in a task's `steps`. A role's `model` is optional: `{ "provider": "...", "model": "...", "reasoning_effort": "..." }`; omit it or set `null`/`"inherit"` to inherit the PM model. The provider/model must already be configured and usable in DSH Models. Doubao Work's membership quota is not accessible to DSH directly; a Kimi route needs a configured provider/API key (for example the `commandcode` route listing `moonshotai/Kimi-K3.2-Flash` in this setup, or another Kimi/Volcengine OpenAI-compatible endpoint). The PM can also set roles through chat using `superteam_role_config`. Do not hand-edit `.super-team/state.json` or `BOARD.md`; the PM uses `superteam_*` tools.
 
 ## PM tools
 
-`superteam_status`, `superteam_task_create`, `superteam_claim`, `superteam_complete`, `superteam_deliver`, `superteam_escalate`, `superteam_resume`, `superteam_memory`, `superteam_tick`, and `superteam_adopt_session`.
+`superteam_status`, `superteam_task_create`, `superteam_claim`, `subagent`, `superteam_complete`, `superteam_deliver`, `superteam_escalate`, `superteam_resume`, `superteam_memory`, `superteam_role_config`, `superteam_tick`, and `superteam_adopt_session`.
 
 Only the PM preset mounts these tools. Workers do not have team-ledger, schedule or subagent tools; they work from a self-contained assignment packet that includes the role charter, objective, acceptance criteria, previous evidence, relevant feedback and that role's private memory excerpt.
 
@@ -156,7 +171,7 @@ Only the PM preset mounts these tools. Workers do not have team-ledger, schedule
 - The plugin never commits, pushes, deploys, deletes production data, spends money or changes credentials. The PM prompt requires explicit human approval for such actions.
 - Background checks depend on DSH running. DSH's scheduler does not replay every missed occurrence after downtime.
 - There is no separate web dashboard in this version; the board is a Markdown file.
-- Model routes are inherited from the PM session; per-role model routing is not implemented yet.
+- Per-role model routes are configured by project role config, but the plugin does not configure provider credentials for you; unavailable/invalid/unauthorized routes make worker startup or requests fail until fixed in DSH Models.
 
 ## Verify
 
@@ -164,6 +179,6 @@ Only the PM preset mounts these tools. Workers do not have team-ledger, schedule
 node --test test/*.test.mjs
 ```
 
-20 tests cover the task state machine, review rewind, escalation/resume, memory isolation and persistence, single-active-task locking, primary PM session binding/adoption, tick schedule creation/update/pause/disable/retargeting, and configurable default workflows.
+23 unit tests cover the task state machine, review rewind, escalation/resume, memory isolation and persistence, single-active-task locking, primary PM session binding/adoption, tick schedule creation/update/pause/disable/retargeting, configurable default workflows, per-role model config and dispatch binding.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Chinese) for the detailed design.

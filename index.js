@@ -103,6 +103,68 @@ function makeTickTool(ctx, scheduleCtx) {
   }
 }
 
+function makeSubagentTool(ctx, subagentCtx) {
+  return {
+    name: 'subagent',
+    description: 'Start the specialist worker for the currently active superteam_claim. Use the exact name, description and full instruction returned by superteam_claim. The tool looks up the role model configured in .super-team/config.json and launches the child with that provider/model; omitted role model inherits the PM model. Only an active claimed worker can be started, and the same claim cannot be started twice. The child runs under the internal superteam-worker preset and wakes you with a completion notice.',
+    parameters: objectSchema({
+      name: stringParam('Worker name returned by superteam_claim (for example dev-t0001-1).'),
+      description: stringParam('Short description of the job for display.'),
+      prompt: stringParam('The complete instruction returned by superteam_claim; do not truncate or rewrite it.'),
+    }, ['name', 'description', 'prompt']),
+    output: toolOutput(),
+    async execute(args, exec) {
+      try {
+        const agent = exec.agent
+        if (!agent) throw new Error('subagent tool requires an agent context')
+        const root = await ctx.workingDirectory.ensure(agent, exec.signal)
+        const store = new TeamStore(root)
+        const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+        const sessionId = agent.session?.id ?? agent.id
+        const workerName = typeof input.name === 'string' ? input.name.trim() : ''
+        if (!workerName) throw new Error('name is required')
+        if (typeof input.description !== 'string' || !input.description.trim()) throw new Error('description is required')
+        if (typeof input.prompt !== 'string' || !input.prompt.trim()) throw new Error('prompt is required')
+        const info = await store.getActiveWorkerForDispatch({ sessionId, workerName })
+        const options = info.model
+          ? {
+            provider: info.model.provider,
+            model: info.model.model,
+            ...(info.model.reasoning_effort ? { reasoningEffort: info.model.reasoning_effort } : {}),
+          }
+          : undefined
+        const started = await subagentCtx.subagents.startActivation({
+          provider: 'spawn',
+          label: input.description.trim(),
+          name: workerName,
+          prompt: [{ type: 'text', text: input.prompt }],
+          parent: agent,
+          agentPreset: 'superteam-worker',
+          ...(options ? { agentOptions: options } : {}),
+          signal: exec.signal,
+          delivery: 'parent',
+        })
+        const startedName = started?.name ?? workerName
+        try {
+          await store.markWorkerDispatched({ sessionId, workerName })
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error)
+          throw new Error(`worker ${startedName} was started, but recording the dispatch failed: ${detail}; use list_agents and do not spawn this worker again`)
+        }
+        return {
+          kind: 'activation',
+          name: startedName,
+          role: info.role,
+          model: info.model,
+        }
+      } catch (error) {
+        if (error instanceof TeamError) throw new Error(error.message)
+        throw error
+      }
+    },
+  }
+}
+
 export function apply(ctx) {
   const tools = [
     makeTool(ctx, {
@@ -209,11 +271,32 @@ export function apply(ctx) {
         if (result.adopted || result.already_primary) applySessionTitle(ctx, agent, result)
       },
     }),
+    makeTool(ctx, {
+      name: 'superteam_role_config',
+      description: 'Inspect or change project roles and their per-role model routes. Use action="list" to see roles, charters and models. Use action="set" only when the user explicitly asks to add or change a role/person or assign a role a model. Role ids are lowercase letters/digits/_/-. A role model is { provider, model, reasoning_effort? } using a provider/model that is already configured in DSH; omit model to keep the existing route (or inherit the PM route for a new role), or set clear_model=true to inherit. Default steps are not changed automatically when a new role is added; PM can pass the new role in steps or the user can edit config.json.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['list', 'set'], description: 'list = inspect roles; set = create or update a role.' },
+        role: stringParam('For action=set: role id, lowercase letters/digits/_/- (for example balance, writer, planner).'),
+        name: stringParam('For action=set: display name, for example "数值 / 平衡".'),
+        charter: stringParam('For action=set: the role responsibilities and boundaries used in work packets.'),
+        assignable: { type: 'boolean', description: 'For action=set: whether tasks may assign steps to this role. Defaults to true for new roles; the pm role must remain non-assignable.' },
+        model: objectSchema({
+          provider: stringParam('DSH LLM provider route id, for example commandcode.'),
+          model: stringParam('Exact model id on that provider route.'),
+          reasoning_effort: stringParam('Optional provider-supported reasoning effort id.'),
+        }, ['provider', 'model']),
+        clear_model: { type: 'boolean', description: 'For action=set: true clears the role model so workers inherit the PM model.' },
+      }, ['action']),
+      run: (store, args) => store.configureRole(args),
+    }),
   ]
   for (const tool of tools) {
     ctx.effect(() => ctx.tools.register(tool))
   }
   ctx.inject(['schedule'], (scheduleCtx) => {
     scheduleCtx.effect(() => scheduleCtx.tools.register(makeTickTool(ctx, scheduleCtx)))
+  })
+  ctx.inject(['subagents'], (subagentCtx) => {
+    subagentCtx.effect(() => subagentCtx.tools.register(makeSubagentTool(ctx, subagentCtx)))
   })
 }

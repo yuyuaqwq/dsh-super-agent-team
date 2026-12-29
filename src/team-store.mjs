@@ -16,6 +16,7 @@ const NO_VALUE_RE = /^(none|n\/a|无|没有)$/i
 const ROLE_SHORT = {
   pm: 'pm',
   planner: 'plan',
+  balance: 'bal',
   developer: 'dev',
   tester: 'qa',
   auditor: 'audit',
@@ -31,6 +32,11 @@ const DEFAULT_ROLE_DEFS = {
     name: '策划 / 架构',
     assignable: true,
     charter: '把任务目标变成可执行的实现方案和可验证的验收标准。写清范围、步骤、风险和依赖；不写业务实现，不替用户擅自改需求。',
+  },
+  balance: {
+    name: '数值 / 平衡',
+    assignable: true,
+    charter: '把设计意图转成可验证的数值模型（战斗、经济、成长曲线等），给出参数建议、验证指标和仿真证据；不直接改正式配置，由策划或开发落表。',
   },
   developer: {
     name: '开发',
@@ -119,6 +125,8 @@ function assertStringArray(value, field, { required = false, maxItems = MAX_STEP
 
 function makeDefaultConfig(projectName) {
   const createdAt = nowIso()
+  const roles = structuredClone(DEFAULT_ROLE_DEFS)
+  for (const role of Object.values(roles)) role.model = null
   return {
     schemaVersion: SCHEMA_VERSION,
     project: { name: projectName, goal: '' },
@@ -132,12 +140,35 @@ function makeDefaultConfig(projectName) {
       recentDeliveriesInStatus: 5,
       defaultSteps: [...DEFAULT_STEPS],
     },
-    roles: structuredClone(DEFAULT_ROLE_DEFS),
+    roles,
   }
 }
 
 function makeDefaultState() {
   return { schemaVersion: SCHEMA_VERSION, nextTaskNumber: 1, tasks: [], updatedAt: nowIso() }
+}
+
+function normalizeRoleModel(rawModel, roleId) {
+  if (rawModel === undefined || rawModel === null) return null
+  if (typeof rawModel === 'string' && (rawModel.trim() === '' || rawModel.trim().toLowerCase() === 'inherit')) return null
+  if (typeof rawModel !== 'object' || Array.isArray(rawModel)) {
+    throw new TeamError('CONFIG_INVALID', `role ${roleId} model must be null or an object like { "provider": "...", "model": "..." }`)
+  }
+  const provider = typeof rawModel.provider === 'string' ? rawModel.provider.trim() : ''
+  const model = typeof rawModel.model === 'string' ? rawModel.model.trim() : ''
+  if (!provider || !model) {
+    throw new TeamError('CONFIG_INVALID', `role ${roleId} model must include non-empty provider and model`)
+  }
+  const rawEffort = rawModel.reasoning_effort ?? rawModel.reasoningEffort
+  if (rawEffort !== undefined && rawEffort !== null && typeof rawEffort !== 'string') {
+    throw new TeamError('CONFIG_INVALID', `role ${roleId} model reasoning_effort must be a string when present`)
+  }
+  const reasoningEffort = typeof rawEffort === 'string' ? rawEffort.trim() : ''
+  return {
+    provider,
+    model,
+    ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+  }
 }
 
 function normalizeConfig(raw, projectName) {
@@ -166,6 +197,7 @@ function normalizeConfig(raw, projectName) {
       name,
       assignable: def.assignable === undefined ? roleId !== 'pm' : Boolean(def.assignable),
       charter,
+      model: normalizeRoleModel(def.model, roleId),
     }
   }
   if (Object.keys(roles).length === 0) throw new TeamError('CONFIG_INVALID', '.super-team/config.json must define at least one role')
@@ -762,6 +794,7 @@ export class TeamStore {
           role,
           name: def.name,
           assignable: def.assignable,
+          model: def.model ?? null,
         })),
         ready: ready.sort((a, b) => {
           const kindRank = (t) => t.kind === 'delivery' ? 0 : 1
@@ -866,6 +899,9 @@ export class TeamStore {
       if (task.status === 'delivering') throw new TeamError('TASK_ALREADY_DELIVERING', `task ${taskId} is already being delivered`)
       if (task.status === 'needs_human') throw new TeamError('NEEDS_HUMAN', `task ${taskId} is waiting for a human decision; ask the user and call superteam_resume`)
       if (task.status === 'delivered') throw new TeamError('TASK_ALREADY_DELIVERED', `task ${taskId} was already delivered`)
+      if (args.workOnly === true && task.status === 'ready_delivery') {
+        throw new TeamError('DELIVERY_CLAIM_REQUIRED', `task ${taskId} has no work step left; call superteam_claim(task_id) to get the delivery packet, then superteam_deliver`)
+      }
       const running = state.tasks.filter(item => ['active', 'delivering'].includes(item.status))
       if (running.length > 0) {
         throw new TeamError('ANOTHER_TASK_ACTIVE', `task ${running[0].id} is still ${running[0].status}; finish it before claiming ${taskId}`)
@@ -901,6 +937,7 @@ export class TeamStore {
           step_total: task.steps.length,
           token,
           worker_name: workerName,
+          model: role.model ?? null,
           instruction: workPacket(config, task, this.root, memoryText),
         }
       }
@@ -1240,6 +1277,115 @@ export class TeamStore {
       office.updatedAt = at
       await this._writeJson(this.officeFile, office)
       return office.tick
+    })
+  }
+
+  async configureRole(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const action = args.action
+      if (!['list', 'set'].includes(action)) {
+        throw new TeamError('INVALID_ARGS', 'action must be list or set')
+      }
+      if (action === 'list') {
+        return {
+          action: 'list',
+          default_steps: [...config.settings.defaultSteps],
+          roles: Object.entries(config.roles).map(([roleId, role]) => ({
+            role: roleId,
+            name: role.name,
+            assignable: role.assignable,
+            charter: role.charter,
+            model: role.model ?? null,
+          })),
+        }
+      }
+      const roleId = assertString(args.role, 'role', { max: 32 })
+      if (!ROLE_ID_RE.test(roleId)) {
+        throw new TeamError('INVALID_ARGS', `invalid role id ${JSON.stringify(roleId)}; use lowercase letters, digits, "_" or "-"`)
+      }
+      const existing = config.roles[roleId]
+      const name = args.name !== undefined
+        ? assertString(args.name, 'name', { max: 100 })
+        : (existing?.name ?? roleId)
+      const charter = args.charter !== undefined
+        ? assertString(args.charter, 'charter', { max: 8000 })
+        : (existing?.charter ?? '执行分配给该岗位的工作。')
+      const assignable = args.assignable !== undefined
+        ? Boolean(args.assignable)
+        : (existing?.assignable ?? roleId !== 'pm')
+      if (roleId === 'pm' && assignable) {
+        throw new TeamError('INVALID_ARGS', 'the pm role is the dispatcher and must not be assignable')
+      }
+      let model = existing?.model ?? null
+      if (args.clear_model === true) {
+        model = null
+      } else if (args.model !== undefined) {
+        model = normalizeRoleModel(args.model, roleId)
+      }
+      config.roles[roleId] = { name, assignable, charter, model }
+      await this._ensureRoles(config)
+      await this._writeJson(this.configFile, config)
+      await this._writeBoard(config, state)
+      await this._appendEvent({
+        event: 'role_configured',
+        role: 'pm',
+        configuredRole: roleId,
+        name,
+        assignable,
+        model,
+      })
+      return {
+        action: 'set',
+        role: roleId,
+        role_config: { name, assignable, charter, model },
+        default_steps: [...config.settings.defaultSteps],
+        note: 'The role configuration applies to later claims and future workers; a worker already running keeps its current model.',
+      }
+    })
+  }
+
+  async getActiveWorkerForDispatch(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
+      const { office } = await this._ensureOfficeUnsafe(config, sessionId)
+      this._assertPrimarySession(office, sessionId)
+      const workerName = assertString(args.workerName, 'workerName', { max: 64 })
+      const task = state.tasks.find(item => item.status === 'active'
+        && item.active?.kind === 'work'
+        && item.active?.workerName === workerName)
+      if (!task) {
+        throw new TeamError('NO_ACTIVE_WORKER', `no active work claim for worker ${workerName}; call superteam_claim first and use its exact worker_name`)
+      }
+      if (task.active.dispatchedAt) {
+        throw new TeamError('WORKER_ALREADY_DISPATCHED', `worker ${workerName} was already started at ${task.active.dispatchedAt}`)
+      }
+      const roleId = task.steps[task.currentIndex]
+      const role = this._role(config, roleId)
+      return {
+        task_id: task.id,
+        role: roleId,
+        worker_name: workerName,
+        model: role.model ?? null,
+      }
+    })
+  }
+
+  async markWorkerDispatched(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const workerName = assertString(args.workerName, 'workerName', { max: 64 })
+      const task = state.tasks.find(item => item.status === 'active'
+        && item.active?.kind === 'work'
+        && item.active?.workerName === workerName)
+      if (!task) throw new TeamError('NO_ACTIVE_WORKER', `no active work claim for worker ${workerName}`)
+      task.active.dispatchedAt = nowIso()
+      task.updatedAt = nowIso()
+      await this._saveState(config, state)
+      return { task_id: task.id, worker_name: workerName, dispatched_at: task.active.dispatchedAt }
     })
   }
 }

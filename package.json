@@ -1,7 +1,7 @@
 {
   "name": "dsh-super-agent-team",
-  "version": "0.2.0",
-  "description": "A reusable DeepSeek Harness bundle for a long-term, project-dedicated PM team: one PM headquarters per project, fixed roles with private long-term memory, automatic handoffs, a durable task ledger, and scheduled proactive check-ins.",
+  "version": "0.3.0",
+  "description": "A reusable DeepSeek Harness bundle for a long-term, project-dedicated PM team: one PM headquarters per project, configurable roles with per-role model routes and private long-term memory, automatic handoffs, a durable task ledger, and scheduled proactive check-ins.",
   "keywords": [
     "deepseek-harness",
     "dsh",

@@ -4,7 +4,7 @@
 
 **核心用法：一个项目 = 一个长期 PM 指挥台会话。** 第一次建好这个会话后，以后所有派活、追问、调整都在同一个会话里完成，不需要为每个小需求重新开会话。PM 会长期记得这个项目的任务、岗位记忆和交付记录，并可在后台定时醒来检查待办、主动推进。
 
-> 当前版本：`0.2.0`，已在 DSH `0.4.0-rc.1` 上安装并完成真实模型的端到端与定时唤醒验证。
+> 当前版本：`0.3.0`，已在 DSH `0.4.0-rc.1` 上安装，并完成真实模型的端到端、定时唤醒与按岗位切换模型验证。
 > 仓库：<https://github.com/yuyuaqwq/dsh-super-agent-team>
 
 ---
@@ -13,7 +13,8 @@
 
 - **一个项目一个长期 PM**：PM 会话首次处理项目时自动绑定为该项目“指挥台”（会话标题会变成 `PM · 项目名`），长期存在；以后都在这里派活。
 - **持续接活的任务队列**：你在同一个会话里不断发新需求，每条需求变成一个任务，按优先级排队推进，直到交付。
-- **固定岗位，而不是临时拉人**：内置项目经理 PM、策划/架构、开发、测试、审计五个角色。
+- **可配置岗位，而不是临时拉人**：内置项目经理 PM、策划/架构、数值/平衡、开发、测试、审计六个角色，也能通过配置或 PM 对话新增岗位。
+- **每个岗位可以指定自己的模型**：岗位配置里可以单独写 `provider / model / reasoning_effort`，例如 PM 用 DeepSeek、策划岗用 Kimi K3.2 Flash；不指定就继承 PM 的模型。
 - **每个岗位独立的长期记忆**：保存在工作区 `.super-team/roles/<角色>/memory.md`，跨会话保留，岗位之间互不串味，不同项目各自独立。
 - **事件驱动的自动交接**：子代理完成后 DSH 唤醒 PM；PM 自动领取下一步并派出下一个岗位：
   `策划 → 开发 → 测试 → 审计 → PM 交付`。
@@ -153,6 +154,17 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 
 ---
 
+## 人员架构建议
+
+不要为了“完整公司”一次上十几个 Agent。按项目规模分阶段：
+
+- **最小可靠团队（5 岗）**：PM、策划、开发、测试、审计。适合小工具、原型、小型功能；数值需求不多时策划可以兼数值初稿，但关键战斗/经济公式最好加数值岗。
+- **游戏项目推荐（6 岗，本插件默认）**：PM、策划、数值/平衡、开发、测试、审计。策划负责目标与方案；数值负责公式、曲线、模拟与参数建议；测试独立验收；审计检查范围与风险。
+- **内容型游戏扩展（按需再加）**：`writer` 文案/世界观、`researcher` 调研、`ui` 交互/界面、`art` 美术/素材规划、`audio` 音频，以及 `release` 发布负责人。只有任务量和专业分工真的需要时再拆，拆出的岗位可以用独立模型和独立记忆。
+- **不建议默认让 AI 自主发布或花钱**：上线、删库、付费等仍然由 PM 升级给你拍板；发布岗若存在也必须在 L0/L1 人工闸门下运行。
+
+真正决定效率的不是岗位数量，而是：每个岗位的职责边界、验收标准、独立证据和你的接口单一。
+
 ## 默认岗位
 
 | 角色 id | 名称 | 职责 | 可否作为执行步骤 |
@@ -163,7 +175,9 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 | `tester` | 测试 / 验收 | 独立复现和验收；不通过打回 | 是 |
 | `auditor` | 审计 / 评审 | 只读检查改动、安全、范围一致性 | 是 |
 
-开箱默认流程是四步：`planner → developer → tester → auditor`。PM 可以按任务指定更短的 `steps`。
+| `balance` | 数值 / 平衡 | 战斗/经济/成长曲线建模、参数建议、仿真证据 | 是 |
+
+开箱默认流程是四步：`planner → developer → tester → auditor`。`balance` 默认可用但不强制每步都走：涉及数值、战斗公式、经济、掉率、成长曲线或平衡的任务，PM 会把它加入 `steps`（例如 `["planner","balance","developer","tester","auditor"]`）。PM 也可以按任务指定更短的 `steps`。
 
 ### 自定义岗位和工作流
 
@@ -184,13 +198,21 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
     "researcher": {
       "name": "调研员",
       "assignable": true,
-      "charter": "先收集事实、来源和风险，再交给开发实现。"
+      "charter": "先收集事实、来源和风险，再交给开发实现。",
+      "model": {
+        "provider": "commandcode",
+        "model": "moonshotai/Kimi-K3.2-Flash",
+        "reasoning_effort": "high"
+      }
     }
   }
 }
 ```
 
 - 新增岗位不需要改插件代码：`researcher` 立即能被 PM 放进 `steps`，也会自动获得自己的记忆文件和看板入口。
+- 岗位的 `model` 可选：`{ "provider": "路由名", "model": "模型 id", "reasoning_effort": "可选" }`。不写或写 `null`（`"inherit"` 也接受）就继承 PM 当前模型；`provider`/`model` 必须是 DSH Models 里已经配置且可调用的路由。已在运行的 worker 不会被中途切换模型，修改只影响后续领取/新启动的 worker。
+- **DSH 里没有“豆包工作会员模型额度直通”**：豆包工作里的 Kimi 额度不能直接拿来给 DSH 用；要在 DSH 中调用 Kimi K3.2 Flash，必须在 DSH 的 Models 配置里有可用的提供商路由和密钥（例如你当前 DSH 配置里 `commandcode` 路由下列出了 `moonshotai/Kimi-K3.2-Flash`，或另配一个 Kimi/火山方舟的 OpenAI 兼容端点）。如果没有可用路由，PM 会提示你先配置模型，而不会假装切换成功。
+- 也可以不手改 JSON：直接对 PM 说“把策划岗的模型改成 provider=...、model=...；新增一个数值岗并指定模型”，PM 会调用 `superteam_role_config` 修改；用同一工具可以 `action="list"` 查看当前岗位及模型。
 - `defaultSteps` 决定 PM 不传 `steps` 时的默认流程；不认识的岗位会被忽略。
 - `maxFailures` 是同一任务连续失败多少次后升级给你，默认 3。
 - `memoryWarnChars` 超过后，PM 的团队状态会提醒压缩记忆；`memoryExcerptChars` 是每次交给执行岗位的记忆上限，PM 自己的上限由 `pmMemoryExcerptChars` 控制。
@@ -208,11 +230,13 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 | `superteam_status` | 读取团队状态（首次调用会绑定当前会话为项目主 PM 并初始化账本） |
 | `superteam_task_create` | 把用户新派的需求加入任务队列 |
 | `superteam_claim` | 领取一个工作步骤，得到 token 和完整工作包；或领取待交付任务 |
+| `subagent` | 启动当前 active claim 的 worker；自动套用该岗位配置的模型，并阻止对同一 claim 的重复启动 |
 | `superteam_complete` | 回报步骤结果：`done`、`changes`、`retry`、`blocked`，并保存证据与角色记忆 |
 | `superteam_deliver` | 保存最终交付报告并标记任务完成；可同时写一条 PM 长期记忆 |
 | `superteam_escalate` | 将任务标记为需要你决定，记录问题与选项 |
 | `superteam_resume` | 记录你的回答并让任务继续 |
 | `superteam_memory` | 读取、追加或压缩某个岗位的长期记忆 |
+| `superteam_role_config` | 查看/新增/修改岗位及其模型（`list` / `set`） |
 | `superteam_tick` | 管理这个项目的后台值班：`ensure` 创建/更新/恢复、`status` 查看、`pause` 暂停、`disable` 取消 |
 | `superteam_adopt_session` | 仅在你明确确认后，把项目长期指挥台迁移到当前新会话（有活跃任务时拒绝） |
 
@@ -250,7 +274,7 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 - 插件不会替你做 Git commit/push、部署、发消息、删除生产数据、付费或改密钥；按 PM 规则，这些需要你明确确认。
 - 后台值班依赖 DSH 进程运行；DSH 不在运行时不会触发。
 - 没有独立的 Web 仪表盘；看板是 `.super-team/BOARD.md`。
-- 当前所有执行岗位继承 PM 会话的模型；按岗位模型路由尚未实现。
+- 岗位模型可以独立配置，但插件不会代你配置 DSH 的提供商或 API 密钥；某个 `provider/model` 不可用、无权限或额度不足时，worker 启动或模型请求会失败，需要先在 DSH Models 设置中修好路由。
 
 ---
 
@@ -275,7 +299,7 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 答：账本和岗位记忆还在项目目录里。主 PM 绑定也记录在 `.super-team/office.json`。请在原来的长期 PM 会话继续；如果原会话不可用，可按上面的迁移流程处理。
 
 **问：能把不同岗位绑定不同模型吗？**
-答：当前版本所有子代理默认继承 PM 会话的模型；角色和流程可以自定义，按岗位绑定不同模型留作后续扩展。
+答：可以。在 `.super-team/config.json` 的岗位 `model` 中写 `provider/model`，或直接让 PM 用 `superteam_role_config` 设置。例如 PM 用 DeepSeek、策划岗（planner）用 Kimi K3.2 Flash。没有写 `model` 的岗位继承 PM 会话的模型。注意：模型必须是 DSH Models 中已经配置的提供商路由；DSH 访问不到豆包工作会员内的模型额度，需要一个可用的 API 路由/密钥。
 
 ---
 
@@ -293,7 +317,7 @@ https://github.com/yuyuaqwq/dsh-super-agent-team
 node --test test/*.test.mjs
 ```
 
-应显示 **20 项通过**。然后：
+应显示 **23 项通过**。然后：
 
 ```bash
 git add .
@@ -309,12 +333,13 @@ git push
 
 本版本在 Windows + DSH `0.4.0-rc.1` 上验证过：
 
-- 单元测试 20 项全过（`node --test test/*.test.mjs`）；
+- 单元测试 23 项全过（`node --test test/*.test.mjs`）；
 - 隔离的 DSH 测试 profile 安装本包后，预设列表显示 `superteam` 与 `superteam-worker` 且无损坏诊断；
 - 真实模型端到端（v0.1）：PM 创建任务 → 派出 `dev-...` 子代理写入文件 → worker 完成后 PM 自动被唤醒 → 派出 `qa-...` 独立验收 → PM 保存交付文件并交付；
 - 真实模型端到端（v0.1）：单独使用 `developer` 步骤，PM 交付并写入 PM 自己的长期记忆；
 - 真实模型端到端（v0.2）：PM 首次 `superteam_status` 自动绑定主 PM 会话、会话标题变为 `PM · superteam-longterm-demo`；收到“长期值班，每 1 分钟”指令后调用 `superteam_tick` 创建一条 60 秒 schedule，`office.json` 记录该 schedule id；等待后观察到 DSH 实际投递定时消息、PM 自动唤醒并检查账本（无待办时只留下极简收尾，不创建任务、不改调度）；
 - 真实模型验证（v0.2）：在同一项目新开第二个 `superteam` 会话并要求派活/开启值班，PM 识别出已有主指挥台并拒绝写入；`office.json` 的主 PM 会话不变，`state.json` 仍为 0 个任务；
+- 真实模型验证（v0.3）：通过 PM 对话调用 `superteam_role_config` 把 `planner` 改名为“主策划”并设定模型 `commandcode / moonshotai/Kimi-K3.2-Flash`；数值岗 `balance` 存在。随后运行一个仅 `planner` 步骤的任务：PM 会话仍使用 DeepSeek 模型，策划子代理会话的模型记录为 `commandcode / moonshotai/Kimi-K3.2-Flash`；子代理完成后 PM 自动被唤醒并完成交付；
 - 开发/测试各自的经验分别写入自己的工作记忆，且下一个开发任务的工作包中能看到开发自己的旧记忆。
 
 更详细的设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。

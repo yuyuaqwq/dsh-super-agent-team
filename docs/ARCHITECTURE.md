@@ -18,7 +18,7 @@
 对应的设计选择：
 
 1. 用 DSH 原生 Agent Preset 固定两个入口：面向用户的 `superteam`（PM）和内部执行角色 `superteam-worker`。
-2. 用 DSH 原生子代理机制（`subagent` 工具、完成通知和会话恢复）执行工作并唤醒 PM，不造第二套 Agent 运行时。
+2. 用 DSH 原生子代理服务（`ctx.subagents.startActivation`、完成通知和会话恢复）执行工作并唤醒 PM，不造第二套 Agent 运行时；我们在 PM 预设中提供受控的 `subagent` 工具，按岗位配置选择模型。
 3. 用项目目录下的 `.super-team/` 作为团队长期事实来源：任务、步骤证据、反馈、记忆和交付报告全部落盘并跨会话保存。
 4. 用 `superteam_*` 工具实现一个带 token 校验、单活跃任务和失败预算的状态机，PM 负责推动状态机。
 5. 用项目级 `config.json` 做差异化：角色、默认步骤和记忆阈值都在配置里，不写死在核心代码里。
@@ -31,10 +31,10 @@
 
 这是唯一挂在用户会话上的入口。它拥有：
 
-- 团队工具：`superteam_status` / `_task_create` / `_claim` / `_complete` / `_deliver` / `_escalate` / `_resume` / `_memory` / `_adopt_session`；
+- 团队工具：`superteam_status` / `_task_create` / `_claim` / `_complete` / `_deliver` / `_escalate` / `_resume` / `_memory` / `_adopt_session` / `_role_config`；
 - `superteam_tick`（在 DSH schedule 服务存在时注册）：管理当前主 PM 会话的长期定时值班；
-- DSH 原生 `subagent`（默认子预设为 `superteam-worker`）；
-- DSH 自带调度工具 `schedule_*`（需用户明确授权才创建定时任务）、文件/Shell、提问工具、Web 工具、压缩等。
+- `subagent`（由本插件注册，代替内置的 `@deepseek-ai/dsh-tool-subagent`）：按当前 active worker 的岗位模型配置启动子代理；
+- DSH 自带调度工具 `schedule_*`（需用户明确授权才创建定时任务）、文件/Shell、`list_agents`/`send_message`/`wait_agent`（来自 `tool-subagent-control`）、提问工具、Web 工具、压缩等。
 
 PM 的 persona 是一份可执行的作业程序（SOP）：先读状态、绑定指挥台、接活入队、领取步骤、用子代理执行、解析带标签的结果、更新账本、继续或交付；用户明确要求长期跟进时，用 `superteam_tick` 开启后台值班。
 
@@ -49,6 +49,16 @@ PM 的 persona 是一份可执行的作业程序（SOP）：先读状态、绑�
 它保留完成工作需要的文件、Shell、Web、Todo、Jobs 和压缩工具。岗位身份不是几个不同的 preset，而是同一个 worker preset 接收工作包里的「岗位章程」。这样增加岗位（如研究员、运营、文档员）只需要改 `.super-team/config.json`，不用重新发插件。
 
 PM 启动子代理时直接使用 `superteam_claim` 返回的 `worker_name`（如 `dev-t0001-1`）和完整 `instruction` 作为 prompt；每个 worker 在一次任务后结束。DSH 会在 worker 结束时以完成通知唤醒空闲的 PM，PM 再去解析回复并领取下一步。
+
+### 2.0 岗位与模型配置
+
+项目级 `.super-team/config.json` 的每个岗位条目包含 `name`、`assignable`、`charter`、`model`：
+
+- `model` 为 `{ provider, model, reasoning_effort? }` 时，本插件在启动该岗位的 worker 时把 `provider/model/reasoningEffort` 作为 DSH `AgentOptions` 直接传给 `ctx.subagents.startActivation`；该 worker 的会话记录里会保存自己的模型选择，之后每步使用该模型；PM 自己的模型不受影响。
+- 不写 `model`、写 `null` 或 `"inherit"` 时，不传 `agentOptions`，worker 继承 PM 当前模型。
+- 新增/修改岗位可通过 `superteam_role_config(action="set")` 对话完成，也可直接编辑 config 文件；新增岗位自动创建 `.super-team/roles/<role>/memory.md`。
+- 该设计绕开了 DSH 内置 `subagent` 工具的 Host `subagentModelSelection` 允许列表（那是给“模型自行选择路由”用的）；这里的选择权来自用户配置的岗位模型，PM 模型不能随意更改路由。代价是插件没有配置提供商/API Key 的能力，provider/model 必须是 DSH Models 中已经可用的路由；不可用时会清晰地报错。
+- 正在运行的 worker 不会热切换模型；新配置影响后续领取和启动的 worker。
 
 ## 2.1 长期 PM 指挥台与项目隔离
 
@@ -117,8 +127,8 @@ DSH 的定时任务只在 DSH 进程运行时触发；电脑睡眠或 DSH 退出
    - 若 task 是 `pending`，检查没有其他 `active`/`delivering` 任务；
    - 生成随机 token、worker 名（`<short>-<taskid>-<attempt>`）；
    - 状态改为 `active`，记录 `active.kind = "work"`；
-   - 返回完整 `instruction` 工作包。
-3. PM 用 `subagent` 启动名为 `worker_name` 的 worker，prompt 就是 `instruction`。
+   - 返回完整 `instruction` 工作包和该岗位的 `model`（可能为 `null`）。
+3. PM 用 `subagent` 启动名为 `worker_name` 的 worker，prompt 就是 `instruction`。本插件注册的 `subagent` 工具先校验该 worker 正是当前 active claim、且尚未启动过（`dispatchedAt` 未记录），然后从岗位配置解析模型并调用 `ctx.subagents.startActivation`；成功后记录 `dispatchedAt`，防止同一 claim 重复派出 worker。
 4. worker 完成后，PM 解析最终回复并调 `superteam_complete(task_id, token, outcome, summary, evidence, risks, memory_note)`。
 5. `outcome = "done"` 时把结果存到 `results[currentIndex]`：
    - 还有下一步：`currentIndex += 1`，状态回 `pending`；
@@ -227,9 +237,9 @@ MEMORY: ... (none if none)
 ## 7. 与 DSH 平台能力的对接
 
 - **Agent Preset**：`cordis.patch.yml` 插入 `preset-superteam` 和 `preset-superteam-worker` 两行，包名分别为 `@deepseek-ai/dsh-agent-preset`，preset id 为 `superteam` / `superteam-worker`。安装本 bundle 后，新建会话的预设列表就会出现「超级团队」。
-- **工具注册**：`index.js` 导出 `name`, `inject = ['tools','workingDirectory']`, `apply(ctx)`。`apply` 为每个 `superteam_*` 工具注册完整 schema 和 execute；通过 `ctx.workingDirectory.ensure(agent, signal)` 取得当前 agent 的工作目录，保证操作和会话所在项目一致。
+- **工具注册**：`index.js` 导出 `name`, `inject = ['tools','workingDirectory']`, `apply(ctx)`。`apply` 为每个 `superteam_*` 工具注册完整 schema 和 execute；通过 `ctx.workingDirectory.ensure(agent, signal)` 取得当前 agent 的工作目录，保证操作和会话所在项目一致。`ctx.inject(['subagents'], ...)` 注册自定义 `subagent`；`ctx.inject(['schedule'], ...)` 注册 `superteam_tick`。
 - **会话身份与标题**：工具把 `exec.agent.session.id` 注入各 store 方法；主 PM 绑定首次建立后，`index.js` 可选地调用 DSH `sessionTitle.rename(agent.session, title)` 把会话标题设为 `PM · <项目名>`（若服务不可用则记录 `title_applied: false`，不影响功能）。
-- **子代理**：PM 预设挂载 `@deepseek-ai/dsh-tool-subagent`，配置 `provider: spawn`、`toolName: subagent`、`agentPreset: superteam-worker`。worker 默认继承 PM 当前模型与限额。
+- **子代理**：PM 预设不再挂载内置 `@deepseek-ai/dsh-tool-subagent`，改由本插件注册同名 `subagent` 工具。它只接受当前 active claim 的 worker_name，读取 `.super-team/config.json` 中该岗位的 `model` 构造 `AgentOptions`，然后调用 `ctx.subagents.startActivation({ provider:'spawn', name, label, prompt, parent, agentPreset:'superteam-worker', agentOptions, signal, delivery:'parent' })`。成功后 `markWorkerDispatched` 记录 `active.dispatchedAt`，同一 claim 的第二次启动会被拒绝。worker 仍默认继承 PM 的限额；模型可选继承或由岗位配置指定。
 - **完成通知**：DSH 子代理运行时在 worker 结束后向休眠的 PM 投递完成通知并唤醒它，因此不需要轮询，也不需要额外守护进程来推进当前任务。
 - **定时任务**：`superteam-core` 通过 `ctx.inject(['schedule'], ...)` 在 schedule 服务存在时注册 `superteam_tick`；它直接调用 `ctx.schedule.create/edit/view/list`，以当前主 PM 会话为 target 创建/更新唯一一条 `every` 调度。PM 预设同时挂载 `@deepseek-ai/dsh-tool-schedule`，用于兜底或用户直接管理日程；worker 没有这两个入口。是否创建、修改定时任务由 PM 按用户明确授权决定；定时任务的投递和执行由 DSH 进程负责，DSH 不在运行时不会触发。
 - **界面**：当前版本不注册新的 Web 客户端页面；使用 DSH 自带会话界面、子代理面板和生成的 Markdown 看板。
@@ -251,7 +261,7 @@ MEMORY: ... (none if none)
 
 - 没有操作系统级目录权限隔离；worker 继承会话权限（本机默认 `workspace-write`）。
 - 没有跨进程文件锁；不要在两个 DSH 进程里同时运行同一项目的两个 PM 会话。插件能阻止同进程内第二个 PM 会话写入，但无法约束外部进程直接改 `.super-team/` 文件。
-- 没有“按岗位绑定不同模型”的 UI；所有 worker 继承 PM 模型。
+- 没有单独的 Web 岗位/模型编辑界面；当前通过 `.super-team/config.json` 或 PM 对话的 `superteam_role_config` 配置。插件不管理提供商凭证；模型路由不可用、无权限或额度不足时由 DSH 报错。
 - 没有自动 Git commit/push；所有代码改动留在工作区，由你或团队后续显式处理。
 - 定时任务的额度消耗、DSH 在线状态由 DSH 平台决定；插件不会保证 DSH 重启后补齐全部错过触发（DSH 只投最近一次）。
 - 后台检查必须唤醒一次模型来读取状态；即使无工作，也会产生一次很小的模型请求。默认 60 分钟频率是成本/响应速度的折中，可按需调整。
@@ -259,7 +269,7 @@ MEMORY: ... (none if none)
 
 ## 9. 验证与测试
 
-单元测试位于 `test/core.test.mjs` 和 `test/tick.test.mjs`（Node 内置 `node:test`，无需 npm 依赖，共 20 项）：
+单元测试位于 `test/core.test.mjs` 和 `test/tick.test.mjs`（Node 内置 `node:test`，无需 npm 依赖，共 23 项）：
 
 - 初始化账本、默认角色、记忆文件、看板；
 - 完整四步 + 交付流程，交付文件内容；
@@ -275,6 +285,8 @@ MEMORY: ... (none if none)
 - 可配置的 `settings.defaultSteps` 与自定义岗位。
 - 主 PM 会话绑定、副会话写操作被拒绝、显式 adopt 与活跃任务时的迁移拒绝、值班调度记录；
 - `superteam_tick` 的 `ensure/status/pause/disable`、单调度去重、无工作安静提示、副会话拒绝，以及迁移后重定向旧调度而不重复创建（用 fake schedule 服务验证）。
+- 岗位配置：默认含 `balance`，`superteam_role_config` 增改岗位、岗位模型读写/清空、非法模型/PM 可执行校验、`claim` 返回模型、模型化工作包；
+- dispatch 绑定：只有 active worker 能派发、同一 worker 不可二次派发。
 
 隔离 DSH 实例的系统验证（手工执行，不属于自动测试）：
 
@@ -286,6 +298,7 @@ MEMORY: ... (none if none)
 6. 第二次真实模型验证：只使用 `developer` 步骤，PM 交付并写入 PM 自己的长期记忆。
 7. v0.2 长期值班验证：真实模型收到“长期跟进、每 1 分钟检查一次”后，`office.json` 绑定主 PM 会话并将会话标题设为 `PM · superteam-longterm-demo`，`office.tick` 记录了处于 active 的 DSH `every` 调度（60 秒）；等待后观察到 DSH `lastDelivery` 实际投递，PM 被自动唤醒并检查账本，未创建任务、未修改调度。空检查时 PM 仍可能在 PM 会话里留下一条极短的收尾记录（例如“本轮值班检查无待处理事项”），不会作为独立结果推送给用户；完全零输出需要后续增加 Host 端条件唤醒。
 8. v0.2 主会话隔离验证：在同一项目创建第二个 `superteam` 会话并要求派活/开启值班，真实模型读取到已有主 PM 的 `office` 后拒绝了写操作，提示用户回到原指挥台；`office.pmSessionId` 未变，`state.json` 任务数仍为 0。
+9. v0.3 岗位与模型路由验证：真实模型经 PM 调用 `superteam_role_config` 把 `planner` 改名为“主策划”并设置模型 `{provider:"commandcode", model:"moonshotai/Kimi-K3.2-Flash"}`，确认 `balance` 岗位存在；创建并交付一个只含 `planner` 步骤的任务。检查会话记录：PM 会话使用 DeepSeek 模型，策划子代理会话的 `modelSelection` 为 `commandcode / moonshotai/Kimi-K3.2-Flash`，子代理结束后 PM 被自动唤醒并完成交付。
 
 ## 10. 二次开发指引
 
@@ -294,5 +307,5 @@ MEMORY: ... (none if none)
 - 改工具描述或参数：编辑 `index.js` 里的参数/描述；注意 PM 的 persona 在 `cordis.patch.yml` 中引用这些工具。
 - 改角色默认章程：`src/team-store.mjs` 的 `DEFAULT_ROLE_DEFS`；项目级覆盖在 `.super-team/config.json`。
 - 改 PM 工作规则：`cordis.patch.yml` 的 `preset-superteam` persona；改 worker 通用规则：`preset-superteam-worker` persona。
-- 加新平台能力（如按角色模型路由、Web 看板、并行 worktree）时，优先复用 DSH 的已有服务和事件，不要绕开 Session/工具流水线；需要用户授权的能力（如调度）保持显式授权。
+- 再加新平台能力（如 Web 看板、并行 worktree、岗位附带的专属工具集）时，优先复用 DSH 的已有服务和事件，不要绕开 Session/工具流水线；需要用户授权的能力（如调度）保持显式授权。
 - 包版本遵循 semver；当前 `engines.dsh` 为 `^0.4.0-rc.1`。DSH 升级后先在隔离 profile 跑通 `agentPresets/list` 和一次真实任务再发新版本。

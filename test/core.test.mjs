@@ -39,13 +39,13 @@ test('initializes a team ledger with default roles, memory files, and a board', 
   const status = await store.status()
   assert.equal(status.project.name, path.basename(root))
   assert.equal(status.project.ledger, TEAM_DIR)
-  assert.deepEqual(status.roles.map(role => role.role), ['pm', 'planner', 'developer', 'tester', 'auditor'])
+  assert.deepEqual(status.roles.map(role => role.role), ['pm', 'planner', 'balance', 'developer', 'tester', 'auditor'])
   assert.equal(status.roles.find(role => role.role === 'pm').assignable, false)
   assert.equal(status.roles.find(role => role.role === 'developer').assignable, true)
   assert.equal(status.ready.length, 0)
   assert.equal(status.active.length, 0)
   assert.match(status.pm_memory, /Private long-term memory/)
-  assert.equal(status.role_memory.length, 5)
+  assert.equal(status.role_memory.length, 6)
   await fs.access(path.join(root, TEAM_DIR, 'config.json'))
   await fs.access(path.join(root, TEAM_DIR, 'state.json'))
   await fs.access(path.join(root, TEAM_DIR, 'BOARD.md'))
@@ -421,4 +421,133 @@ test('records the long-term PM tick schedule on the office record', async (t) =>
   assert.equal(status.office.tick.scheduleId, 'schedule-1')
   const cleared = await store.recordTick({ sessionId: 'session-pm-a', scheduleId: null })
   assert.equal(cleared, null)
+})
+
+test('roles can be configured with a private model route and per-role work packets', async (t) => {
+  const { root, store } = await makeStore(t)
+  await store.status({ sessionId: 'session-pm-a' })
+
+  const configured = await store.configureRole({
+    sessionId: 'session-pm-a',
+    action: 'set',
+    role: 'planner',
+    name: '主策划',
+    charter: '为任务产出方案和验收标准。',
+    model: { provider: 'commandcode', model: 'moonshotai/Kimi-K3.2-Flash', reasoning_effort: 'high' },
+  })
+  assert.equal(configured.role, 'planner')
+  assert.equal(configured.role_config.name, '主策划')
+  assert.deepEqual(configured.role_config.model, {
+    provider: 'commandcode',
+    model: 'moonshotai/Kimi-K3.2-Flash',
+    reasoning_effort: 'high',
+  })
+  const added = await store.configureRole({
+    sessionId: 'session-pm-a',
+    action: 'set',
+    role: 'researcher',
+    name: '调研员',
+    charter: '收集事实并给出证据。',
+    assignable: true,
+  })
+  assert.equal(added.role_config.model, null)
+  await fs.access(path.join(root, TEAM_DIR, 'roles', 'researcher', 'memory.md'))
+
+  const listed = await store.configureRole({ sessionId: 'session-pm-a', action: 'list' })
+  assert.equal(listed.roles.find(role => role.role === 'planner').model.model, 'moonshotai/Kimi-K3.2-Flash')
+  assert.equal(listed.roles.find(role => role.role === 'researcher').model, null)
+
+  await createTask(store, {
+    sessionId: 'session-pm-a',
+    steps: ['planner', 'balance', 'researcher', 'developer', 'tester'],
+  })
+  const planner = await store.claim({ sessionId: 'session-pm-a', task_id: 'T0001' })
+  assert.deepEqual(planner.model, {
+    provider: 'commandcode',
+    model: 'moonshotai/Kimi-K3.2-Flash',
+    reasoning_effort: 'high',
+  })
+  assert.match(planner.instruction, /主策划|主策划（planner）/)
+  assert.match(planner.instruction, /为任务产出方案和验收标准/)
+  await store.complete({
+    sessionId: 'session-pm-a',
+    task_id: 'T0001',
+    token: planner.token,
+    outcome: 'done',
+    summary: 'plan done',
+  })
+  const balance = await store.claim({ sessionId: 'session-pm-a', task_id: 'T0001' })
+  assert.equal(balance.role, 'balance')
+  assert.equal(balance.model, null)
+  assert.match(balance.instruction, /数值 \/ 平衡/)
+})
+
+test('role model can be cleared and invalid model configs are rejected', async (t) => {
+  const { store } = await makeStore(t)
+  await store.status({ sessionId: 'session-pm-a' })
+  await store.configureRole({
+    sessionId: 'session-pm-a',
+    action: 'set',
+    role: 'developer',
+    model: { provider: 'commandcode', model: 'deepseek/deepseek-v4.1-flash' },
+  })
+  let listed = await store.configureRole({ sessionId: 'session-pm-a', action: 'list' })
+  assert.equal(listed.roles.find(role => role.role === 'developer').model.provider, 'commandcode')
+  const cleared = await store.configureRole({
+    sessionId: 'session-pm-a',
+    action: 'set',
+    role: 'developer',
+    clear_model: true,
+  })
+  assert.equal(cleared.role_config.model, null)
+  await assert.rejects(
+    () => store.configureRole({
+      sessionId: 'session-pm-a',
+      action: 'set',
+      role: 'developer',
+      model: { provider: '', model: 'x' },
+    }),
+    (error) => error instanceof TeamError && /CONFIG_INVALID/.test(error.message),
+  )
+  await assert.rejects(
+    () => store.configureRole({
+      sessionId: 'session-pm-a',
+      action: 'set',
+      role: 'pm',
+      assignable: true,
+    }),
+    (error) => error instanceof TeamError && /pm role is the dispatcher/.test(error.message),
+  )
+  listed = await store.configureRole({ sessionId: 'session-pm-a', action: 'list' })
+  assert.equal(listed.roles.find(role => role.role === 'developer').model, null)
+})
+
+test('dispatch binding identifies the active worker role and prevents double dispatch', async (t) => {
+  const { store } = await makeStore(t)
+  await store.status({ sessionId: 'session-pm-a' })
+  await store.configureRole({
+    sessionId: 'session-pm-a',
+    action: 'set',
+    role: 'developer',
+    model: { provider: 'commandcode', model: 'deepseek/deepseek-v4.1-flash-fast' },
+  })
+  await createTask(store, { sessionId: 'session-pm-a', steps: ['developer', 'tester'] })
+  const claim = await store.claim({ sessionId: 'session-pm-a', task_id: 'T0001' })
+  assert.equal(claim.role, 'developer')
+  const dispatch = await store.getActiveWorkerForDispatch({
+    sessionId: 'session-pm-a',
+    workerName: claim.worker_name,
+  })
+  assert.equal(dispatch.task_id, 'T0001')
+  assert.equal(dispatch.role, 'developer')
+  assert.equal(dispatch.model.model, 'deepseek/deepseek-v4.1-flash-fast')
+  await store.markWorkerDispatched({ sessionId: 'session-pm-a', workerName: claim.worker_name })
+  await assert.rejects(
+    () => store.getActiveWorkerForDispatch({ sessionId: 'session-pm-a', workerName: claim.worker_name }),
+    (error) => error instanceof TeamError && /WORKER_ALREADY_DISPATCHED/.test(error.message),
+  )
+  await assert.rejects(
+    () => store.getActiveWorkerForDispatch({ sessionId: 'session-pm-a', workerName: 'qa-t0001-1' }),
+    (error) => error instanceof TeamError && /NO_ACTIVE_WORKER/.test(error.message),
+  )
 })
