@@ -551,3 +551,35 @@ test('dispatch binding identifies the active worker role and prevents double dis
     (error) => error instanceof TeamError && /NO_ACTIVE_WORKER/.test(error.message),
   )
 })
+
+test('panel snapshot is read-only and reports roles, offices, models and task summaries', async (t) => {
+  const { root, store } = await makeStore(t)
+  const empty = await store.panelSnapshot({ sessionId: 'session-pm-a' })
+  assert.equal(empty.initialized, false)
+  assert.equal(empty.workspace, root)
+  await assert.rejects(() => fs.access(path.join(root, TEAM_DIR, 'config.json')))
+
+  await store.status({ sessionId: 'session-pm-a' })
+  await store.configureRole({
+    sessionId: 'session-pm-a',
+    action: 'set',
+    role: 'planner',
+    model: { provider: 'commandcode', model: 'moonshotai/Kimi-K3.2-Flash' },
+  })
+  await createTask(store, { sessionId: 'session-pm-a', steps: ['planner'] })
+  const before = await fs.readFile(path.join(root, TEAM_DIR, 'office.json'), 'utf8')
+  const own = await store.panelSnapshot({ sessionId: 'session-pm-a' })
+  assert.equal(own.initialized, true)
+  assert.equal(own.office.is_primary_pm, true)
+  assert.equal(own.office.pm_session_id, 'session-pm-a')
+  assert.equal(own.roles.find(role => role.role === 'planner').model.model, 'moonshotai/Kimi-K3.2-Flash')
+  assert.equal(own.roles.some(role => role.role === 'balance'), true)
+  assert.equal(own.summary.pending, 1)
+  assert.equal(own.tasks[0].id, 'T0001')
+  assert.equal(own.tasks[0].current_role, 'planner')
+  const other = await store.panelSnapshot({ sessionId: 'session-pm-b' })
+  assert.equal(other.office.is_primary_pm, false)
+  assert.equal(other.office.pm_session_id, 'session-pm-a')
+  const after = await fs.readFile(path.join(root, TEAM_DIR, 'office.json'), 'utf8')
+  assert.equal(after, before)
+})

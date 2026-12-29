@@ -1388,4 +1388,99 @@ export class TeamStore {
       return { task_id: task.id, worker_name: workerName, dispatched_at: task.active.dispatchedAt }
     })
   }
+
+  async panelSnapshot(args = {}) {
+    return this._lock(async () => {
+      const sessionId = typeof args.sessionId === 'string' && args.sessionId.trim() ? args.sessionId.trim() : undefined
+      if (!(await fileExists(this.configFile))) {
+        return {
+          initialized: false,
+          workspace: this.root,
+          ledger: TEAM_DIR,
+          session_id: sessionId ?? null,
+        }
+      }
+      const rawConfig = await this._readJson(this.configFile, () => null)
+      const config = normalizeConfig(rawConfig, path.basename(this.root))
+      const state = await this._readJson(this.stateFile, () => makeDefaultState())
+      validateState(state)
+      const office = await this._readOfficeUnsafe()
+      const pmSessionId = office?.pmSessionId ?? null
+      const isPrimaryPm = Boolean(sessionId && pmSessionId && pmSessionId === sessionId)
+      const roles = Object.entries(config.roles).map(([roleId, role]) => ({
+        role: roleId,
+        name: role.name,
+        assignable: role.assignable,
+        charter: role.charter,
+        model: role.model ?? null,
+      }))
+      const tasks = state.tasks.map(task => {
+        const activeRole = task.status === 'active'
+          ? (task.steps[task.active?.index ?? task.currentIndex] ?? null)
+          : task.status === 'needs_human'
+            ? null
+            : task.status === 'ready_delivery' || task.status === 'delivering'
+              ? 'pm'
+              : (task.steps[task.currentIndex] ?? null)
+        return {
+          id: task.id,
+          title: task.title,
+          status: task.status,
+          priority: task.priority,
+          steps: [...task.steps],
+          current_index: task.currentIndex,
+          current_role: activeRole,
+          failures: task.failures,
+          question: task.gate?.question ?? null,
+          created_at: task.createdAt,
+          updated_at: task.updatedAt,
+          delivered_at: task.deliveredAt ?? null,
+          delivery_path: task.deliveryPath ?? null,
+        }
+      })
+      const summary = {
+        pending: state.tasks.filter(task => task.status === 'pending').length,
+        active: state.tasks.filter(task => task.status === 'active').length,
+        delivering: state.tasks.filter(task => task.status === 'delivering').length,
+        ready_delivery: state.tasks.filter(task => task.status === 'ready_delivery').length,
+        needs_human: state.tasks.filter(task => task.status === 'needs_human').length,
+        delivered: state.tasks.filter(task => task.status === 'delivered').length,
+      }
+      const memory = []
+      for (const [roleId, role] of Object.entries(config.roles)) {
+        const text = await this._readMemory(roleId)
+        memory.push({
+          role: roleId,
+          chars: countChars(text),
+          needs_compaction: countChars(text) > config.settings.memoryWarnChars,
+        })
+      }
+      return {
+        initialized: true,
+        workspace: this.root,
+        ledger: TEAM_DIR,
+        session_id: sessionId ?? null,
+        project: { ...config.project },
+        office: {
+          title: office?.title ?? `PM · ${config.project.name}`,
+          pm_session_id: pmSessionId,
+          office_bound: Boolean(office),
+          is_primary_pm: isPrimaryPm,
+          last_seen_at: office?.lastSeenAt ?? null,
+          tick: office?.tick ?? null,
+        },
+        roles,
+        default_steps: [...config.settings.defaultSteps],
+        settings: {
+          maxFailures: config.settings.maxFailures,
+          memoryWarnChars: config.settings.memoryWarnChars,
+          staleAfterMinutes: config.settings.staleAfterMinutes,
+        },
+        tasks,
+        summary,
+        memory,
+        board: path.relative(this.root, this.boardFile),
+      }
+    })
+  }
 }

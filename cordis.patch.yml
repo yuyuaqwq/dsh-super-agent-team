@@ -145,7 +145,7 @@
                   headChars: 4096
                   tailChars: 1024
           - id: superteam-core
-            name: 'dsh-super-agent-team'
+            name: 'dsh-super-agent-team/preset'
     - id: preset-superteam-worker
       name: '@deepseek-ai/dsh-agent-preset'
       config:
@@ -214,3 +214,5 @@
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
+    - id: superteam-host
+      name: 'dsh-super-agent-team'

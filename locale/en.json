@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Super Agent Team",
-    "description": "Adds a Superteam PM preset and a specialist worker preset. Each project has one long-term PM headquarters session that accepts ongoing assignments, keeps a durable task queue, delegates configurable roles (planner, balance/numerics, developer, tester, auditor and custom roles), routes each role to its own configured model, preserves private role memory, and runs optional scheduled check-ins. The PM only surfaces decisions, blockers and final deliveries. State lives under .super-team/ in the project workspace."
+    "description": "Adds a Superteam PM preset, a specialist worker preset and a Web configuration panel. Each project has one long-term PM headquarters session that accepts ongoing assignments, keeps a durable task queue, delegates configurable roles (planner, balance/numerics, developer, tester, auditor and custom roles), routes each role to its own configured model, preserves private role memory, and runs optional scheduled check-ins. The panel shows project, role/model, watch and task status. The primary PM session can manage roles and the watch. The PM only surfaces decisions, blockers and final deliveries. State lives under .super-team/ in the project workspace."
   }
 }

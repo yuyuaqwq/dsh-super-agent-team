@@ -94,7 +94,7 @@ DSH 的定时任务只在 DSH 进程运行时触发；电脑睡眠或 DSH 退出
 
 ## 3. 任务状态机
 
-状态保存在 `.super-team/state.json`。实现在 [`src/team-store.mjs`](../src/team-store.mjs)，工具绑定在 [`index.js`](../index.js)。
+状态保存在 `.super-team/state.json`。实现在 [`src/team-store.mjs`](../src/team-store.mjs)，PM 工具绑定在 [`preset.js`](../preset.js)，配置面板 RPC 绑定在 [`index.js`](../index.js)。
 
 状态值与含义：
 
@@ -237,12 +237,13 @@ MEMORY: ... (none if none)
 ## 7. 与 DSH 平台能力的对接
 
 - **Agent Preset**：`cordis.patch.yml` 插入 `preset-superteam` 和 `preset-superteam-worker` 两行，包名分别为 `@deepseek-ai/dsh-agent-preset`，preset id 为 `superteam` / `superteam-worker`。安装本 bundle 后，新建会话的预设列表就会出现「超级团队」。
-- **工具注册**：`index.js` 导出 `name`, `inject = ['tools','workingDirectory']`, `apply(ctx)`。`apply` 为每个 `superteam_*` 工具注册完整 schema 和 execute；通过 `ctx.workingDirectory.ensure(agent, signal)` 取得当前 agent 的工作目录，保证操作和会话所在项目一致。`ctx.inject(['subagents'], ...)` 注册自定义 `subagent`；`ctx.inject(['schedule'], ...)` 注册 `superteam_tick`。
-- **会话身份与标题**：工具把 `exec.agent.session.id` 注入各 store 方法；主 PM 绑定首次建立后，`index.js` 可选地调用 DSH `sessionTitle.rename(agent.session, title)` 把会话标题设为 `PM · <项目名>`（若服务不可用则记录 `title_applied: false`，不影响功能）。
+- **Host 插件与工具注册**：包根 `index.js` 是 Host RPC 插件，导出 `name = 'superteam-host'`，注入 `connection`、`webServer`、`agents` 和 `workingDirectory`，注册 `/superteam` RPC 路由。`preset.js` 是仅由 PM 预设挂载的工具插件，注册 `superteam_*`、`superteam_tick` 和受控 `subagent` 工具；`cordis.patch.yml` 通过包根名称加载 Host 入口，并在 PM preset 中单独挂载 `dsh-super-agent-team/preset`。
+- **会话身份与标题**：PM 工具把 `exec.agent.session.id` 注入各 store 方法；主 PM 绑定首次建立后，Host RPC 插件 `index.js` 可选地调用 DSH `sessionTitle.rename(agent.session, title)` 把会话标题设为 `PM · <项目名>`（若服务不可用则在 RPC 结果中返回 `title.applied: false`，不影响配置写入）。
 - **子代理**：PM 预设不再挂载内置 `@deepseek-ai/dsh-tool-subagent`，改由本插件注册同名 `subagent` 工具。它只接受当前 active claim 的 worker_name，读取 `.super-team/config.json` 中该岗位的 `model` 构造 `AgentOptions`，然后调用 `ctx.subagents.startActivation({ provider:'spawn', name, label, prompt, parent, agentPreset:'superteam-worker', agentOptions, signal, delivery:'parent' })`。成功后 `markWorkerDispatched` 记录 `active.dispatchedAt`，同一 claim 的第二次启动会被拒绝。worker 仍默认继承 PM 的限额；模型可选继承或由岗位配置指定。
 - **完成通知**：DSH 子代理运行时在 worker 结束后向休眠的 PM 投递完成通知并唤醒它，因此不需要轮询，也不需要额外守护进程来推进当前任务。
 - **定时任务**：`superteam-core` 通过 `ctx.inject(['schedule'], ...)` 在 schedule 服务存在时注册 `superteam_tick`；它直接调用 `ctx.schedule.create/edit/view/list`，以当前主 PM 会话为 target 创建/更新唯一一条 `every` 调度。PM 预设同时挂载 `@deepseek-ai/dsh-tool-schedule`，用于兜底或用户直接管理日程；worker 没有这两个入口。是否创建、修改定时任务由 PM 按用户明确授权决定；定时任务的投递和执行由 DSH 进程负责，DSH 不在运行时不会触发。
-- **界面**：当前版本不注册新的 Web 客户端页面；使用 DSH 自带会话界面、子代理面板和生成的 Markdown 看板。
+- **Web 配置面板**：`package.json` 的 `dsh.client` 声明 Web Client 入口，`client.js` 注册与包名一致的 Loader factory，并把「超级团队配置」入口注入 `conversation.composer.dock`。面板用 Client `connection.rpc.call('/superteam', endpoint, payload)` 访问 Host，不直接读写工作区文件。`getPanel` 调用只读的 `TeamStore.panelSnapshot`；`bind`、`saveRole`、`setTick`、`adopt` 在 Host 重新解析 live session、工作区和 preset 后执行权限检查。非主会话只读，接管要求显式确认，活跃任务迁移仍由 store 拒绝。
+- **发布载体**：Client 入口会出现在所有会话的 composer dock 中；只有 `superteam` preset 会话可请求写操作。没有 DSH schedule 服务时，岗位和状态仍可查看，值班控制不可用。
 
 ## 8. 安全设计
 
@@ -261,7 +262,7 @@ MEMORY: ... (none if none)
 
 - 没有操作系统级目录权限隔离；worker 继承会话权限（本机默认 `workspace-write`）。
 - 没有跨进程文件锁；不要在两个 DSH 进程里同时运行同一项目的两个 PM 会话。插件能阻止同进程内第二个 PM 会话写入，但无法约束外部进程直接改 `.super-team/` 文件。
-- 没有单独的 Web 岗位/模型编辑界面；当前通过 `.super-team/config.json` 或 PM 对话的 `superteam_role_config` 配置。插件不管理提供商凭证；模型路由不可用、无权限或额度不足时由 DSH 报错。
+- 配置面板通过 DSH Client RPC 使用当前 live session；Web 与 Desktop/Electron 的完整交互操作仍需分别验证。插件不管理提供商凭证；模型路由不可用、无权限或额度不足时由 DSH 报错。
 - 没有自动 Git commit/push；所有代码改动留在工作区，由你或团队后续显式处理。
 - 定时任务的额度消耗、DSH 在线状态由 DSH 平台决定；插件不会保证 DSH 重启后补齐全部错过触发（DSH 只投最近一次）。
 - 后台检查必须唤醒一次模型来读取状态；即使无工作，也会产生一次很小的模型请求。默认 60 分钟频率是成本/响应速度的折中，可按需调整。
@@ -269,7 +270,7 @@ MEMORY: ... (none if none)
 
 ## 9. 验证与测试
 
-单元测试位于 `test/core.test.mjs` 和 `test/tick.test.mjs`（Node 内置 `node:test`，无需 npm 依赖，共 23 项）：
+单元测试位于 `test/core.test.mjs`、`test/host.test.mjs` 和 `test/tick.test.mjs`（Node 内置 `node:test`，无需 npm 依赖，共 30 项）：
 
 - 初始化账本、默认角色、记忆文件、看板；
 - 完整四步 + 交付流程，交付文件内容；
@@ -287,6 +288,7 @@ MEMORY: ... (none if none)
 - `superteam_tick` 的 `ensure/status/pause/disable`、单调度去重、无工作安静提示、副会话拒绝，以及迁移后重定向旧调度而不重复创建（用 fake schedule 服务验证）。
 - 岗位配置：默认含 `balance`，`superteam_role_config` 增改岗位、岗位模型读写/清空、非法模型/PM 可执行校验、`claim` 返回模型、模型化工作包；
 - dispatch 绑定：只有 active worker 能派发、同一 worker 不可二次派发。
+- 面板快照只读性，以及 Host RPC 未初始化读取、PM 绑定和标题更新、岗位模型保存、副会话与错误 preset 写保护、接管确认。
 
 隔离 DSH 实例的系统验证（手工执行，不属于自动测试）：
 
@@ -299,12 +301,13 @@ MEMORY: ... (none if none)
 7. v0.2 长期值班验证：真实模型收到“长期跟进、每 1 分钟检查一次”后，`office.json` 绑定主 PM 会话并将会话标题设为 `PM · superteam-longterm-demo`，`office.tick` 记录了处于 active 的 DSH `every` 调度（60 秒）；等待后观察到 DSH `lastDelivery` 实际投递，PM 被自动唤醒并检查账本，未创建任务、未修改调度。空检查时 PM 仍可能在 PM 会话里留下一条极短的收尾记录（例如“本轮值班检查无待处理事项”），不会作为独立结果推送给用户；完全零输出需要后续增加 Host 端条件唤醒。
 8. v0.2 主会话隔离验证：在同一项目创建第二个 `superteam` 会话并要求派活/开启值班，真实模型读取到已有主 PM 的 `office` 后拒绝了写操作，提示用户回到原指挥台；`office.pmSessionId` 未变，`state.json` 任务数仍为 0。
 9. v0.3 岗位与模型路由验证：真实模型经 PM 调用 `superteam_role_config` 把 `planner` 改名为“主策划”并设置模型 `{provider:"commandcode", model:"moonshotai/Kimi-K3.2-Flash"}`，确认 `balance` 岗位存在；创建并交付一个只含 `planner` 步骤的任务。检查会话记录：PM 会话使用 DeepSeek 模型，策划子代理会话的 `modelSelection` 为 `commandcode / moonshotai/Kimi-K3.2-Flash`，子代理结束后 PM 被自动唤醒并完成交付。
+10. v0.4 当前面板验证：Desktop 会话的 composer dock 显示「超级团队配置」，实时 Slot 检查列出 active occupant `superteam-panel`。隔离 Web 的真实 Host RPC 已验证未初始化读取、绑定、岗位模型保存、值班启用/暂停/恢复/取消、副会话只读拒绝、接管确认与成功迁移。当前 CUA 不提供浏览器能力，因此 DOM 点击、面板视觉呈现、明暗主题和窄窗口布局仍未验证。
 
 ## 10. 二次开发指引
 
 - 改任务状态机：编辑 `src/team-store.mjs`，并更新 `test/core.test.mjs`。
-- 改长期值班/定时逻辑：编辑 `src/tick.mjs` 和 `test/tick.test.mjs`；`index.js` 里的 `superteam_tick` 通过 `scheduleCtx.schedule` 调用它。
-- 改工具描述或参数：编辑 `index.js` 里的参数/描述；注意 PM 的 persona 在 `cordis.patch.yml` 中引用这些工具。
+- 改长期值班/定时逻辑：编辑 `src/tick.mjs` 和 `test/tick.test.mjs`；`preset.js` 里的 `superteam_tick` 通过 DSH schedule 服务调用它。
+- 改 PM 工具描述或参数：编辑 `preset.js`；注意 PM 的 persona 在 `cordis.patch.yml` 中引用这些工具。改面板 RPC 时编辑 `index.js` 和 `test/host.test.mjs`。
 - 改角色默认章程：`src/team-store.mjs` 的 `DEFAULT_ROLE_DEFS`；项目级覆盖在 `.super-team/config.json`。
 - 改 PM 工作规则：`cordis.patch.yml` 的 `preset-superteam` persona；改 worker 通用规则：`preset-superteam-worker` persona。
 - 再加新平台能力（如 Web 看板、并行 worktree、岗位附带的专属工具集）时，优先复用 DSH 的已有服务和事件，不要绕开 Session/工具流水线；需要用户授权的能力（如调度）保持显式授权。

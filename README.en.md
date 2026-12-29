@@ -4,7 +4,7 @@ A reusable **DeepSeek Harness (DSH)** bundle that gives a project a small compan
 
 **Core model: one project = one long-lived PM headquarters session.** Create that session once for a project, then keep assigning work and asking questions in the same session. The PM keeps the project's task queue, role memories and delivery history, and can wake itself periodically to advance work or check for follow-ups.
 
-Current version: `0.3.0`. Verified on DSH `0.4.0-rc.1` with real-model end-to-end runs, a real scheduled wake-up test, and per-role model routing.
+Current work version: `0.4.0`, targeting DSH `0.4.0-rc.1`. Long-lived PM workflows, scheduled wake-ups and per-role model routing have real-model verification. The configuration panel entry is visible in the current Desktop UI. Isolated Web Host RPC checks passed for panel reads, binding, role/model saves, scheduled-watch controls, secondary-session write rejection and adoption. Browser DOM interaction, theme rendering and narrow-window layout remain visually unverified.
 Repository: <https://github.com/yuyuaqwq/dsh-super-agent-team>
 
 ## What it gives you
@@ -22,6 +22,7 @@ Repository: <https://github.com/yuyuaqwq/dsh-super-agent-team>
 - **One active task per project**: prevents concurrent workers from editing the same repository.
 - **Durable state**: board, task state, step evidence, feedback and delivery reports survive restarts.
 - **PM as your only interface**: only decisions, real blockers and final deliveries reach you.
+- **Built-in configuration panel**: open it below the conversation composer to inspect the project, primary PM, roles and models, scheduled watch and task queue. The primary PM session can edit roles, adopt the headquarters and manage the watch; other sessions are read-only.
 
 ## Install
 
@@ -41,7 +42,11 @@ or install directly from GitHub:
 dsh plugin --profile <profile> add github:yuyuaqwq/dsh-super-agent-team
 ```
 
-The Desktop `desktop` profile is managed by Electron; install through the Plugins UI there. There is no build step and no runtime dependency. If the preset does not appear in a new session, restart DSH once.
+The Desktop `desktop` profile is managed by Electron; install through the Plugins UI there. There is no build step and no runtime dependency. Restart DSH after installing or updating so new sessions and browser panel code load the package. If the preset does not appear in a new session, restart DSH once.
+
+## Configuration panel
+
+Choose **Superteam config** below the conversation composer. The panel reads the current workspace through DSH RPC and shows the project goal, roles, model routes, scheduled watch and recent tasks. A session using the `superteam` preset can bind or adopt the PM headquarters, add or edit roles and model routes, and enable, pause or remove the watch when it is the project's primary PM session. Other sessions can inspect status but cannot write. The panel does not configure provider credentials. A selected model route must already be configured in DSH Models.
 
 ## First use: create the project PM headquarters
 
@@ -170,7 +175,7 @@ Only the PM preset mounts these tools. Workers do not have team-ledger, schedule
 - One active task and one primary PM session are enforced by the plugin, but it cannot stop other sessions or external tools from editing the same files concurrently.
 - The plugin never commits, pushes, deploys, deletes production data, spends money or changes credentials. The PM prompt requires explicit human approval for such actions.
 - Background checks depend on DSH running. DSH's scheduler does not replay every missed occurrence after downtime.
-- There is no separate web dashboard in this version; the board is a Markdown file.
+- There is no separate web dashboard in this version. The configuration panel lives inside the conversation, and the board remains a Markdown file.
 - Per-role model routes are configured by project role config, but the plugin does not configure provider credentials for you; unavailable/invalid/unauthorized routes make worker startup or requests fail until fixed in DSH Models.
 
 ## Verify
@@ -179,6 +184,6 @@ Only the PM preset mounts these tools. Workers do not have team-ledger, schedule
 node --test test/*.test.mjs
 ```
 
-23 unit tests cover the task state machine, review rewind, escalation/resume, memory isolation and persistence, single-active-task locking, primary PM session binding/adoption, tick schedule creation/update/pause/disable/retargeting, configurable default workflows, per-role model config and dispatch binding.
+30 tests cover the ledger and task state machine (19), Host RPC and panel operations (6), and scheduled watch behavior (5). Run them with `node --test test/*.test.mjs`.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Chinese) for the detailed design.
