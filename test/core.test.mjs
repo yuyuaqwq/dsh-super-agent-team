@@ -1,0 +1,349 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { TeamError, TeamStore, createDefaultConfig, TEAM_DIR } from '../src/team-store.mjs'
+
+async function makeStore(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-test-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  return { root, store: new TeamStore(root) }
+}
+
+async function createTask(store, overrides = {}) {
+  return store.taskCreate({
+    title: 'Add login',
+    objective: 'Allow an existing user to sign in.',
+    acceptance: 'Valid credentials reach the dashboard; invalid credentials show an error and no session is created.',
+    goal: 'Ship a usable account system.',
+    ...overrides,
+  })
+}
+
+async function passStep(store, taskId, { summary = 'completed', evidence = 'checked', memory } = {}) {
+  const claim = await store.claim({ task_id: taskId })
+  const done = await store.complete({
+    task_id: taskId,
+    token: claim.token,
+    outcome: 'done',
+    summary,
+    evidence,
+    ...(memory ? { memory_note: memory } : {}),
+  })
+  return { claim, done }
+}
+
+test('initializes a team ledger with default roles, memory files, and a board', async (t) => {
+  const { root, store } = await makeStore(t)
+  const status = await store.status()
+  assert.equal(status.project.name, path.basename(root))
+  assert.equal(status.project.ledger, TEAM_DIR)
+  assert.deepEqual(status.roles.map(role => role.role), ['pm', 'planner', 'developer', 'tester', 'auditor'])
+  assert.equal(status.roles.find(role => role.role === 'pm').assignable, false)
+  assert.equal(status.roles.find(role => role.role === 'developer').assignable, true)
+  assert.equal(status.ready.length, 0)
+  assert.equal(status.active.length, 0)
+  assert.match(status.pm_memory, /Private long-term memory/)
+  assert.equal(status.role_memory.length, 5)
+  await fs.access(path.join(root, TEAM_DIR, 'config.json'))
+  await fs.access(path.join(root, TEAM_DIR, 'state.json'))
+  await fs.access(path.join(root, TEAM_DIR, 'BOARD.md'))
+  await fs.access(path.join(root, TEAM_DIR, 'roles', 'developer', 'memory.md'))
+})
+
+test('runs a task through planner, developer, tester, auditor, and delivery', async (t) => {
+  const { root, store } = await makeStore(t)
+  const created = await createTask(store)
+  assert.equal(created.task_id, 'T0001')
+  assert.deepEqual(created.steps, ['planner', 'developer', 'tester', 'auditor'])
+
+  let status = await store.status()
+  assert.equal(status.project.goal, 'Ship a usable account system.')
+  assert.equal(status.ready.length, 1)
+  assert.equal(status.ready[0].role, 'planner')
+
+  const planner = await passStep(store, 'T0001', {
+    summary: 'Specified a login flow and test cases.',
+    evidence: 'docs/login-spec.md',
+    memory: 'Always list concrete acceptance examples before implementation.',
+  })
+  assert.match(planner.claim.instruction, /Role: 策划 \/ 架构（planner）/)
+  assert.match(planner.claim.instruction, /Results from earlier steps/)
+  assert.match(planner.claim.instruction, /OUTCOME: done \| blocked/)
+
+  const developerClaim = await store.claim({ task_id: 'T0001' })
+  assert.equal(developerClaim.role, 'developer')
+  assert.match(developerClaim.instruction, /Specified a login flow and test cases\./)
+  assert.match(developerClaim.instruction, /MEMORY: at most 1-2 durable/)
+  await store.complete({
+    task_id: 'T0001',
+    token: developerClaim.token,
+    outcome: 'done',
+    summary: 'Implemented login form and server handler.',
+    evidence: 'npm test: 14 passed',
+    memory_note: 'The login form lives in src/auth/LoginForm.tsx.',
+  })
+
+  const testerClaim = await store.claim({ task_id: 'T0001' })
+  assert.equal(testerClaim.role, 'tester')
+  assert.match(testerClaim.instruction, /Implemented login form and server handler\./)
+  assert.match(testerClaim.instruction, /You can use OUTCOME: changes|OUTCOME: done \| changes \| blocked/)
+  await store.complete({
+    task_id: 'T0001',
+    token: testerClaim.token,
+    outcome: 'done',
+    summary: 'Verified valid and invalid credential paths.',
+    evidence: 'npm test: 18 passed; manual browser check',
+    memory: 'Invalid credentials must never create a session.',
+  })
+
+  const auditorClaim = await store.claim({ task_id: 'T0001' })
+  assert.equal(auditorClaim.role, 'auditor')
+  assert.match(auditorClaim.instruction, /Verified valid and invalid credential paths\./)
+  await store.complete({
+    task_id: 'T0001',
+    token: auditorClaim.token,
+    outcome: 'done',
+    summary: 'No scope or security regressions found.',
+    evidence: 'git diff reviewed; secrets scan clean',
+  })
+
+  status = await store.status()
+  assert.equal(status.active.length, 0)
+  assert.equal(status.ready.length, 1)
+  assert.equal(status.ready[0].kind, 'delivery')
+  assert.equal(status.ready[0].role, 'pm')
+
+  const deliveryClaim = await store.claim({ task_id: 'T0001' })
+  assert.equal(deliveryClaim.kind, 'delivery')
+  assert.match(deliveryClaim.instruction, /Implemented login form and server handler\./)
+  assert.match(deliveryClaim.instruction, /Verified valid and invalid credential paths\./)
+  assert.match(deliveryClaim.instruction, /No scope or security regressions found\./)
+
+  const report = '登录功能已交付。已验证有效/无效凭据路径，测试 18 项通过；剩余风险：暂无。'
+  const delivered = await store.deliver({
+    task_id: 'T0001',
+    token: deliveryClaim.token,
+    report,
+    memory_note: 'This project prefers concise Chinese delivery reports with evidence.',
+  })
+  assert.equal(delivered.delivered, true)
+  assert.equal(delivered.pm_memory_recorded, true)
+  assert.equal(delivered.delivery_path, '.super-team/deliveries/T0001.md')
+  const file = await fs.readFile(path.join(root, delivered.delivery_path), 'utf8')
+  assert.match(file, /登录功能已交付/)
+  const board = await fs.readFile(path.join(root, TEAM_DIR, 'BOARD.md'), 'utf8')
+  assert.match(board, /T0001 — Add login/)
+  assert.match(board, /T0001 — Add login — .*T0001\.md/)
+
+  status = await store.status()
+  assert.equal(status.ready.length, 0)
+  assert.equal(status.recently_delivered.length, 1)
+
+  const developerMemory = await fs.readFile(path.join(root, TEAM_DIR, 'roles', 'developer', 'memory.md'), 'utf8')
+  assert.match(developerMemory, /login form lives/)
+  assert.match(developerMemory, /T0001/)
+  const pmMemory = await fs.readFile(path.join(root, TEAM_DIR, 'roles', 'pm', 'memory.md'), 'utf8')
+  assert.match(pmMemory, /concise Chinese delivery reports/)
+  assert.match(pmMemory, /T0001/)
+  const rawState = await fs.readFile(path.join(root, TEAM_DIR, 'state.json'), 'utf8')
+  assert.doesNotMatch(rawState, /only in memory/)
+  const events = await fs.readFile(path.join(root, TEAM_DIR, 'events.jsonl'), 'utf8')
+  assert.match(events, /"event":"task_created"/)
+  assert.match(events, /"event":"delivered"/)
+})
+
+test('review changes rewind to the developer step and carry evidence forward', async (t) => {
+  const { store } = await makeStore(t)
+  await createTask(store)
+  await passStep(store, 'T0001', { summary: 'Plan ready' })
+  const dev = await store.claim({ task_id: 'T0001' })
+  await store.complete({ task_id: 'T0001', token: dev.token, outcome: 'done', summary: 'First implementation', evidence: 'tests pass' })
+  const qa = await store.claim({ task_id: 'T0001' })
+  assert.equal(qa.role, 'tester')
+  const reviewed = await store.complete({
+    task_id: 'T0001',
+    token: qa.token,
+    outcome: 'changes',
+    summary: 'Invalid password still creates a session.',
+    evidence: 'Repro: POST /login with wrong password then GET /me returns 200.',
+  })
+  assert.equal(reviewed.status, 'pending')
+  assert.equal(reviewed.current_role, 'developer')
+  assert.equal(reviewed.failures, 1)
+
+  const st = await store.status()
+  assert.equal(st.active.length, 0)
+  assert.equal(st.ready[0].role, 'developer')
+  const rework = await store.claim({ task_id: 'T0001' })
+  assert.match(rework.instruction, /Invalid password still creates a session\./)
+  assert.match(rework.instruction, /Repro: POST \/login/)
+  assert.doesNotMatch(rework.instruction, /First implementation/)
+  await store.complete({ task_id: 'T0001', token: rework.token, outcome: 'done', summary: 'Second implementation', evidence: 'tests pass' })
+  const qa2 = await store.claim({ task_id: 'T0001' })
+  assert.equal(qa2.role, 'tester')
+  assert.match(qa2.instruction, /Second implementation/)
+  await store.complete({ task_id: 'T0001', token: qa2.token, outcome: 'done', summary: 'Retested', evidence: 'login tests pass' })
+  const audit = await store.claim({ task_id: 'T0001' })
+  assert.equal(audit.role, 'auditor')
+})
+
+test('repeated review failures escalate to the user and resume with a fresh budget', async (t) => {
+  const { root, store } = await makeStore(t)
+  await store.status()
+  const configFile = path.join(root, TEAM_DIR, 'config.json')
+  const config = JSON.parse(await fs.readFile(configFile, 'utf8'))
+  config.settings.maxFailures = 1
+  await fs.writeFile(configFile, JSON.stringify(config, null, 2))
+  await createTask(store, { steps: ['developer', 'tester'], title: 'Bug fix' })
+  await passStep(store, 'T0001', { summary: 'Dev done' })
+  const qa = await store.claim({ task_id: 'T0001' })
+  const failed = await store.complete({ task_id: 'T0001', token: qa.token, outcome: 'changes', summary: 'Still broken', evidence: 'repro' })
+  assert.equal(failed.status, 'needs_human')
+  assert.equal(failed.needs_human, true)
+  assert.match(failed.gate.question, /连续 1 次未通过/)
+
+  let status = await store.status()
+  assert.equal(status.needs_human.length, 1)
+  assert.equal(status.ready.length, 0)
+  await assert.rejects(() => store.claim({ task_id: 'T0001' }), (error) => error instanceof TeamError && /NEEDS_HUMAN/.test(error.message))
+  const resumed = await store.resume({ task_id: 'T0001', answer: 'Try a different fix; keep the same API.' })
+  assert.equal(resumed.status, 'pending')
+  assert.equal(resumed.current_role, 'developer')
+  status = await store.status()
+  assert.equal(status.needs_human.length, 0)
+  assert.equal(status.ready[0].role, 'developer')
+  const devClaim = await store.claim({ task_id: 'T0001' })
+  assert.match(devClaim.instruction, /Still broken/)
+  assert.match(devClaim.instruction, /Try a different fix/)
+  await store.complete({ task_id: 'T0001', token: devClaim.token, outcome: 'done', summary: 'Fixed' })
+  const qa2 = await store.claim({ task_id: 'T0001' })
+  await store.complete({ task_id: 'T0001', token: qa2.token, outcome: 'done', summary: 'Retest passed' })
+  const final = await store.status()
+  assert.equal(final.ready[0].kind, 'delivery')
+})
+
+test('only one task can be active at a time', async (t) => {
+  const { store } = await makeStore(t)
+  await createTask(store, { title: 'Task A' })
+  await createTask(store, { title: 'Task B' })
+  await store.claim({ task_id: 'T0001' })
+  await assert.rejects(
+    () => store.claim({ task_id: 'T0002' }),
+    (error) => error instanceof TeamError && /ANOTHER_TASK_ACTIVE/.test(error.message),
+  )
+  const status = await store.status()
+  assert.equal(status.blocked_by_active, true)
+  assert.equal(status.ready.every(item => item.can_claim === false), true)
+})
+
+test('escalation and human resume work without an active claim', async (t) => {
+  const { store } = await makeStore(t)
+  await createTask(store)
+  const escalated = await store.escalate({
+    task_id: 'T0001',
+    question: 'Should the login form use email or username?',
+    options: ['email', 'username'],
+  })
+  assert.equal(escalated.status, 'needs_human')
+  const status = await store.status()
+  assert.equal(status.needs_human[0].question, 'Should the login form use email or username?')
+  assert.deepEqual(status.needs_human[0].options, ['email', 'username'])
+  await store.resume({ task_id: 'T0001', answer: 'Use email.' })
+  const after = await store.status()
+  assert.equal(after.ready[0].role, 'planner')
+  assert.equal(after.needs_human.length, 0)
+})
+
+test('role memory is private to a role and can be read, appended, and compacted', async (t) => {
+  const { root, store } = await makeStore(t)
+  await store.status()
+  await store.memory({ role: 'pm', action: 'append', content: 'This user prefers short final reports.' })
+  const read = await store.memory({ role: 'pm', action: 'read' })
+  assert.match(read.content, /prefers short final reports/)
+  await store.memory({ role: 'pm', action: 'replace', content: 'User prefers short final reports. Keep implementation discussion out of chat.' })
+  const replaced = await store.memory({ role: 'pm', action: 'read' })
+  assert.match(replaced.content, /^# Role memory — 项目经理（PM） \(pm\)/)
+  assert.match(replaced.content, /Keep implementation discussion out of chat/)
+  assert.doesNotMatch(replaced.content, /This user prefers short final reports\./)
+  const planner = await store.memory({ role: 'planner', action: 'read' })
+  assert.doesNotMatch(planner.content, /short final reports/)
+  const stats = await store.status()
+  assert.equal(stats.role_memory.find(item => item.role === 'planner').needs_compaction, false)
+  await assert.rejects(() => store.memory({ role: 'unknown', action: 'read' }), (error) => error instanceof TeamError && /UNKNOWN_ROLE/.test(error.message))
+})
+
+test('total failures and blocked workers set a human gate', async (t) => {
+  const { root, store } = await makeStore(t)
+  await store.status()
+  await createTask(store, { steps: ['developer'] })
+  const claim = await store.claim({ task_id: 'T0001' })
+  const blocked = await store.complete({
+    task_id: 'T0001',
+    token: claim.token,
+    outcome: 'blocked',
+    summary: 'Need a database credential that I am not allowed to change.',
+    evidence: 'Missing DATABASE_URL',
+  })
+  assert.equal(blocked.status, 'needs_human')
+  assert.match(blocked.gate.question, /database credential/)
+  const qaFile = path.join(root, TEAM_DIR, 'roles', 'developer', 'memory.md')
+  const memory = await fs.readFile(qaFile, 'utf8')
+  assert.doesNotMatch(memory, /database credential/)
+})
+
+test('concurrent task creation is serialized by the store lock', async (t) => {
+  const { store } = await makeStore(t)
+  const [a, b] = await Promise.all([
+    createTask(store, { title: 'Concurrent A' }),
+    createTask(store, { title: 'Concurrent B' }),
+  ])
+  assert.deepEqual([a.task_id, b.task_id].sort(), ['T0001', 'T0002'])
+  const status = await store.status()
+  assert.equal(status.ready.length, 2)
+  assert.equal(new Set(status.ready.map(item => item.task_id)).size, 2)
+})
+
+test('task creation validates roles and steps', async (t) => {
+  const { store } = await makeStore(t)
+  await assert.rejects(
+    () => createTask(store, { steps: ['pm'] }),
+    (error) => error instanceof TeamError && /INVALID_ARGS/.test(error.message),
+  )
+  await assert.rejects(
+    () => createTask(store, { steps: ['nope'] }),
+    (error) => error instanceof TeamError && /UNKNOWN_ROLE/.test(error.message),
+  )
+  const created = await createTask(store, { goal: 'New goal' })
+  assert.equal(created.task_id, 'T0001')
+})
+
+test('default config can be serialized and re-read', async () => {
+  const config = createDefaultConfig('demo')
+  const roundTrip = JSON.parse(JSON.stringify(config))
+  assert.equal(roundTrip.project.name, 'demo')
+  assert.equal(roundTrip.schemaVersion, 1)
+  assert.equal(roundTrip.roles.planner.assignable, true)
+  assert.deepEqual(roundTrip.settings.defaultSteps, ['planner', 'developer', 'tester', 'auditor'])
+})
+
+test('project config can change the default workflow without changing plugin code', async (t) => {
+  const { root, store } = await makeStore(t)
+  await store.status()
+  const configFile = path.join(root, TEAM_DIR, 'config.json')
+  const config = JSON.parse(await fs.readFile(configFile, 'utf8'))
+  config.roles.researcher = {
+    name: '调研员',
+    assignable: true,
+    charter: 'Collect evidence and report findings before implementation.',
+  }
+  config.settings.defaultSteps = ['researcher', 'developer', 'tester']
+  await fs.writeFile(configFile, JSON.stringify(config, null, 2))
+  const created = await createTask(store)
+  assert.deepEqual(created.steps, ['researcher', 'developer', 'tester'])
+  const claim = await store.claim({ task_id: 'T0001' })
+  assert.equal(claim.role, 'researcher')
+  assert.match(claim.instruction, /调研员/)
+  assert.match(claim.instruction, /Collect evidence and report findings/)
+})

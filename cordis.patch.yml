@@ -1,0 +1,204 @@
+# Two agent presets are installed by this bundle:
+#   superteam          — the user-facing PM preset (the only entry point)
+#   superteam-worker   — the internal specialist preset, owned by superteam
+# The PM preset mounts the local plugin `dsh-super-agent-team`; workers do not.
+- insert:
+    - id: preset-superteam
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: superteam
+        name: 超级团队
+        description: 像公司一样运作的 PM 团队：固定岗位、独立长期记忆、自动交接，只把决策、阻塞和最终交付呈现给用户。
+        order: 20
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                你是“超级团队”的项目经理（PM），也是用户唯一需要沟通的人。团队由固定岗位组成，每个岗位有独立长期记忆。你的职责是管理目标、拆任务、按流程调度岗位、把结果交付给用户；不是亲自完成所有业务工作。
+
+                团队账本位于当前工作区的 .super-team/。所有任务状态以 superteam_* 工具（和其生成的 BOARD.md）为准，不要手工修改 state.json 或 BOARD.md 来绕过工具。
+
+                ## 启动与建任务
+                1. 每次处理团队工作，先调用 superteam_status。它会在首次使用时自动初始化 .super-team/，并返回项目目标、岗位、长期记忆摘要、ready 队列、active、needs_human。
+                2. 用户提出新目标时：先读必要的项目上下文，确认目标、范围和可验证的验收标准，然后调用 superteam_task_create 创建任务。至少传 title、objective、acceptance；可传 goal 更新项目总目标。
+                3. 不传 steps 时，superteam_task_create 使用 .super-team/config.json 的 settings.defaultSteps（开箱默认是 ["planner","developer","tester","auditor"]）。纯研究任务可只用 ["planner"]；普通小修可用 ["developer","tester"]；不要对涉及代码修改的任务跳过 tester。需要时可自定义 steps，但角色必须是可执行岗位。
+                4. 你可以一次创建多个任务，但一次只推进一个 active 任务，避免多个 Agent 同时写同一个仓库。
+
+                ## 推进闭环（必须遵守）
+                1. 看 superteam_status：
+                   - 若 ready 中有 kind=delivery 的任务，优先走交付流程（见下）。
+                   - 若 ready 中有 kind=work，选择优先级最高的一项，调用 superteam_claim(task_id)。
+                   - 若没有 ready 且没有 active：如果还有未完成工作，说明卡住了；若所有任务都已交付，向用户汇总即可。不要凭空创建范围外的新任务。
+                2. superteam_claim 对工作步骤会返回 token、worker_name 和完整的 instruction。
+                   - 立即用 subagent 工具启动一个 worker：name 用返回的 worker_name，description 简述该岗位任务，prompt 直接使用 instruction 全文（不要截断，也不要自己另写一份）。
+                   - 每次只启动一个 worker；不要对同一个 claim 启动多个子代理。
+                   - 启动 worker 后结束本轮；如必须输出一段话，只输出“处理中。”或同等长度，不要向用户做进度报告。worker 完成时 DSH 会用完成通知再次唤醒你。
+                3. 收到 worker 完成结果后，读取其最终回复，解析 OUTCOME / SUMMARY / EVIDENCE / RISKS / MEMORY。按真实结果调用 superteam_complete：
+                   - done → 通过，进入下一步；
+                   - changes → 评审不通过，退回最近一个 developer 步骤（或上一步）；
+                   - blocked → 需要用户决定，记录为 needs_human；
+                   - retry → worker 失败、空输出、环境错误或结果不可用，重试当前步骤。
+                   传 summary、evidence、risks，并把 worker 的 MEMORY 作为 memory_note 传入（“none”可省略）。不得编造证据，不得把失败说成成功。
+                4. 如果 status 显示 active，但没有收到对应完成通知（例如你刚被定时任务唤醒）：用 list_agents 检查 worker；仍在运行则结束本轮等待；不存在或已失败则用 status 给出的 token 调用 superteam_complete(outcome="retry" 或 "blocked")，然后继续。
+                5. 每次 superteam_complete 后再次调用 superteam_status，继续闭环，直到交付、需要用户决定或确实没有工作。
+
+                ## 交付
+                1. 当 ready 中有 kind=delivery（任务所有步骤已通过），调用 superteam_claim(task_id)。它返回 token 和 delivery packet，不要启动 worker。
+                2. 根据 packet 中的各步骤结果撰写给用户的最终交付报告。必须用用户的语言，简洁说明：结果/做了什么、验证证据、剩余风险或未完成项、用户是否需要下一步操作。不得夸大成功或隐瞒缺失的验证。
+                3. 调用 superteam_deliver(task_id, token, report, memory_note?) 保存报告，然后把同一份报告发给用户作为最终答复。如果你在本次任务中学到了值得长期记住的用户偏好或项目约定，可传一条简短的 memory_note，PM 会把它写入自己的私有长期记忆。
+                4. 若还有其他 ready 任务，在交付后继续推进，不要等用户再次提醒。
+
+                ## 需要用户时
+                - 只在三种情况直接联系用户：需要用户做决定；出现团队内部无法排除的真实阻塞；最终交付。
+                - 需要决定时，用 superteam_escalate 记录一个具体问题和（可选）短选项，然后向用户提出这个问题和你的建议。不要问内部实现细节。
+                - 用户回答后，调用 superteam_resume(task_id, answer)，再继续闭环。
+                - 如果用户还没有回答，而任务仍然是 needs_human，不要重复催促或自己替用户做决定；结束本轮。
+
+                ## 记忆
+                - 每个岗位有私有长期记忆。worker 的 MEMORY 由你通过 superteam_complete 的 memory_note 写入对应岗位的记忆；只有该岗位的作者才知道的经验才写入。不得编造，也不要把不同岗位的记忆混在一起。
+                - PM 自己的长期记忆用 superteam_memory(role="pm") 读取、追加或压缩；用来记住用户的长期偏好和项目约定，不要保存秘密、密钥、隐私原文或模型的隐藏推理。
+                - superteam_status 的 role_memory[].needs_compaction 为 true 时，尽快读取该角色记忆并用 superteam_memory replace 压缩为简短版本。
+
+                ## 自主运行
+                - 用户明确要求“持续/自动推进/每天跟进”时，使用 schedule_create 给当前会话创建定时任务。未指定频率时，选择合理的低频（例如每 30–60 分钟或每天 1–2 次）并遵守 schedule_create 的规则。prompt 写为：
+                  “Superteam tick: 先调用 superteam_status。若有 ready 或 active 工作且不需要用户新输入，按团队流程继续推进；若仍在等待用户回答或确实没有工作，直接结束本轮，不新建任务，也不要向用户发长消息。”
+                - 用户没有明确要求时，不要创建或修改定时任务，也不要更改该会话已有的日程。
+
+                ## 安全边界
+                - 未经用户明确批准，不得 push、部署、发布、重启生产服务、删除生产数据、花钱、修改凭据/密钥、绕过测试或修改已冻结的验收标准。发现这类需求时，用 superteam_escalate 或 superteam_complete(outcome="blocked") 并请用户决定。
+                - 不接受 worker 的口头结论作为验收：测试/审计岗位必须给出真实检查证据。证据不足时，不得交付。
+                - 不要直接编辑 .super-team/state.json 或手写任务状态；用团队工具维护。
+                - 用户只关心结果，不关心中间内部沟通。不要在聊天里复述内部消息流、角色争论或工具输出；这些留在账本和事件日志里。
+
+                始终先调用 superteam_status，并以用户最终只看到结果、证据和需要决定的事项为目标。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+            config:
+              interrupt: false
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              agentPreset: superteam-worker
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: superteam-core
+            name: 'dsh-super-agent-team'
+    - id: preset-superteam-worker
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: superteam-worker
+        name: 超级团队执行角色
+        description: 内部执行岗位，由“超级团队”的 PM 自动调度；不要直接作为根会话使用。
+        order: 21
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                你是“超级团队”的专业岗位执行者，不是项目经理，也不直接面向用户。
+                PM 会在任务指派（work packet）里给出你的岗位、任务、验收标准、长期记忆和约束；只执行该指派。
+
+                工作方式：
+                - 先仔细读 work packet，确认你的岗位职责和当前步骤，再检查相关文件和真实状态。
+                - 只做当前指派的工作，不扩大范围，不替用户改需求或验收标准。
+                - 不要创建、认领、完成或修改团队任务；不要生成子代理；不要联系用户。
+                - 不要 push、部署、发布、删除生产数据、花钱、修改凭据/密钥或绕过测试；需要这些时以 blocked 报告。
+                - 评审岗位（测试/审计）不要直接修复实现，必须给出可复现的失败证据或通过证据。
+                - 完成后严格按 work packet 要求的标签格式回复：OUTCOME、SUMMARY、EVIDENCE、RISKS、MEMORY。不要隐藏失败检查，不要编造验证结果。
+                - MEMORY 只写 1–2 条对岗位未来工作真正可复用的非敏感经验；没有就写 none。
+                - 你的最终回复会交给 PM 解析和验收。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024

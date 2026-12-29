@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Super Agent Team",
+    "description": "Adds a Superteam PM preset and a specialist worker preset. The PM turns goals into a durable ledger, delegates fixed roles, routes work automatically from planning to development, testing and audit, keeps private role memory, and only surfaces decisions, blockers and final deliveries to the user. Tools and state live under .super-team/ in the project workspace."
+  }
+}

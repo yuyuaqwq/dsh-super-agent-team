@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Superteam roles connected to a PM">
+  <g fill="none" stroke="#2C6E79" stroke-width="1.8" stroke-linecap="round">
+    <path d="M18 12.5 9.5 23.2"/>
+    <path d="M18 12.5 18 27"/>
+    <path d="M18 12.5 26.5 23.2"/>
+  </g>
+  <circle cx="18" cy="11.5" r="5.1" fill="#2C6E79"/>
+  <circle cx="9" cy="24.5" r="3.4" fill="#D38A32"/>
+  <circle cx="18" cy="28.6" r="3.4" fill="#D38A32"/>
+  <circle cx="27" cy="24.5" r="3.4" fill="#D38A32"/>
+  <circle cx="18" cy="11.5" r="1.9" fill="#F6EBDD"/>
+</svg>
