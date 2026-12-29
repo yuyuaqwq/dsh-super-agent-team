@@ -48,7 +48,7 @@ PM 的 persona 是一份可执行的作业程序（SOP）：先读状态、绑�
 
 它保留完成工作需要的文件、Shell、Web、Todo、Jobs 和压缩工具。岗位身份不是几个不同的 preset，而是同一个 worker preset 接收工作包里的「岗位章程」。这样增加岗位（如研究员、运营、文档员）只需要改 `.super-team/config.json`，不用重新发插件。
 
-PM 启动子代理时直接使用 `superteam_claim` 返回的 `worker_name`（如 `dev-t0001-1`）和完整 `instruction` 作为 prompt；每个 worker 在一次任务后结束。DSH 会在 worker 结束时以完成通知唤醒空闲的 PM，PM 再去解析回复并领取下一步。
+PM 启动子代理时使用 `superteam_claim` 返回的 `worker_name`（如 `dev-t0001-1`）和简短 description；工具从本次 claim 保存的工作包读取完整 prompt。每个 worker 在一次任务后结束。DSH 会在 worker 结束时以完成通知唤醒空闲的 PM，PM 再去解析回复并领取下一步。
 
 ### 2.0 岗位与模型配置
 
@@ -128,7 +128,7 @@ DSH 的定时任务只在 DSH 进程运行时触发；电脑睡眠或 DSH 退出
    - 生成随机 token、worker 名（`<short>-<taskid>-<attempt>`）；
    - 状态改为 `active`，记录 `active.kind = "work"`；
    - 返回完整 `instruction` 工作包和该岗位的 `model`（可能为 `null`）。
-3. PM 用 `subagent` 启动名为 `worker_name` 的 worker，prompt 就是 `instruction`。本插件注册的 `subagent` 工具先校验该 worker 正是当前 active claim、且尚未启动过（`dispatchedAt` 未记录），然后从岗位配置解析模型并调用 `ctx.subagents.startActivation`；成功后记录 `dispatchedAt`，防止同一 claim 重复派出 worker。
+3. PM 用 `subagent(name, description)` 启动员工。工具校验 active claim 与 `dispatchedAt`，读取领取时保存的完整 prompt，按岗位模型调用 `ctx.subagents.startActivation`，成功后记录派发时间。目标、验收、约束与岗位职责在 prompt 中完整保留，相关交接全文在执行前由员工按行读取。
 4. worker 完成后，PM 解析最终回复并调 `superteam_complete(task_id, token, outcome, summary, evidence, risks, memory_note)`。
 5. `outcome = "done"` 时把结果存到 `results[currentIndex]`：
    - 还有下一步：`currentIndex += 1`，状态回 `pending`；
@@ -196,7 +196,7 @@ MEMORY: ... (none if none)
 
 实际允许的 `OUTCOME`：非评审步骤为 `done | blocked`（`retry` 由 PM 在失败时使用）；评审步骤为 `done | changes | blocked`。PM 解析标签并写入 ledger；解析不到时按 `retry` 处理。
 
-工作包不做历史对话拼接，避免 worker 继承 PM 的长上下文和角色混淆。每个工作包最多 15000 字符，优先保留目标、验收和执行规则。
+工作包不做历史对话拼接。目标、验收、约束、建议写入范围、岗位章程和执行规则完整保留，包长度随要求增长。辅助摘录共享 10000 字符预算。每次领取都会先原子写入 `.super-team/handoffs/<task>/<worker>-s<step>-<uuid>.context.md` 和 `.prompt.md`，再保存 active 状态；前者保存全部用户决定、评审反馈、当前有效的成功步骤结果、changes / retry / blocked 的完整失败证据与风险，以及该岗位完整记忆，后者保存本次派发 prompt。员工执行前读取相关完整内容，PM 交付前读取完整决定、证据与风险。交付包同样保留完整目标、验收与约束，并给出完整交接路径。
 
 ## 5. 长期记忆
 
@@ -218,7 +218,7 @@ MEMORY: ... (none if none)
 
 - `superteam_status` 默认只返回所有岗位的记忆统计（字符数、是否超过 `memoryWarnChars`），不返回 PM 记忆正文或最近交付列表；显式 `include_memory` 和 `include_delivered` 才附带有界详情。
 - `superteam_memory` 的 `read` 默认只返回最近一段有界文本，`full: true` 才返回完整文件；`search` 在 Host 本地按关键词匹配记忆条目，不调用 embedding 或额外模型。
-- 工作包默认嵌入当前执行岗位最近最多 1600 字符的记忆，配置上限为 5000；PM 记忆 excerpt 默认上限为 1200、最高 12000。各关键工作包段落按预算裁剪，完整工作包上限为 15000 字符；交付包限制为 12000 字符。
+- 工作包默认嵌入当前执行岗位最近最多 1600 字符的记忆，配置上限为 5000；PM 记忆 excerpt 默认上限为 1200、最高 12000。辅助摘录有界，相关交接全文可通过只读 handoff 文件恢复。面板记忆分页为直接文件读取，不调用模型。
 - 超过推荐长度时，PM 会看到 `needs_compaction: true`，可以用 `superteam_memory(action="replace", content="...")` 重写该岗位记忆为简短版本。
 
 ### 5.3 持久化的边界
@@ -243,7 +243,7 @@ MEMORY: ... (none if none)
 - **子代理**：PM 预设不再挂载内置 `@deepseek-ai/dsh-tool-subagent`，改由本插件注册同名 `subagent` 工具。它只接受当前 active claim 的 worker_name，读取 `.super-team/config.json` 中该岗位的 `model` 构造 `AgentOptions`，然后调用 `ctx.subagents.startActivation({ provider:'spawn', name, label, prompt, parent, agentPreset:'superteam-worker', agentOptions, signal, delivery:'parent' })`。成功后 `markWorkerDispatched` 记录 `active.dispatchedAt`，同一 claim 的第二次启动会被拒绝。worker 仍默认继承 PM 的限额；模型可选继承或由岗位配置指定。
 - **完成通知**：DSH 子代理运行时在 worker 结束后向休眠的 PM 投递完成通知并唤醒它，因此不需要轮询，也不需要额外守护进程来推进当前任务。
 - **定时任务**：`superteam-core` 通过 `ctx.inject(['schedule'], ...)` 在 schedule 服务存在时注册 `superteam_tick`；它直接调用 `ctx.schedule.create/edit/view/list`，以当前主 PM 会话为 target 创建/更新唯一一条 `every` 调度。PM 预设同时挂载 `@deepseek-ai/dsh-tool-schedule`，用于兜底或用户直接管理日程；worker 没有这两个入口。是否创建、修改定时任务由 PM 按用户明确授权决定；定时任务的投递和执行由 DSH 进程负责，DSH 不在运行时不会触发。
-- **Web 配置面板**：`package.json` 的 `dsh.client` 声明 Web Client 入口，`client.js` 注册与包名一致的 Loader factory，并把「超级团队配置」入口注入 `conversation.composer.dock`。面板用 Client `connection.rpc.call('/superteam', endpoint, payload)` 访问 Host，不直接读写工作区文件。`getPanel` 调用只读的 `TeamStore.panelSnapshot`；`bind`、`saveRole`、`setTick`、`adopt` 在 Host 重新解析 live session、工作区和 preset 后执行权限检查。非主会话只读，接管要求显式确认，活跃任务迁移仍由 store 拒绝。
+- **Web 配置面板**：`package.json` 的 `dsh.client` 声明 Web Client 入口，`client.js` 注册 Loader factory 和 composer dock 入口。面板通过 `connection.rpc.call('/superteam', endpoint, payload)` 访问 Host。`getPanel` 与 `getRoleDetail` 为只读查询，后者返回员工活动、分页 history 与完整可翻页的记忆，不返回 claim token。`bind`、`saveRole`、`deleteRole`、`setTick`、`adopt` 在 Host 检查 live session、工作区、preset 和主 PM 权限。删除通过 `configureRole(action="delete")` 实施，保护 PM、最后一个可执行岗位和被未交付任务引用的岗位，清理 defaultSteps 并保留原岗位文件。历史任务仍按 role ID 查询与展示。
 - **发布载体**：Client 入口会出现在所有会话的 composer dock 中；只有 `superteam` preset 会话可请求写操作。没有 DSH schedule 服务时，岗位和状态仍可查看，值班控制不可用。
 
 ## 8. 安全设计
@@ -271,7 +271,7 @@ MEMORY: ... (none if none)
 
 ## 9. 验证与测试
 
-单元测试位于 `test/core.test.mjs`、`test/host.test.mjs` 和 `test/tick.test.mjs`（Node 内置 `node:test`，无需 npm 依赖，共 30 项）：
+单元测试位于 `test/`，使用 Node 内置 `node:test`，无需 npm 依赖。
 
 - 初始化账本、默认角色、记忆文件、看板；
 - 完整四步 + 交付流程，交付文件内容；
@@ -290,6 +290,7 @@ MEMORY: ... (none if none)
 - 岗位配置：默认含 `balance`，`superteam_role_config` 增改岗位、岗位模型读写/清空、非法模型/PM 可执行校验、`claim` 返回模型、模型化工作包；
 - dispatch 绑定：只有 active worker 能派发、同一 worker 不可二次派发。
 - 面板快照只读性，以及 Host RPC 未初始化读取、PM 绑定和标题更新、岗位模型保存、副会话与错误 preset 写保护、接管确认。
+- 长任务要求完整传递、辅助上下文全文恢复、实际 subagent 入口读取保存工作包、员工删除保护和默认流程清理、员工详情记录/记忆分页与只读性。
 
 隔离 DSH 实例的系统验证（手工执行，不属于自动测试）：
 

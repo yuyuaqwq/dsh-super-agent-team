@@ -120,6 +120,23 @@ export function apply(ctx) {
         return success(await panelValue(ctx, store, sessionId, preset))
       }
 
+      if (endpoint === 'getRoleDetail') {
+        const { store } = await resolveContext(ctx, payload.sessionId, signal)
+        const args = {}
+        for (const field of ['role', 'records_offset', 'records_limit', 'memory_offset', 'memory_limit']) {
+          if (payload[field] !== undefined) args[field] = payload[field]
+        }
+        return success(await store.roleDetail(args))
+      }
+
+      if (endpoint === 'deleteRole') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const deleted = await store.configureRole({ sessionId, action: 'delete', role: payload.role })
+        const panel = await panelValue(ctx, store, sessionId, preset)
+        return success({ panel, deleted })
+      }
+
       if (endpoint === 'bind') {
         const { agent, store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
         if (preset !== 'superteam') {

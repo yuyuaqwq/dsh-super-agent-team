@@ -46,7 +46,9 @@ The Desktop `desktop` profile is managed by Electron; install through the Plugin
 
 ## Configuration panel
 
-Choose **Superteam config** below the conversation composer. The panel reads the current workspace through DSH RPC and shows the project goal, roles, model routes, scheduled watch and recent tasks. A session using the `superteam` preset can bind or adopt the PM headquarters, add or edit roles and model routes, and enable, pause or remove the watch when it is the project's primary PM session. Other sessions can inspect status but cannot write. The panel does not configure provider credentials. A selected model route must already be configured in DSH Models.
+Choose **Superteam config** below the conversation composer. Role cards show execution activity and model routes. **View details** opens a second-level view with current work, paginated work records including failed attempts, and paginated long-term memory. These views read project data directly without a model request.
+
+The primary PM session using the `superteam` preset can bind or adopt headquarters, add, edit or delete role configurations, and manage the scheduled watch. Deletion is confirmed in role details, removes the role from default steps and retains memory and history files. The PM, the last assignable role and roles referenced by undelivered tasks are protected. Other sessions can inspect details. A selected model route must already be configured in DSH Models.
 
 ## First use: create the project PM headquarters
 
@@ -154,7 +156,7 @@ New assignable roles automatically receive a memory file and can be placed in a 
 
 `superteam_status`, `superteam_task_create`, `superteam_claim`, `subagent`, `superteam_complete`, `superteam_deliver`, `superteam_escalate`, `superteam_resume`, `superteam_memory`, `superteam_role_config`, `superteam_tick`, and `superteam_adopt_session`.
 
-Only the PM preset mounts these tools. Workers do not have team-ledger, schedule or subagent tools; they work from a self-contained assignment packet capped at 15,000 characters, with bounded role charter, objective, acceptance criteria, previous evidence, feedback and private memory. The memory excerpt defaults to 1,600 characters and can be configured up to 5,000 within the packet budget. PM status omits memory text and recent delivery details by default. `superteam_memory` supports bounded reads and local keyword search, with explicit `full: true` for full-file reads. Search `max_chars` limits matching-line text and excludes query and result metadata.
+Only the PM preset mounts these tools. Workers receive the complete objective, acceptance criteria, constraints and role charter. Supporting excerpts share a 10,000-character budget, and the complete decisions, feedback, passing results and private role memory are saved in a read-only handoff file for the worker to read before execution. Packet length grows with the task contract. The `subagent` tool loads the saved packet directly using the claimed worker name. The memory excerpt defaults to 1,600 characters and can be configured up to 5,000. PM status omits memory text and recent delivery details by default. `superteam_memory` supports bounded reads and local keyword search, with explicit `full: true` for full-file reads. Search `max_chars` limits matching-line text and excludes query and result metadata.
 
 ## Files in a project
 

@@ -106,12 +106,11 @@ function makeTickTool(ctx, scheduleCtx) {
 function makeSubagentTool(ctx, subagentCtx) {
   return {
     name: 'subagent',
-    description: 'Start the specialist worker for the currently active superteam_claim. Use the exact name, description and full instruction returned by superteam_claim. The tool looks up the role model configured in .super-team/config.json and launches the child with that provider/model; omitted role model inherits the PM model. Only an active claimed worker can be started, and the same claim cannot be started twice. The child runs under the internal superteam-worker preset and wakes you with a completion notice.',
+    description: 'Start the specialist worker for the currently active superteam_claim. Use the exact name and a short description. Dispatch loads the saved complete work packet for this claim so forwarded text cannot omit requirements. The tool looks up the role model configured in .super-team/config.json and launches the child with that provider/model; omitted role model inherits the PM model. Only an active claimed worker can be started, and the same claim cannot be started twice. The child runs under the internal superteam-worker preset and wakes you with a completion notice.',
     parameters: objectSchema({
       name: stringParam('Worker name returned by superteam_claim (for example dev-t0001-1).'),
       description: stringParam('Short description of the job for display.'),
-      prompt: stringParam('The complete instruction returned by superteam_claim; do not truncate or rewrite it.'),
-    }, ['name', 'description', 'prompt']),
+    }, ['name', 'description']),
     output: toolOutput(),
     async execute(args, exec) {
       try {
@@ -124,7 +123,6 @@ function makeSubagentTool(ctx, subagentCtx) {
         const workerName = typeof input.name === 'string' ? input.name.trim() : ''
         if (!workerName) throw new Error('name is required')
         if (typeof input.description !== 'string' || !input.description.trim()) throw new Error('description is required')
-        if (typeof input.prompt !== 'string' || !input.prompt.trim()) throw new Error('prompt is required')
         const info = await store.getActiveWorkerForDispatch({ sessionId, workerName })
         const options = info.model
           ? {
@@ -137,7 +135,7 @@ function makeSubagentTool(ctx, subagentCtx) {
           provider: 'spawn',
           label: input.description.trim(),
           name: workerName,
-          prompt: [{ type: 'text', text: input.prompt }],
+          prompt: [{ type: 'text', text: info.instruction }],
           parent: agent,
           agentPreset: 'superteam-worker',
           ...(options ? { agentOptions: options } : {}),
@@ -280,10 +278,10 @@ export function apply(ctx) {
     }),
     makeTool(ctx, {
       name: 'superteam_role_config',
-      description: 'Inspect or change project roles and their per-role model routes. Use action="list" to see roles, charters and models. Use action="set" only when the user explicitly asks to add or change a role/person or assign a role a model. Role ids are lowercase letters/digits/_/-. A role model is { provider, model, reasoning_effort? } using a provider/model that is already configured in DSH; omit model to keep the existing route (or inherit the PM route for a new role), or set clear_model=true to inherit. Default steps are not changed automatically when a new role is added; PM can pass the new role in steps or the user can edit config.json.',
+      description: 'Inspect or change project roles and their per-role model routes. Use action="list" to see roles, charters and models. Use action="set" or "delete" when the user asks to add, change or remove a role/person. Deletion keeps memory and history, removes the role from default steps, and rejects the PM, the last assignable role or roles referenced by unfinished tasks. Role ids are lowercase letters/digits/_/-. A role model is { provider, model, reasoning_effort? } using a configured DSH route; omit model to keep the existing route, or set clear_model=true to inherit. New roles do not change default steps automatically.',
       parameters: objectSchema({
-        action: { type: 'string', enum: ['list', 'set'], description: 'list = inspect roles; set = create or update a role.' },
-        role: stringParam('For action=set: role id, lowercase letters/digits/_/- (for example balance, writer, planner).'),
+        action: { type: 'string', enum: ['list', 'set', 'delete'], description: 'list = inspect roles; set = create or update a role; delete = remove a role configuration while retaining its files.' },
+        role: stringParam('For action=set or delete: role id, lowercase letters/digits/_/- (for example balance, writer, planner).'),
         name: stringParam('For action=set: display name, for example "数值 / 平衡".'),
         charter: stringParam('For action=set: the role responsibilities and boundaries used in work packets.'),
         assignable: { type: 'boolean', description: 'For action=set: whether tasks may assign steps to this role. Defaults to true for new roles; the pm role must remain non-assignable.' },

@@ -55,7 +55,9 @@ dsh plugin --profile <你的profile名> add github:yuyuaqwq/dsh-super-agent-team
 
 ### 配置面板
 
-在会话输入框下方选择「超级团队配置」。面板通过当前会话的 DSH RPC 读取工作区数据，可查看项目目标、岗位、模型路由、长期值班和最近任务。使用「超级团队」预设的项目主 PM 会话可以绑定或接管指挥台、增加或编辑岗位及模型，并启用、暂停或取消值班。普通会话和副 PM 会话仍可查看状态，但不能写入。面板不管理模型提供商凭证，指定模型必须已在 DSH Models 中配置。
+在会话输入框下方选择「超级团队配置」。面板展示岗位活动卡片、项目目标、模型路由、长期值班和最近任务。选择员工的「查看详情」进入二级页面，可查看当前执行、包含失败重试的工作记录和长期记忆；记录与记忆可继续分页读取。面板直接读取项目文件，查看操作无需调用模型。
+
+使用「超级团队」预设的项目主 PM 会话可以绑定或接管指挥台、增加或编辑岗位及模型、删除岗位，并启用、暂停或取消值班。删除入口位于员工详情，确认后移除岗位配置并清理默认流程，已保存的记忆与历史文件会保留。PM、最后一个可执行岗位，以及被未交付任务引用的岗位受到保护，错误提示会列出相关任务。普通会话和副 PM 会话可查看详情。指定模型必须已在 DSH Models 中配置。
 
 ---
 
@@ -220,7 +222,7 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 - 也可以不手改 JSON：直接对 PM 说“把策划岗的模型改成 provider=...、model=...；新增一个数值岗并指定模型”，PM 会调用 `superteam_role_config` 修改；用同一工具可以 `action="list"` 查看当前岗位及模型。
 - `defaultSteps` 决定 PM 不传 `steps` 时的默认流程；不认识的岗位会被忽略。
 - `maxFailures` 是同一任务连续失败多少次后升级给你，默认 3。
-- `memoryWarnChars` 超过后，PM 的团队状态会提醒压缩记忆；`memoryExcerptChars` 和 `pmMemoryExcerptChars` 分别控制岗位工作包和按需返回的 PM 记忆 excerpt，默认 1600/1200 字符。岗位 excerpt 配置上限为 5000 字符，PM excerpt 上限为 12000 字符；工作包仍受 15000 字符总预算约束。
+- `memoryWarnChars` 超过后，PM 的团队状态会提醒压缩记忆；`memoryExcerptChars` 和 `pmMemoryExcerptChars` 分别控制岗位工作包和按需返回的 PM 记忆 excerpt，默认 1600/1200 字符。岗位 excerpt 配置上限为 5000 字符，PM excerpt 上限为 12000 字符。目标、验收、约束和岗位职责完整保留，工作包长度随这些要求增长；辅助摘录共享 10000 字符预算，全文保存在本次派发的 handoff 文件中，供执行前按需读取。
 
 **不要手改 `.super-team/state.json` 和 `BOARD.md`**：状态变化要经过 `superteam_*` 工具。迁移长期指挥台会话属于特殊情况，见下面的 `superteam_adopt_session`。
 
@@ -235,7 +237,7 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 | `superteam_status` | 读取团队状态（首次调用会绑定当前会话为项目主 PM 并初始化账本） |
 | `superteam_task_create` | 把用户新派的需求加入任务队列 |
 | `superteam_claim` | 领取一个工作步骤，得到 token 和完整工作包；或领取待交付任务 |
-| `subagent` | 启动当前 active claim 的 worker；自动套用该岗位配置的模型，并阻止对同一 claim 的重复启动 |
+| `subagent` | 按 worker 名启动当前 active claim 的员工，自动读取保存的完整工作包并套用岗位模型，防止重复启动 |
 | `superteam_complete` | 回报步骤结果：`done`、`changes`、`retry`、`blocked`，并保存证据与角色记忆 |
 | `superteam_deliver` | 保存最终交付报告并标记任务完成；可同时写一条 PM 长期记忆 |
 | `superteam_escalate` | 将任务标记为需要你决定，记录问题与选项 |
@@ -253,7 +255,7 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 
 - **按岗位隔离**：开发的经验只进开发记忆，测试的坑只进测试记忆。PM 通过 `superteam_status` 看到记忆统计，需要正文时再用 `superteam_memory` 查询。
 - **自动写入**：子代理完成任务时，在最终回复里给出 `MEMORY:` 一行；PM 通过 `superteam_complete(memory_note=...)` 写进对应岗位记忆。PM 也可以在交付时用 `memory_note` 写自己的长期记忆。
-- **下次自动带入**：岗位下次接到任务时，工作包会自动附带该岗位最近一段长期记忆，默认上限 1600 字符，并有 15000 字符总预算。
+- **下次自动带入**：岗位下次接到任务时，工作包会自动附带该岗位最近一段长期记忆，默认上限 1600 字符。完整岗位记忆、用户决定、评审反馈与上游结果保存在该次派发的只读 handoff 文件中，可按行读取；员工开始执行前需读取相关完整交接内容。
 - **可压缩**：记忆太长时，状态里 `needs_compaction` 会变为 `true`，PM 可以整理后压缩重写。
 - **安全边界**：记忆保存在项目工作区，不同项目各自独立。不要把密钥、私人信息或隐藏推理写进记忆；记忆文件是普通文本文件，团队之外的进程可以读取和修改它。
 - **可版本管理**：`.super-team/` 可以放进 Git，便于团队审计和迁移；如果项目里有敏感内容，请自行决定提交哪些文件。插件本身不会替你提交或推送任何东西。

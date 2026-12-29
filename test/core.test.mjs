@@ -313,23 +313,43 @@ test('memory reads and searches return bounded results by default', async (t) =>
   assert.ok(crowdedQuery.results.join('\n').length <= 20)
 })
 
-test('work and delivery packets stay within their character budgets', async (t) => {
-  const { store } = await makeStore(t)
+test('long task contracts stay complete and supporting context is recoverable', async (t) => {
+  const { root, store } = await makeStore(t)
   await store.status()
+  const objective = `${'O'.repeat(11960)}目标末尾必须保留🧪`
+  const acceptance = `${'A'.repeat(11960)}验收末尾必须保留🧪`
+  const context = `${'C'.repeat(11960)}约束末尾必须保留🧪`
+  const charter = `${'岗位职责'.repeat(1900)}职责末尾必须保留🧪`
+  await store.configureRole({ action: 'set', role: 'developer', charter })
+  await store.memory({ role: 'developer', action: 'append', content: `${'M'.repeat(5900)}记忆末尾🧪` })
   await createTask(store, {
     steps: ['planner', 'developer', 'tester', 'auditor'],
-    objective: 'O'.repeat(12000),
-    acceptance: 'A'.repeat(12000),
-    context: 'C'.repeat(12000),
+    objective,
+    acceptance,
+    context,
   })
   const planner = await store.claim({ task_id: 'T0001' })
-  await store.complete({ task_id: 'T0001', token: planner.token, outcome: 'done', summary: 'S'.repeat(12000), evidence: 'E'.repeat(12000), risks: 'R'.repeat(8000) })
+  const summary = `${'S'.repeat(11960)}方案末尾必须保留🧪`
+  const evidence = `${'E'.repeat(11960)}证据末尾必须保留🧪`
+  const risks = `${'R'.repeat(7900)}风险末尾必须保留🧪`
+  await store.complete({ task_id: 'T0001', token: planner.token, outcome: 'done', summary, evidence, risks })
   const firstDeveloper = await store.claim({ task_id: 'T0001' })
   await store.complete({ task_id: 'T0001', token: firstDeveloper.token, outcome: 'done', summary: 'First implementation.' })
   const firstReview = await store.claim({ task_id: 'T0001' })
-  await store.complete({ task_id: 'T0001', token: firstReview.token, outcome: 'changes', summary: 'F'.repeat(12000), evidence: 'Needs a reproducible validation case.' })
+  const feedback = `${'F'.repeat(11960)}反馈末尾必须保留🧪`
+  const reviewRisks = 'Review risk must remain available after rewinding.'
+  await store.complete({ task_id: 'T0001', token: firstReview.token, outcome: 'changes', summary: feedback, evidence: 'Needs a reproducible validation case.', risks: reviewRisks })
   const developer = await store.claim({ task_id: 'T0001' })
-  assert.ok(developer.instruction.length <= 15000)
+  assert.ok(developer.instruction.length > 15000)
+  for (const required of [objective, acceptance, context, charter]) {
+    assert.ok(developer.instruction.includes(required))
+  }
+  const handoff = await fs.readFile(path.join(root, developer.handoff_path), 'utf8')
+  for (const required of [summary, evidence, risks, feedback, reviewRisks, '记忆末尾🧪']) {
+    assert.ok(handoff.includes(required))
+  }
+  assert.ok(developer.instruction.includes(path.join(root, developer.handoff_path)))
+  assert.match(developer.instruction, /Before working, read the complete decisions/)
   assert.match(developer.instruction, /## Objective/)
   assert.match(developer.instruction, /## Acceptance criteria/)
   assert.match(developer.instruction, /## Role charter/)
@@ -339,7 +359,7 @@ test('work and delivery packets stay within their character budgets', async (t) 
   assert.match(developer.instruction, /F{20}/)
   assert.match(developer.instruction, /## Results from earlier steps/)
   assert.match(developer.instruction, /S{20}/)
-  assert.match(developer.instruction, /按已给出的目标、方案和验收标准实现改动/)
+  assert.ok(developer.instruction.includes(charter))
   assert.match(developer.instruction, /Required final response format/)
   await store.complete({ task_id: 'T0001', token: developer.token, outcome: 'done', summary: 'Implemented the change.' })
   const tester = await store.claim({ task_id: 'T0001' })
@@ -347,7 +367,9 @@ test('work and delivery packets stay within their character budgets', async (t) 
   const auditor = await store.claim({ task_id: 'T0001' })
   await store.complete({ task_id: 'T0001', token: auditor.token, outcome: 'done', summary: 'Audit complete.' })
   const delivery = await store.claim({ task_id: 'T0001' })
-  assert.ok(delivery.instruction.length <= 12000)
+  for (const required of [objective, acceptance, context]) assert.ok(delivery.instruction.includes(required))
+  const deliveryHandoff = await fs.readFile(path.join(root, delivery.handoff_path), 'utf8')
+  for (const required of [summary, evidence, risks, feedback]) assert.ok(deliveryHandoff.includes(required))
   assert.match(delivery.instruction, /Task token:/)
 })
 
@@ -694,4 +716,316 @@ test('panel snapshot is read-only and reports roles, offices, models and task su
   assert.equal(other.office.pm_session_id, 'session-pm-a')
   const after = await fs.readFile(path.join(root, TEAM_DIR, 'office.json'), 'utf8')
   assert.equal(after, before)
+})
+
+test('role deletion protects the PM, last assignable role, and primary PM binding', async (t) => {
+  const { root, store } = await makeStore(t)
+  await store.status({ sessionId: 'session-pm-a' })
+  const configFile = path.join(root, TEAM_DIR, 'config.json')
+  const original = await fs.readFile(configFile, 'utf8')
+  await assert.rejects(
+    () => store.configureRole({ sessionId: 'session-pm-a', action: 'delete', role: 'pm' }),
+    error => error.code === 'ROLE_PROTECTED',
+  )
+  await assert.rejects(
+    () => store.configureRole({ sessionId: 'session-pm-b', action: 'delete', role: 'planner' }),
+    error => error.code === 'NOT_PRIMARY_PM',
+  )
+  await assert.rejects(
+    () => store.configureRole({ sessionId: 'session-pm-a', action: 'delete', role: 'unknown' }),
+    error => error.code === 'UNKNOWN_ROLE',
+  )
+  assert.equal(await fs.readFile(configFile, 'utf8'), original)
+  const config = JSON.parse(original)
+  config.roles = { pm: config.roles.pm, developer: config.roles.developer }
+  config.settings.defaultSteps = ['developer']
+  await fs.writeFile(configFile, JSON.stringify(config))
+  await assert.rejects(
+    () => store.configureRole({ sessionId: 'session-pm-a', action: 'delete', role: 'developer' }),
+    error => error.code === 'LAST_ASSIGNABLE_ROLE',
+  )
+  assert.deepEqual((await store.panelSnapshot()).default_steps, ['developer'])
+})
+
+test('role deletion reports every undelivered steps reference across task states', async (t) => {
+  const { store } = await makeStore(t)
+  await createTask(store, { steps: ['developer', 'planner'] })
+  await createTask(store, { steps: ['planner'] })
+  await createTask(store, { steps: ['tester'] })
+  const first = await store.claim({ task_id: 'T0001' })
+  await assert.rejects(
+    () => store.configureRole({ action: 'delete', role: 'planner' }),
+    error => error.code === 'ROLE_IN_USE' && /T0001, T0002/.test(error.message) && !/T0003/.test(error.message),
+  )
+  await store.complete({ task_id: 'T0001', token: first.token, outcome: 'done', summary: 'Implemented' })
+  await passStep(store, 'T0001')
+  await assert.rejects(
+    () => store.configureRole({ action: 'delete', role: 'planner' }),
+    error => error.code === 'ROLE_IN_USE' && /T0001, T0002/.test(error.message),
+  )
+  const delivery = await store.claim({ task_id: 'T0001' })
+  await assert.rejects(
+    () => store.configureRole({ action: 'delete', role: 'planner' }),
+    error => error.code === 'ROLE_IN_USE' && /T0001, T0002/.test(error.message),
+  )
+  await store.deliver({ task_id: 'T0001', token: delivery.token, report: 'Delivered' })
+  const second = await store.claim({ task_id: 'T0002' })
+  await store.complete({ task_id: 'T0002', token: second.token, outcome: 'blocked', summary: 'Need a decision' })
+  await assert.rejects(
+    () => store.configureRole({ action: 'delete', role: 'planner' }),
+    error => error.code === 'ROLE_IN_USE' && /T0002/.test(error.message) && !/T0001/.test(error.message),
+  )
+})
+
+test('role deletion cleans default steps while retaining role files and delivered history', async (t) => {
+  const { root, store } = await makeStore(t)
+  await createTask(store, { steps: ['planner'] })
+  await passStep(store, 'T0001', { memory: 'Keep this durable planner memory.' })
+  const delivery = await store.claim({ task_id: 'T0001' })
+  await store.deliver({ task_id: 'T0001', token: delivery.token, report: 'Planner task delivered' })
+  const roleDir = path.join(root, TEAM_DIR, 'roles', 'planner')
+  const memoryFile = path.join(roleDir, 'memory.md')
+  await fs.writeFile(path.join(roleDir, 'archive.txt'), 'Historical attachment')
+  const memory = await fs.readFile(memoryFile, 'utf8')
+  const stateFile = path.join(root, TEAM_DIR, 'state.json')
+  const state = await fs.readFile(stateFile, 'utf8')
+  const deleted = await store.configureRole({ action: 'delete', role: 'planner' })
+  assert.deepEqual(deleted, { action: 'delete', role: 'planner', default_steps: ['developer', 'tester', 'auditor'] })
+  assert.equal(await fs.readFile(memoryFile, 'utf8'), memory)
+  assert.equal(await fs.readFile(path.join(roleDir, 'archive.txt'), 'utf8'), 'Historical attachment')
+  assert.equal(await fs.readFile(stateFile, 'utf8'), state)
+  const panel = await store.panelSnapshot()
+  assert.equal(panel.roles.some(role => role.role === 'planner'), false)
+  const next = await createTask(store)
+  assert.deepEqual(next.steps, ['developer', 'tester', 'auditor'])
+
+  const configFile = path.join(root, TEAM_DIR, 'config.json')
+  const config = JSON.parse(await fs.readFile(configFile, 'utf8'))
+  config.settings.defaultSteps = ['balance', 'balance']
+  await fs.writeFile(configFile, JSON.stringify(config))
+  const fallback = await store.configureRole({ action: 'delete', role: 'balance' })
+  assert.deepEqual(fallback.default_steps, ['developer', 'tester', 'auditor'])
+  const persisted = JSON.parse(await fs.readFile(configFile, 'utf8'))
+  assert.deepEqual(persisted.settings.defaultSteps, ['developer', 'tester', 'auditor'])
+  await store.configureRole({ action: 'set', role: 'planner', charter: 'Rehired planner' })
+  const restored = await store.roleDetail({ role: 'planner' })
+  assert.equal(restored.memory.content, memory)
+  assert.equal(restored.records.total, 1)
+  assert.equal(restored.records.items[0].task_id, 'T0001')
+})
+
+test('role detail reads uninitialized and partial ledgers without creating or normalizing files', async (t) => {
+  const { root, store } = await makeStore(t)
+  assert.deepEqual(await store.roleDetail({ role: 'planner' }), { initialized: false, workspace: root, ledger: TEAM_DIR })
+  await assert.rejects(() => fs.access(path.join(root, TEAM_DIR)))
+  const config = createDefaultConfig('Read-only project')
+  delete config.settings.memoryExcerptChars
+  const dir = path.join(root, TEAM_DIR)
+  await fs.mkdir(dir)
+  const configFile = path.join(dir, 'config.json')
+  const raw = JSON.stringify(config)
+  await fs.writeFile(configFile, raw)
+  const before = await fs.stat(configFile)
+  const detail = await store.roleDetail({ role: 'planner', sessionId: 'secondary-reader' })
+  assert.equal(detail.initialized, true)
+  assert.equal(detail.role.role, 'planner')
+  assert.equal(detail.memory.content, '')
+  assert.equal(detail.records.total, 0)
+  assert.equal(detail.activity.status, 'idle')
+  assert.deepEqual(await fs.readdir(dir), ['config.json'])
+  assert.equal(await fs.readFile(configFile, 'utf8'), raw)
+  assert.equal((await fs.stat(configFile)).mtimeMs, before.mtimeMs)
+  await assert.rejects(() => store.roleDetail({ role: 'missing' }), error => error.code === 'UNKNOWN_ROLE')
+})
+
+test('role detail exposes real workers and failed attempts with stable bounded record pages', async (t) => {
+  const { root, store } = await makeStore(t)
+  await createTask(store, { steps: ['developer', 'tester'] })
+  const initial = await store.claim({ task_id: 'T0001' })
+  await store.complete({ task_id: 'T0001', token: initial.token, outcome: 'retry', summary: 'Build failed', evidence: 'Compiler error' })
+  await passStep(store, 'T0001', { summary: 'First build' })
+  const review = await store.claim({ task_id: 'T0001' })
+  await store.complete({ task_id: 'T0001', token: review.token, outcome: 'changes', summary: 'Regression found', evidence: 'Failing test' })
+  await passStep(store, 'T0001', { summary: 'Fixed build' })
+  const blocked = await store.claim({ task_id: 'T0001' })
+  await store.complete({ task_id: 'T0001', token: blocked.token, outcome: 'blocked', summary: 'Need credentials' })
+  await store.resume({ task_id: 'T0001', answer: 'Use the test account' })
+  const current = await store.claim({ task_id: 'T0001' })
+  await store.markWorkerDispatched({ workerName: current.worker_name })
+
+  const stateFile = path.join(root, TEAM_DIR, 'state.json')
+  const state = JSON.parse(await fs.readFile(stateFile, 'utf8'))
+  for (const entry of state.tasks[0].history) entry.at = '2026-12-29T00:00:00.000Z'
+  await fs.writeFile(stateFile, JSON.stringify(state))
+  const files = ['config.json', 'state.json', 'office.json', 'events.jsonl', 'BOARD.md']
+  const before = await Promise.all(files.map(file => fs.readFile(path.join(root, TEAM_DIR, file), 'utf8')))
+
+  const developer = await store.roleDetail({ role: 'developer', records_limit: 2 })
+  assert.equal(developer.records.total, 3)
+  assert.equal(developer.records.has_more, true)
+  assert.deepEqual(developer.records.items.map(record => record.summary), ['Fixed build', 'First build'])
+  assert.deepEqual(developer.activity.current_tasks, [])
+  assert.equal(developer.activity.task_count, 1)
+  const next = await store.roleDetail({ role: 'developer', records_limit: 2, records_offset: 2 })
+  assert.equal(next.records.has_more, false)
+  assert.equal(next.records.items[0].outcome, 'retry')
+  assert.equal(next.records.items[0].summary, 'Build failed')
+  assert.equal(next.records.items[0].evidence, 'Compiler error')
+  assert.equal(new Set([...developer.records.items, ...next.records.items].map(record => record.id)).size, 3)
+  assert.deepEqual((await store.roleDetail({ role: 'developer', records_limit: 2 })).records, developer.records)
+
+  const tester = await store.roleDetail({ role: 'tester' })
+  assert.deepEqual(tester.records.items.map(record => record.outcome), ['blocked', 'changes'])
+  assert.equal(tester.activity.status, 'working')
+  assert.equal(tester.activity.current_tasks[0].active_worker.name, current.worker_name)
+  assert.ok(tester.activity.current_tasks[0].active_worker.dispatched_at)
+  assert.equal(tester.activity.current_tasks[0].current_role, 'tester')
+  assert.equal(tester.activity.recent_tasks[0].id, 'T0001')
+  const panel = await store.panelSnapshot()
+  assert.deepEqual(panel.roles.find(role => role.role === 'tester').activity, tester.activity)
+  assert.equal(panel.roles.find(role => role.role === 'developer').activity.current_tasks.length, 0)
+  assert.doesNotMatch(JSON.stringify({ developer, tester, panel }), new RegExp(current.token))
+  assert.equal(JSON.stringify(tester).includes('"token"'), false)
+  const after = await Promise.all(files.map(file => fs.readFile(path.join(root, TEAM_DIR, file), 'utf8')))
+  assert.deepEqual(after, before)
+  const exhausted = await store.roleDetail({ role: 'developer', records_offset: 99 })
+  assert.deepEqual(exhausted.records.items, [])
+  assert.equal(exhausted.records.has_more, false)
+  for (const args of [{ records_limit: 101 }, { records_offset: -1 }, { records_offset: 0.5 }, { memory_limit: 60001 }, { memory_limit: 0 }, { memory_offset: '1' }]) {
+    await assert.rejects(() => store.roleDetail({ role: 'developer', ...args }), error => error.code === 'INVALID_ARGS')
+  }
+})
+
+test('role detail memory pages reassemble the exact full text without touching missing role memories', async (t) => {
+  const { root, store } = await makeStore(t)
+  await store.status()
+  const memoryFile = path.join(root, TEAM_DIR, 'roles', 'developer', 'memory.md')
+  const content = '# 长期记忆\r\n\n' + '多行\n  缩进与空白  \r\n😀keep exact text\n'.repeat(2500)
+  await fs.writeFile(memoryFile, content)
+  let reassembled = ''
+  let page
+  do {
+    const detail = await store.roleDetail({ role: 'developer', memory_offset: reassembled.length, memory_limit: 13001 })
+    page = detail.memory
+    assert.equal(page.chars, content.length)
+    assert.equal(page.offset, reassembled.length)
+    assert.ok(page.content.length <= 13002)
+    assert.equal(page.content.isWellFormed(), true)
+    reassembled += page.content
+  } while (page.has_more)
+  assert.equal(reassembled, content)
+  const exhausted = await store.roleDetail({ role: 'developer', memory_offset: content.length + 10 })
+  assert.equal(exhausted.memory.content, '')
+  assert.equal(exhausted.memory.has_more, false)
+  await fs.writeFile(memoryFile, 'a😀b')
+  const unicode = await store.roleDetail({ role: 'developer', memory_limit: 2 })
+  assert.equal(unicode.memory.content, 'a😀')
+  const last = await store.roleDetail({ role: 'developer', memory_offset: unicode.memory.content.length, memory_limit: 2 })
+  assert.equal(last.memory.content, 'b')
+  const one = await store.roleDetail({ role: 'developer', memory_offset: 1, memory_limit: 1 })
+  assert.equal(one.memory.content, '😀')
+  await fs.rm(memoryFile)
+  const missing = await store.roleDetail({ role: 'developer' })
+  assert.equal(missing.memory.chars, 0)
+  await assert.rejects(() => fs.access(memoryFile))
+})
+
+test('delivery adds a PM work record while preserving existing worker history', async (t) => {
+  const { root, store } = await makeStore(t)
+  await createTask(store, { steps: ['developer'] })
+  await passStep(store, 'T0001', { summary: 'Worker implementation', evidence: 'Worker test evidence' })
+  const workerRecords = (await store.roleDetail({ role: 'developer' })).records
+  const stateFile = path.join(root, TEAM_DIR, 'state.json')
+  const originalHistory = JSON.parse(await fs.readFile(stateFile, 'utf8')).tasks[0].history
+  assert.equal((await store.roleDetail({ role: 'pm' })).records.total, 0)
+  const delivery = await store.claim({ task_id: 'T0001' })
+  const report = 'Delivered implementation with verified test evidence.'
+  const delivered = await store.deliver({ task_id: 'T0001', token: delivery.token, report })
+  const pm = await store.roleDetail({ role: 'pm' })
+  assert.equal(pm.records.total, 1)
+  assert.deepEqual(pm.records.items[0], {
+    id: 'T0001:1',
+    task_id: 'T0001',
+    task_title: 'Add login',
+    task_status: 'delivered',
+    at: delivered.delivered_at,
+    step_index: null,
+    role: 'pm',
+    outcome: 'delivered',
+    summary: report,
+    evidence: delivered.delivery_path,
+    risks: '',
+  })
+  const history = JSON.parse(await fs.readFile(stateFile, 'utf8')).tasks[0].history
+  assert.deepEqual(history.slice(0, -1), originalHistory)
+  const worker = await store.roleDetail({ role: 'developer' })
+  assert.equal(worker.records.total, workerRecords.total)
+  assert.deepEqual(worker.records.items[0], { ...workerRecords.items[0], task_status: 'delivered' })
+})
+
+test('role configuration refuses to disable the last assignable role without changing config', async (t) => {
+  const { root, store } = await makeStore(t)
+  await store.status()
+  for (const role of ['planner', 'balance', 'tester', 'auditor']) {
+    await store.configureRole({ action: 'set', role, assignable: false })
+  }
+  const configFile = path.join(root, TEAM_DIR, 'config.json')
+  const before = await fs.readFile(configFile, 'utf8')
+  await assert.rejects(
+    () => store.configureRole({ action: 'set', role: 'developer', assignable: false }),
+    error => error.code === 'LAST_ASSIGNABLE_ROLE',
+  )
+  assert.equal(await fs.readFile(configFile, 'utf8'), before)
+  const panel = await store.panelSnapshot()
+  assert.equal(panel.roles.find(role => role.role === 'developer').assignable, true)
+  assert.deepEqual(panel.default_steps, ['developer'])
+  const task = await createTask(store)
+  assert.deepEqual(task.steps, ['developer'])
+})
+
+test('role configuration refuses to disable all undelivered steps references and keeps them claimable', async (t) => {
+  const { root, store } = await makeStore(t)
+  await createTask(store, { steps: ['developer', 'planner'] })
+  await createTask(store, { steps: ['planner'] })
+  await createTask(store, { steps: ['tester'] })
+  const active = await store.claim({ task_id: 'T0001' })
+  const configFile = path.join(root, TEAM_DIR, 'config.json')
+  const before = await fs.readFile(configFile, 'utf8')
+  await assert.rejects(
+    () => store.configureRole({ action: 'set', role: 'planner', assignable: false }),
+    error => error.code === 'ROLE_IN_USE' && /T0001, T0002/.test(error.message) && !/T0003/.test(error.message),
+  )
+  await assert.rejects(
+    () => store.configureRole({ action: 'set', role: 'developer', assignable: false }),
+    error => error.code === 'ROLE_IN_USE' && /T0001/.test(error.message),
+  )
+  assert.equal(await fs.readFile(configFile, 'utf8'), before)
+  await store.complete({ task_id: 'T0001', token: active.token, outcome: 'done', summary: 'Development complete' })
+  await assert.rejects(
+    () => store.configureRole({ action: 'set', role: 'developer', assignable: false }),
+    error => error.code === 'ROLE_IN_USE' && /T0001/.test(error.message),
+  )
+  const next = await store.claim({ task_id: 'T0001' })
+  assert.equal(next.role, 'planner')
+})
+
+test('role configuration disables delivered-only roles and persists valid default steps with fallback', async (t) => {
+  const { root, store } = await makeStore(t)
+  await createTask(store, { steps: ['planner'] })
+  await passStep(store, 'T0001')
+  const delivery = await store.claim({ task_id: 'T0001' })
+  await store.deliver({ task_id: 'T0001', token: delivery.token, report: 'Planner task delivered' })
+  const disabled = await store.configureRole({ action: 'set', role: 'planner', assignable: false })
+  assert.deepEqual(disabled.default_steps, ['developer', 'tester', 'auditor'])
+  assert.equal(disabled.role_config.assignable, false)
+  await store.configureRole({ action: 'set', role: 'developer', assignable: false })
+  await store.configureRole({ action: 'set', role: 'tester', assignable: false })
+  const fallback = await store.configureRole({ action: 'set', role: 'auditor', assignable: false })
+  assert.deepEqual(fallback.default_steps, ['balance'])
+  const config = JSON.parse(await fs.readFile(path.join(root, TEAM_DIR, 'config.json'), 'utf8'))
+  assert.deepEqual(config.settings.defaultSteps, ['balance'])
+  const task = await createTask(store)
+  assert.deepEqual(task.steps, ['balance'])
+  const claimed = await store.claim({ task_id: task.task_id })
+  assert.equal(claimed.role, 'balance')
 })

@@ -261,10 +261,17 @@
 
 - 第一阶段的记忆与额度改造已实现。`status` 默认输出不含 PM 记忆正文和最近交付列表，二者可通过 `include_memory` / `include_delivered` 按需请求。
 - `superteam_memory(read)` 默认返回有界尾部，可显式 `full: true` 读取全文；新增本地关键词 `search`，保持现有 Markdown 文件格式和角色权限校验。
-- 工作包总预算为 15000 字符，交付包为 12000 字符，历史结果、反馈与记忆均有分段上限；岗位记忆 excerpt 默认 1600、配置上限 5000 字符；PM status excerpt 默认 1200、配置上限 12000 字符。
-- 测试覆盖 status 默认精简、有界 read/search、自定义记忆 excerpt 配置与硬上限，以及超预算工作包的关键段落和工作包/交付包总长度。
-- 核心、Host RPC、tick 测试分别通过 22、6、5 项；JavaScript 语法、locale JSON 和 `git diff --check` 通过。运行环境没有可用 YAML parser，`cordis.patch.yml` 尚未做程序化解析验证。
-- 这组改动尚未提交或推送；此前的独立只读复核建议已逐项处理并补充测试。
+- 第一阶段已在本地提交 `6fa7dac`。本轮按用户要求进一步取消工作包 15000 / 交付包 12000 字符硬裁剪，完整保留目标、验收、约束、写入范围、岗位职责及执行规则。辅助摘录共享 10000 字符预算，相关全文保存在每次 claim 的只读 handoff 文件中，执行前读取完整决定、反馈、上游结果和失败尝试（包含 blocked evidence / risks），交付前读取证据与风险。
+- `subagent` 入口使用 worker 名与 description，直接加载该 claim 保存的 prompt，省去 PM 重复复制工作包。每次 work claim 的 handoff 文件名包含 UUID，恢复人工决策后的同名 worker 也会保留独立快照。
+- 岗位记忆 excerpt 默认 1600、上限 5000 字符，PM status excerpt 默认 1200、上限 12000 字符。自动化测试核验长任务各字段末尾要求、完整交接恢复以及实际派发 prompt 与 claim 一致。
+
+## 9.2 员工管理与详情面板
+
+- 支持 `configureRole(action="delete")`、PM 工具的 delete action 和 Host `deleteRole`。保护 PM、最后一个可执行岗位及任何被未交付任务引用的岗位，错误包含相关任务 ID；删除后清理 defaultSteps，保留原岗位文件和历史。相同 ID 再次添加可读取原记忆与记录。
+- 新增只读 `getRoleDetail`，提供真实员工活动、当前 worker、含失败重试的工作记录以及长期记忆分页，不暴露 claim token。PM 成功交付也保存到 PM 的工作记录。
+- 面板增加响应式岗位卡片与同一 dialog 内的员工二级页，提供概况、工作记录、长期记忆和带确认的岗位删除入口。查询直接读取项目数据，不调用模型。
+- 本轮已通过核心 32、Host RPC 9、tick 5、实际派发入口 3 项，共 49 项测试。独立 UI/UX 源码复核发现的分页续读、刷新竞态、标签语义、焦点管理、删除错误位置与窄屏溢出问题均已修复并复读通过。
+- 当前 live composer slot 有 `superteam-panel`，主题 alias tokens 已通过 runtime inspection 核实。新版尚未在真实界面完成明暗主题、窄屏和点击验收，现有 DSH 窗口由用户使用，未刷新或重启。没有另起服务。运行环境未找到可用 YAML parser，`cordis.patch.yml` 的程序化解析仍未验证。
 
 ---
 

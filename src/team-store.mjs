@@ -15,9 +15,8 @@ const DEFAULT_MEMORY_EXCERPT_CHARS = 1600
 const DEFAULT_PM_MEMORY_EXCERPT_CHARS = 1200
 const MAX_MEMORY_READ_CHARS = 12000
 const MAX_MEMORY_SEARCH_RESULTS = 20
-const MAX_WORK_PACKET_CHARS = 15000
-const MAX_DELIVERY_PACKET_CHARS = 12000
-const MAX_WORKER_MEMORY_EXCERPT_CHARS = Math.floor(MAX_WORK_PACKET_CHARS / 3)
+const MAX_SUPPORTING_CONTEXT_CHARS = 10000
+const MAX_WORKER_MEMORY_EXCERPT_CHARS = 5000
 const NO_VALUE_RE = /^(none|n\/a|无|没有)$/i
 
 const ROLE_SHORT = {
@@ -299,14 +298,6 @@ function takeText(value, limit, fromEnd = false) {
   return selected.join('')
 }
 
-function boundedPacket(prefix, details, suffix, limit) {
-  const boundedSuffix = boundedText(suffix, Math.min(String(suffix ?? '').length, Math.floor(limit / 3))).text
-  const boundedPrefix = boundedText(prefix, Math.max(0, limit - boundedSuffix.length)).text
-  const detailBudget = Math.max(0, limit - boundedPrefix.length - boundedSuffix.length)
-  const boundedDetails = boundedText(details, detailBudget)
-  return `${boundedPrefix}${boundedDetails.text}${boundedSuffix}`
-}
-
 function boundedSections(sections, maxChars) {
   const separatorsLength = sections.length + Math.max(0, sections.length - 1) * 2
   const headingsLength = sections.reduce((total, section) => total + section.heading.length, 0)
@@ -372,7 +363,51 @@ function roleDisplay(roleId, role) {
   return `${role.name}（${roleId}）`
 }
 
-function workPacket(config, task, root, memoryText) {
+function taskHandoff(config, task, memoryText = '') {
+  const sections = [
+    '# Complete task handoff',
+    `Task: ${task.id} — ${task.title}`,
+    '',
+    '## Objective', task.objective,
+    '',
+    '## Acceptance criteria', task.acceptance,
+    '',
+    '## Additional context and constraints', task.context || '无。',
+    '',
+    '## User decisions',
+    ...(task.decisions ?? []).map(item => `- [${item.at}] ${item.question}\n  ${item.answer}`),
+    '',
+    '## Review feedback (newest first)',
+    ...(task.feedback ?? []).slice().reverse().map(item => [
+      `### ${item.fromRole} → ${item.toRole} (${item.kind}) · ${item.at}`,
+      item.summary,
+      item.evidence ? `Evidence: ${item.evidence}` : '',
+    ].filter(Boolean).join('\n')),
+    '',
+    '## Latest passing results by step',
+  ]
+  for (let index = 0; index < task.steps.length; index++) {
+    const result = taskResult(task, index)
+    if (result?.outcome !== 'done') continue
+    const roleId = task.steps[index]
+    sections.push('', `### Step ${index + 1} · ${roleDisplay(roleId, config.roles[roleId])}`,
+      `Summary: ${result.summary}`,
+      `Evidence: ${result.evidence || 'none'}`,
+      `Risks: ${result.risks || 'none'}`)
+  }
+  sections.push('', '## Earlier unsuccessful attempts (historical, newest first)')
+  for (const entry of (task.history ?? []).slice().reverse()) {
+    if (!['changes', 'retry', 'blocked'].includes(entry.outcome)) continue
+    sections.push('', `### ${entry.role} · ${entry.outcome} · ${entry.at}`,
+      `Summary: ${entry.summary}`,
+      `Evidence: ${entry.evidence || 'none'}`,
+      `Risks: ${entry.risks || 'none'}`)
+  }
+  sections.push('', '## Private long-term memory for this role', memoryText || '无。')
+  return sections.join('\n')
+}
+
+function workPacket(config, task, root, memoryText, handoffPath) {
   const roleId = task.steps[task.currentIndex]
   const role = config.roles[roleId]
   const feedback = task.feedback.slice(-3).reverse()
@@ -422,16 +457,23 @@ function workPacket(config, task, root, memoryText) {
     `- Workspace: ${root}`,
     '',
     '## Objective',
-    boundedText(task.objective, 2200).text,
+    task.objective,
     '',
     '## Acceptance criteria',
-    boundedText(task.acceptance, 2200).text,
+    task.acceptance,
     '',
     '## Additional context and constraints',
-    boundedText(task.context || '无。', 1200).text,
+    task.context || '无。',
     '',
     '## Advisory write scope',
-    boundedText(writeScopes, 500).text,
+    writeScopes,
+    '',
+    '## Role charter',
+    role.charter,
+    '',
+    '## Complete supporting context',
+    `Read-only handoff file: ${handoffPath}`,
+    'The file contains complete user decisions, review feedback, all passing step results and this role memory. The excerpts below may omit content. Before working, read the complete decisions and relevant feedback/results from this file, especially any section marked truncated. Use file-read tools with line ranges for long sections. Never infer omitted requirements or evidence. If the file cannot be read, report OUTCOME: blocked.',
     '',
   ].join('\n')
   const suffix = [
@@ -454,28 +496,31 @@ function workPacket(config, task, root, memoryText) {
     '',
     'The PM parses these labels. Use the labels exactly, each on its own line, and do not hide failed checks.',
   ].join('\n')
-  const boundedSuffix = boundedText(suffix, Math.floor(MAX_WORK_PACKET_CHARS / 3)).text
   const sections = [
-    { heading: '## Role charter', content: role.charter, maxChars: 900 },
     { heading: '## Private long-term memory for this role', content: memory.text, maxChars: config.settings.memoryExcerptChars },
     { heading: '## Decisions already made by the user', content: decisionText, maxChars: 900 },
     { heading: '## Feedback from earlier steps (newest first)', content: feedbackText, maxChars: 1200 },
     { heading: '## Results from earlier steps', content: previousResultsText, maxChars: 1800 },
   ]
-  const sectionHeadroom = sections.reduce((total, section) => total + section.heading.length + 1, 0) + (sections.length - 1) * 2
-  const prefixBudget = MAX_WORK_PACKET_CHARS - boundedSuffix.length - sectionHeadroom - 1
-  const boundedPrefix = boundedText(prefix, prefixBudget).text
-  const detailBudget = MAX_WORK_PACKET_CHARS - boundedPrefix.length - boundedSuffix.length
-  const details = boundedSections(sections, detailBudget)
-  return `${boundedPrefix}\n${details}${boundedSuffix}`
+  const details = boundedSections(sections, MAX_SUPPORTING_CONTEXT_CHARS)
+  return `${prefix}\n${details}\n${suffix}`
 }
 
-function deliveryPacket(config, task) {
+function deliveryPacket(config, task, handoffPath) {
   const prefix = [
     '# Superteam delivery packet',
     '',
     `Task: ${task.id} — ${task.title}`,
     `Goal: ${config.project.goal || '（未指定总目标）'}`,
+    '',
+    '## Objective', task.objective,
+    '',
+    '## Acceptance criteria', task.acceptance,
+    '',
+    '## Additional context and constraints', task.context || '无。',
+    '',
+    `Read-only complete handoff file: ${handoffPath}`,
+    'Before composing the delivery report, read the complete user decisions, passing results, evidence and risks in this file. The following excerpts are navigation aids. Use file-read tools with line ranges when needed. If evidence is unavailable, state the gap.',
     '',
     'You are the PM. Compose the final user-facing delivery report now. It must briefly state the outcome, the delivered changes/artifacts, the verification evidence, remaining risks, and anything the user must do next. Use the user\'s language.',
     '',
@@ -506,7 +551,7 @@ function deliveryPacket(config, task) {
     }
   }
   const suffix = `\n\nTask token: ${task.active.token}`
-  return boundedPacket(prefix, details.join('\n'), suffix, MAX_DELIVERY_PACKET_CHARS)
+  return `${prefix}\n${boundedText(details.join('\n'), MAX_SUPPORTING_CONTEXT_CHARS).text}${suffix}`
 }
 
 function sortReady(tasks) {
@@ -580,6 +625,20 @@ export class TeamStore {
 
   _memoryFile(roleId) {
     return path.join(this.rolesDir, roleId, 'memory.md')
+  }
+
+  async _prepareWorkPacket(config, task) {
+    const roleId = task.steps[task.currentIndex]
+    const memoryText = await this._readMemory(roleId)
+    const stem = `${task.active.workerName}-s${task.currentIndex + 1}-${randomUUID()}`
+    const handoffPath = path.join(this.dir, 'handoffs', task.id, `${stem}.context.md`)
+    const promptPath = path.join(this.dir, 'handoffs', task.id, `${stem}.prompt.md`)
+    const instruction = workPacket(config, task, this.root, memoryText, handoffPath)
+    await this._writeFileAtomic(handoffPath, taskHandoff(config, task, memoryText))
+    await this._writeFileAtomic(promptPath, instruction)
+    task.active.promptPath = path.relative(this.root, promptPath)
+    task.active.handoffPath = path.relative(this.root, handoffPath)
+    return instruction
   }
 
   _role(config, roleId) {
@@ -1047,9 +1106,9 @@ export class TeamStore {
         }
         task.status = 'active'
         task.updatedAt = at
+        const instruction = await this._prepareWorkPacket(config, task)
         await this._saveState(config, state)
         await this._appendEvent({ event: 'claimed', taskId: task.id, role: roleId, stepIndex: task.currentIndex, attempt, workerName })
-        const memoryText = await this._readMemory(roleId)
         return {
           kind: 'work',
           task_id: task.id,
@@ -1060,13 +1119,16 @@ export class TeamStore {
           token,
           worker_name: workerName,
           model: role.model ?? null,
-          instruction: workPacket(config, task, this.root, memoryText),
+          handoff_path: task.active.handoffPath,
+          instruction,
         }
       }
       if (task.status === 'ready_delivery') {
         task.active = { kind: 'delivery', token, startedAt: at, workerName: '' }
         task.status = 'delivering'
         task.updatedAt = at
+        const handoffPath = path.join(this.dir, 'handoffs', task.id, 'delivery.context.md')
+        await this._writeFileAtomic(handoffPath, taskHandoff(config, task))
         await this._saveState(config, state)
         await this._appendEvent({ event: 'delivery_claimed', taskId: task.id, role: 'pm' })
         return {
@@ -1074,7 +1136,8 @@ export class TeamStore {
           task_id: task.id,
           role: 'pm',
           token,
-          instruction: deliveryPacket(config, task),
+          handoff_path: path.relative(this.root, handoffPath),
+          instruction: deliveryPacket(config, task, handoffPath),
         }
       }
       throw new TeamError('INVALID_STATE', `task ${taskId} is ${task.status}`)
@@ -1234,6 +1297,7 @@ export class TeamStore {
       task.deliveredAt = at
       task.deliveryPath = relativePath.split(path.sep).join('/')
       task.updatedAt = at
+      task.history.push({ at, index: null, role: 'pm', outcome: 'delivered', summary: report, evidence: task.deliveryPath, risks: '' })
       await this._saveState(config, state)
       await this._appendEvent({ event: 'delivered', taskId: task.id, role: 'pm', deliveryPath: task.deliveryPath })
       return {
@@ -1432,8 +1496,8 @@ export class TeamStore {
       const { config, state } = await this._initUnsafe()
       await this._requirePrimaryUnsafe(config, args)
       const action = args.action
-      if (!['list', 'set'].includes(action)) {
-        throw new TeamError('INVALID_ARGS', 'action must be list or set')
+      if (!['list', 'set', 'delete'].includes(action)) {
+        throw new TeamError('INVALID_ARGS', 'action must be list, set, or delete')
       }
       if (action === 'list') {
         return {
@@ -1453,6 +1517,27 @@ export class TeamStore {
         throw new TeamError('INVALID_ARGS', `invalid role id ${JSON.stringify(roleId)}; use lowercase letters, digits, "_" or "-"`)
       }
       const existing = config.roles[roleId]
+      if (action === 'delete') {
+        this._role(config, roleId)
+        if (roleId === 'pm') throw new TeamError('ROLE_PROTECTED', 'the pm role cannot be deleted')
+        const remainingAssignable = Object.entries(config.roles)
+          .filter(([id, role]) => id !== roleId && role.assignable)
+          .map(([id]) => id)
+        if (remainingAssignable.length === 0) {
+          throw new TeamError('LAST_ASSIGNABLE_ROLE', `cannot delete ${roleId}; at least one assignable role must remain`)
+        }
+        const referencingTasks = state.tasks.filter(task => task.status !== 'delivered' && task.steps.includes(roleId))
+        if (referencingTasks.length > 0) {
+          throw new TeamError('ROLE_IN_USE', `cannot delete ${roleId}; undelivered tasks reference this role in their steps: ${referencingTasks.map(task => task.id).join(', ')}`)
+        }
+        delete config.roles[roleId]
+        const defaultSteps = config.settings.defaultSteps.filter(id => config.roles[id]?.assignable)
+        config.settings.defaultSteps = defaultSteps.length > 0 ? defaultSteps : remainingAssignable.slice(0, MAX_STEPS)
+        await this._writeJson(this.configFile, config)
+        await this._writeBoard(config, state)
+        await this._appendEvent({ event: 'role_deleted', role: 'pm', deletedRole: roleId })
+        return { action: 'delete', role: roleId, default_steps: [...config.settings.defaultSteps] }
+      }
       const name = args.name !== undefined
         ? assertString(args.name, 'name', { max: 100 })
         : (existing?.name ?? roleId)
@@ -1471,7 +1556,21 @@ export class TeamStore {
       } else if (args.model !== undefined) {
         model = normalizeRoleModel(args.model, roleId)
       }
+      const remainingAssignable = Object.entries(config.roles)
+        .filter(([id, role]) => id !== roleId && role.assignable)
+        .map(([id]) => id)
+      if (!assignable && remainingAssignable.length === 0) {
+        throw new TeamError('LAST_ASSIGNABLE_ROLE', `cannot disable ${roleId}; at least one assignable role must remain`)
+      }
+      if (existing?.assignable && !assignable) {
+        const referencingTasks = state.tasks.filter(task => task.status !== 'delivered' && task.steps.includes(roleId))
+        if (referencingTasks.length > 0) {
+          throw new TeamError('ROLE_IN_USE', `cannot disable ${roleId}; undelivered tasks reference this role in their steps: ${referencingTasks.map(task => task.id).join(', ')}`)
+        }
+      }
       config.roles[roleId] = { name, assignable, charter, model }
+      const defaultSteps = config.settings.defaultSteps.filter(id => config.roles[id]?.assignable)
+      config.settings.defaultSteps = defaultSteps.length > 0 ? defaultSteps : remainingAssignable.slice(0, MAX_STEPS)
       await this._ensureRoles(config)
       await this._writeJson(this.configFile, config)
       await this._writeBoard(config, state)
@@ -1511,11 +1610,19 @@ export class TeamStore {
       }
       const roleId = task.steps[task.currentIndex]
       const role = this._role(config, roleId)
+      let instruction
+      if (task.active.promptPath) {
+        instruction = await fs.readFile(path.join(this.root, task.active.promptPath), 'utf8')
+      } else {
+        instruction = await this._prepareWorkPacket(config, task)
+        await this._saveState(config, state)
+      }
       return {
         task_id: task.id,
         role: roleId,
         worker_name: workerName,
         model: role.model ?? null,
+        instruction,
       }
     })
   }
@@ -1533,6 +1640,126 @@ export class TeamStore {
       task.updatedAt = nowIso()
       await this._saveState(config, state)
       return { task_id: task.id, worker_name: workerName, dispatched_at: task.active.dispatchedAt }
+    })
+  }
+
+  _roleTaskSummary(task) {
+    const active = task.active
+    const activeWork = task.status === 'active' && active?.kind === 'work'
+    const activeDelivery = task.status === 'delivering' && active?.kind === 'delivery'
+    let currentRole = task.steps[task.currentIndex] ?? null
+    if (activeWork) currentRole = active.role ?? task.steps[active.index ?? task.currentIndex] ?? null
+    if (['ready_delivery', 'delivering'].includes(task.status)) currentRole = 'pm'
+    if (task.status === 'delivered') currentRole = null
+    return {
+      id: task.id,
+      title: task.title,
+      status: task.status,
+      priority: task.priority,
+      steps: [...task.steps],
+      current_index: task.currentIndex,
+      current_role: currentRole,
+      failures: task.failures,
+      created_at: task.createdAt,
+      updated_at: task.updatedAt,
+      delivered_at: task.deliveredAt ?? null,
+      active_worker: activeWork || activeDelivery ? {
+        name: active.workerName || null,
+        kind: active.kind,
+        step_index: activeWork ? (active.index ?? task.currentIndex) : null,
+        attempt: active.attempt ?? null,
+        started_at: active.startedAt ?? null,
+        dispatched_at: active.dispatchedAt ?? null,
+      } : null,
+    }
+  }
+
+  _roleActivity(state, roleId, recentLimit = 10) {
+    const tasks = state.tasks
+      .filter(task => roleId === 'pm' || task.steps.includes(roleId) || task.history?.some(entry => entry.role === roleId))
+      .map(task => this._roleTaskSummary(task))
+      .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || a.id.localeCompare(b.id))
+    const currentTasks = tasks.filter(task => task.active_worker && task.current_role === roleId)
+    const waiting = tasks.some(task => task.status !== 'delivered' && task.current_role === roleId)
+    return {
+      status: currentTasks.length > 0 ? 'working' : waiting ? 'waiting' : 'idle',
+      task_count: tasks.length,
+      open_task_count: tasks.filter(task => task.status !== 'delivered').length,
+      current_tasks: currentTasks,
+      recent_tasks: tasks.slice(0, recentLimit),
+      last_activity_at: tasks[0]?.updated_at ?? null,
+    }
+  }
+
+  async roleDetail(args = {}) {
+    return this._lock(async () => {
+      if (!(await fileExists(this.configFile))) {
+        return { initialized: false, workspace: this.root, ledger: TEAM_DIR }
+      }
+      const rawConfig = await this._readJson(this.configFile, () => null)
+      const config = normalizeConfig(rawConfig, path.basename(this.root))
+      const roleId = assertString(args.role, 'role', { max: 32 })
+      const role = this._role(config, roleId)
+      const pageInteger = (field, fallback, min, max) => {
+        const value = args[field] ?? fallback
+        if (!Number.isSafeInteger(value) || value < min || value > max) {
+          throw new TeamError('INVALID_ARGS', `${field} must be an integer between ${min} and ${max}`)
+        }
+        return value
+      }
+      const recordsOffset = pageInteger('records_offset', 0, 0, Number.MAX_SAFE_INTEGER)
+      const recordsLimit = pageInteger('records_limit', 20, 1, 100)
+      const memoryOffset = pageInteger('memory_offset', 0, 0, Number.MAX_SAFE_INTEGER)
+      const memoryLimit = pageInteger('memory_limit', 12000, 1, 60000)
+      const state = await this._readJson(this.stateFile, () => makeDefaultState())
+      validateState(state)
+      const records = []
+      for (const task of state.tasks) {
+        for (const [historyIndex, entry] of (task.history ?? []).entries()) {
+          if (entry.role !== roleId) continue
+          records.push({
+            id: `${task.id}:${historyIndex}`,
+            task_id: task.id,
+            task_title: task.title,
+            task_status: task.status,
+            at: entry.at ?? null,
+            step_index: entry.index,
+            role: entry.role,
+            outcome: entry.outcome,
+            summary: entry.summary ?? '',
+            evidence: entry.evidence ?? '',
+            risks: entry.risks ?? '',
+            history_index: historyIndex,
+          })
+        }
+      }
+      records.sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? ''))
+        || a.task_id.localeCompare(b.task_id) || b.history_index - a.history_index)
+      const memory = await this._readMemory(roleId)
+      let memoryEnd = Math.min(memory.length, memoryOffset + memoryLimit)
+      // Keep a Unicode surrogate pair together even when the page boundary cuts through it.
+      if (/[\uD800-\uDBFF]/.test(memory.charAt(memoryEnd - 1)) && /[\uDC00-\uDFFF]/.test(memory.charAt(memoryEnd))) memoryEnd += 1
+      const content = memory.slice(memoryOffset, memoryEnd)
+      return {
+        initialized: true,
+        workspace: this.root,
+        role: { role: roleId, ...role, model: role.model ?? null },
+        activity: this._roleActivity(state, roleId),
+        records: {
+          items: records.slice(recordsOffset, recordsOffset + recordsLimit).map(({ history_index, ...record }) => record),
+          total: records.length,
+          offset: recordsOffset,
+          limit: recordsLimit,
+          has_more: recordsOffset + recordsLimit < records.length,
+        },
+        memory: {
+          content,
+          chars: memory.length,
+          offset: memoryOffset,
+          limit: memoryLimit,
+          has_more: memoryOffset + content.length < memory.length,
+        },
+      }
     })
   }
 
@@ -1560,6 +1787,7 @@ export class TeamStore {
         assignable: role.assignable,
         charter: role.charter,
         model: role.model ?? null,
+        activity: this._roleActivity(state, roleId, 3),
       }))
       const tasks = state.tasks.map(task => {
         const activeRole = task.status === 'active'

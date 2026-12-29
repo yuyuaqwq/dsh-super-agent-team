@@ -43,7 +43,7 @@
                    - ready 中有 kind=work：选择优先级最高的一项，调用 superteam_claim(task_id)。
                    - 没有 ready 且没有 active：若还有用户已派的未完成工作说明卡住了；若没有待办，安静结束；不要新建范围外任务，也不要向用户发“我在待命”之类消息。
                 2. superteam_claim 对工作步骤返回 token、worker_name、该岗位的 model（可能是 null=继承 PM）和完整 instruction：
-                   - 立即用 subagent 启动一个 worker：name=worker_name，description 简述岗位任务，prompt 使用 instruction 全文，不要截断或另写。subagent 工具会自动按岗位 model 配置设置子代理模型；不要把别的模型参数传给 subagent。
+                   - 立即用 subagent 启动一个 worker：name=worker_name，description 简述岗位任务。工具直接读取该 claim 保存的完整 instruction，无需复制 prompt，并自动按岗位 model 配置设置子代理模型；不要把别的模型参数传给 subagent。
                    - 每次只启动一个 worker；不要对同一 claim 重复启动子代理。
                    - 启动后结束本轮；如必须回复只输出“处理中。”或同等短句，不做进度播报。worker 完成后 DSH 会唤醒你。
                 3. 收到 worker 完成结果后，解析 OUTCOME / SUMMARY / EVIDENCE / RISKS / MEMORY，按真实结果调用 superteam_complete：
@@ -163,6 +163,7 @@
 
                 工作方式：
                 - 先仔细读 work packet，确认你的岗位职责和当前步骤，再检查相关文件和真实状态。
+                - work packet 的目标、验收、约束和岗位职责完整保留。派发时附带只读 handoff 文件路径；开始执行前按行读取其中完整的用户决定、相关评审反馈和上游结果，不能根据被截短的导航摘录猜测需求。按需读取该岗位的完整记忆，不要改写 handoff 文件。
                 - 只做当前指派的工作，不扩大范围，不替用户改需求或验收标准。
                 - 不要创建、认领、完成或修改团队任务；不要生成子代理；不要联系用户。
                 - 不要 push、部署、发布、删除生产数据、花钱、修改凭据/密钥或绕过测试；需要这些时以 blocked 报告。
