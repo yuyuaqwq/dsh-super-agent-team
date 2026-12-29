@@ -169,8 +169,11 @@ export function apply(ctx) {
   const tools = [
     makeTool(ctx, {
       name: 'superteam_status',
-      description: 'Read the Super Agent Team ledger for this workspace and bind this session as the project long-term PM headquarters on first use. Returns office status (is_primary_pm, pm_session_id, title, tick), project goal, role memory stats, PM memory, ready work/delivery, active claims, and tasks waiting for a human. Call this first and after every completion. If office.is_primary_pm is false, do not mutate team state: another session is the project primary PM. This tool exists only in the Superteam PM preset.',
-      parameters: objectSchema({}),
+      description: 'Read the compact Super Agent Team ledger status and bind this session as project PM headquarters on first use. Returns project/office state, role memory stats, ready work/delivery, active claims, and tasks waiting for a human. PM memory text and recent deliveries are omitted by default. Set include_memory or include_delivered only when that detail is needed. If office.is_primary_pm is false, do not mutate team state. This tool exists only in the Superteam PM preset.',
+      parameters: objectSchema({
+        include_memory: { type: 'boolean', description: 'Include a bounded recent excerpt of PM memory. Defaults to false.' },
+        include_delivered: { type: 'boolean', description: 'Include recent delivered task summaries. Defaults to false.' },
+      }),
       run: (store, args) => store.status(args),
       afterRun: (result, { agent }) => {
         if (result.office?.newly_bound) applySessionTitle(ctx, agent, result.office)
@@ -207,7 +210,7 @@ export function apply(ctx) {
     }),
     makeTool(ctx, {
       name: 'superteam_complete',
-      description: 'Record the result of the currently claimed work step. outcome=done advances the flow; changes sends review feedback back to the most recent developer step (or the previous step); retry retries the same step; blocked turns the step into a user decision. Use the worker final response fields OUTCOME, SUMMARY, EVIDENCE, RISKS, and pass MEMORY as memory_note so it is stored in that role private memory. Requires the claim token. Call superteam_status afterwards.',
+      description: 'Record the result of the currently claimed work step. outcome=done advances the flow; changes sends review feedback back to the most recent developer step (or the previous step); retry retries the same step; blocked turns the step into a user decision. Use the worker final response fields OUTCOME, SUMMARY, EVIDENCE, RISKS, and pass MEMORY as memory_note so it is stored in that role private memory. Requires the claim token. Call superteam_status afterwards only when the next queue details are needed.',
       parameters: objectSchema({
         task_id: stringParam('Task id.'),
         token: stringParam('Claim token returned by superteam_claim.'),
@@ -251,10 +254,14 @@ export function apply(ctx) {
     }),
     makeTool(ctx, {
       name: 'superteam_memory',
-      description: 'Read or edit one role private long-term memory. Use role="pm" for user preferences and project conventions. append adds a timestamped note; replace rewrites the role memory body for compaction; read returns the full current content. Only store durable, non-sensitive facts. Never store credentials, secrets, or hidden reasoning.',
+      description: 'Read, search, or edit one role private long-term memory. Use role="pm" for user preferences and project conventions. read returns a bounded recent excerpt by default; set full=true only when the complete file is required. search returns matching lines using local keyword matching. append adds a timestamped note; replace rewrites the role memory body for compaction. Only store durable, non-sensitive facts. Never store credentials, secrets, or hidden reasoning.',
       parameters: objectSchema({
         role: stringParam('Role id, for example pm, planner, developer, tester, or auditor.'),
-        action: { type: 'string', enum: ['read', 'append', 'replace'], description: 'Operation to perform.' },
+        action: { type: 'string', enum: ['read', 'search', 'append', 'replace'], description: 'Operation to perform.' },
+        query: stringParam('Required for search. One or more keywords to find in existing memory lines.'),
+        max_chars: { type: 'integer', minimum: 1, maximum: 12000, description: 'Maximum content characters. For search, the limit applies to matching-line text and excludes query and result metadata. Defaults to a bounded excerpt.' },
+        max_results: { type: 'integer', minimum: 1, maximum: 20, description: 'Maximum matching lines for search. Defaults to 5.' },
+        full: { type: 'boolean', description: 'For read only. Return the full memory file when true.' },
         content: stringParam('Required for append and replace. For replace this is the new body after the generated header; for append this is one durable note.'),
       }, ['role', 'action']),
       run: (store, args) => store.memory(args),

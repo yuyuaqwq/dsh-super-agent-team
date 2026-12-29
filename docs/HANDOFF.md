@@ -9,6 +9,8 @@
 
 工作目录里目前有 **未提交的 v0.4.0 WIP 改动**。接手前请先看 `git status` / `git diff`，不要误以为工作区已经干净。
 
+> 后续本地提交 `d776385` 保存了上述 v0.4 WIP。当前正在同一分支实施记忆与额度优化，审计优化提交状态以实际 `git status` 和最新 `git log` 为准。
+
 ---
 
 ## 1. 项目位置与仓库
@@ -253,7 +255,16 @@
 1. 先读本文件和 `git status` / `git diff`，确认未提交 WIP。
 2. 在具备浏览器能力的环境验证隔离 DSH Web 的面板视觉交互、只读提示、明暗主题和窄窗口布局。
 3. 若需要确认 Electron 点击路径，在 Desktop UI 中实际打开面板并操作；Web Host RPC 已完成真实桥接验证。
-4. 完成验收后再评估发布；GitHub 当前仍是稳定版 `1149ca8`，本地 `0.4.0` 尚未提交或推送。
+4. 完成验收后再评估发布；GitHub 当前稳定版为 `1149ca8`，本地 v0.4 WIP 已由 checkpoint `d776385` 保存，推送仍待浏览器回归和版本兼容复核。
+
+## 9.1 记忆与额度优化实现状态
+
+- 第一阶段的记忆与额度改造已实现。`status` 默认输出不含 PM 记忆正文和最近交付列表，二者可通过 `include_memory` / `include_delivered` 按需请求。
+- `superteam_memory(read)` 默认返回有界尾部，可显式 `full: true` 读取全文；新增本地关键词 `search`，保持现有 Markdown 文件格式和角色权限校验。
+- 工作包总预算为 15000 字符，交付包为 12000 字符，历史结果、反馈与记忆均有分段上限；岗位记忆 excerpt 默认 1600、配置上限 5000 字符；PM status excerpt 默认 1200、配置上限 12000 字符。
+- 测试覆盖 status 默认精简、有界 read/search、自定义记忆 excerpt 配置与硬上限，以及超预算工作包的关键段落和工作包/交付包总长度。
+- 核心、Host RPC、tick 测试分别通过 22、6、5 项；JavaScript 语法、locale JSON 和 `git diff --check` 通过。运行环境没有可用 YAML parser，`cordis.patch.yml` 尚未做程序化解析验证。
+- 这组改动尚未提交或推送；此前的独立只读复核建议已逐项处理并补充测试。
 
 ---
 

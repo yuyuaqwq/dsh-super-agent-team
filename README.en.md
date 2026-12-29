@@ -130,8 +130,8 @@ On first use `.super-team/config.json` is generated. While no task is active you
     "defaultSteps": ["researcher", "developer", "tester"],
     "maxFailures": 3,
     "memoryWarnChars": 8000,
-    "memoryExcerptChars": 6000,
-    "pmMemoryExcerptChars": 6000
+    "memoryExcerptChars": 1600,
+    "pmMemoryExcerptChars": 1200
   },
   "roles": {
     "researcher": {
@@ -154,7 +154,7 @@ New assignable roles automatically receive a memory file and can be placed in a 
 
 `superteam_status`, `superteam_task_create`, `superteam_claim`, `subagent`, `superteam_complete`, `superteam_deliver`, `superteam_escalate`, `superteam_resume`, `superteam_memory`, `superteam_role_config`, `superteam_tick`, and `superteam_adopt_session`.
 
-Only the PM preset mounts these tools. Workers do not have team-ledger, schedule or subagent tools; they work from a self-contained assignment packet that includes the role charter, objective, acceptance criteria, previous evidence, relevant feedback and that role's private memory excerpt.
+Only the PM preset mounts these tools. Workers do not have team-ledger, schedule or subagent tools; they work from a self-contained assignment packet capped at 15,000 characters, with bounded role charter, objective, acceptance criteria, previous evidence, feedback and private memory. The memory excerpt defaults to 1,600 characters and can be configured up to 5,000 within the packet budget. PM status omits memory text and recent delivery details by default. `superteam_memory` supports bounded reads and local keyword search, with explicit `full: true` for full-file reads. Search `max_chars` limits matching-line text and excludes query and result metadata.
 
 ## Files in a project
 

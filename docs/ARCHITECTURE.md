@@ -178,9 +178,9 @@ EVIDENCE: 可复现的命令/文件/断言证据
 - 任务元数据：task id、标题、角色显示名、步骤序号、尝试次数、优先级、工作区路径；
 - 岗位章程（`roles[role].charter`）；
 - 目标（objective）、验收标准（acceptance）、额外约束（context）、建议写入范围（write_scopes，仅建议性）；
-- **之前所有步骤的成功结果摘要和证据**；
-- 最近的打回/重试反馈（最多 5 条，带证据）；
-- 已记录的用户决策（最多 4 条）；
+- 最近最多 3 个步骤的成功结果摘要和有界证据；
+- 最近最多 3 条打回/重试反馈；
+- 最近最多 3 条已记录的用户决策；
 - 该岗位私有长期记忆的最近一段（上限 `memoryExcerptChars`，超出时带截断提示）；
 - 本次角色提示（评审岗强调独立验证、不改实现；开发岗强调不改验收标准；策划岗强调只出方案等）；
 - 明确禁令：不创建/领取/修改团队任务、不直接与用户对话、不派生子代理、不 push/部署/删除生产数据/付费/改凭据/绕过测试等；
@@ -196,7 +196,7 @@ MEMORY: ... (none if none)
 
 实际允许的 `OUTCOME`：非评审步骤为 `done | blocked`（`retry` 由 PM 在失败时使用）；评审步骤为 `done | changes | blocked`。PM 解析标签并写入 ledger；解析不到时按 `retry` 处理。
 
-工作包不做历史对话拼接，避免 worker 继承 PM 的长上下文和角色混淆。每个工作包都是完整的“新人也能看懂”的任务书。
+工作包不做历史对话拼接，避免 worker 继承 PM 的长上下文和角色混淆。每个工作包最多 15000 字符，优先保留目标、验收和执行规则。
 
 ## 5. 长期记忆
 
@@ -216,8 +216,9 @@ MEMORY: ... (none if none)
 
 ### 5.2 注入与压缩
 
-- `superteam_status` 返回所有岗位的记忆统计（字符数、是否超过 `memoryWarnChars`），并返回 PM 自己的尾部摘要（`pmMemoryExcerptChars`）。
-- 工作包只嵌入当前执行岗位的最近一段记忆（`memoryExcerptChars`）。这样不同岗位的经验不会互相泄漏，上下文也可控。
+- `superteam_status` 默认只返回所有岗位的记忆统计（字符数、是否超过 `memoryWarnChars`），不返回 PM 记忆正文或最近交付列表；显式 `include_memory` 和 `include_delivered` 才附带有界详情。
+- `superteam_memory` 的 `read` 默认只返回最近一段有界文本，`full: true` 才返回完整文件；`search` 在 Host 本地按关键词匹配记忆条目，不调用 embedding 或额外模型。
+- 工作包默认嵌入当前执行岗位最近最多 1600 字符的记忆，配置上限为 5000；PM 记忆 excerpt 默认上限为 1200、最高 12000。各关键工作包段落按预算裁剪，完整工作包上限为 15000 字符；交付包限制为 12000 字符。
 - 超过推荐长度时，PM 会看到 `needs_compaction: true`，可以用 `superteam_memory(action="replace", content="...")` 重写该岗位记忆为简短版本。
 
 ### 5.3 持久化的边界

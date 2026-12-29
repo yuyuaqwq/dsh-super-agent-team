@@ -44,7 +44,10 @@ test('initializes a team ledger with default roles, memory files, and a board', 
   assert.equal(status.roles.find(role => role.role === 'developer').assignable, true)
   assert.equal(status.ready.length, 0)
   assert.equal(status.active.length, 0)
-  assert.match(status.pm_memory, /Private long-term memory/)
+  assert.equal('pm_memory' in status, false)
+  assert.equal(status.pm_memory_chars > 0, true)
+  const detailedStatus = await store.status({ include_memory: true })
+  assert.match(detailedStatus.pm_memory, /Private long-term memory/)
   assert.equal(status.role_memory.length, 6)
   await fs.access(path.join(root, TEAM_DIR, 'config.json'))
   await fs.access(path.join(root, TEAM_DIR, 'state.json'))
@@ -139,7 +142,8 @@ test('runs a task through planner, developer, tester, auditor, and delivery', as
 
   status = await store.status()
   assert.equal(status.ready.length, 0)
-  assert.equal(status.recently_delivered.length, 1)
+  assert.equal('recently_delivered' in status, false)
+  assert.equal((await store.status({ include_delivered: true })).recently_delivered.length, 1)
 
   const developerMemory = await fs.readFile(path.join(root, TEAM_DIR, 'roles', 'developer', 'memory.md'), 'utf8')
   assert.match(developerMemory, /login form lives/)
@@ -262,6 +266,7 @@ test('role memory is private to a role and can be read, appended, and compacted'
   await store.memory({ role: 'pm', action: 'append', content: 'This user prefers short final reports.' })
   const read = await store.memory({ role: 'pm', action: 'read' })
   assert.match(read.content, /prefers short final reports/)
+  assert.equal(read.truncated, false)
   await store.memory({ role: 'pm', action: 'replace', content: 'User prefers short final reports. Keep implementation discussion out of chat.' })
   const replaced = await store.memory({ role: 'pm', action: 'read' })
   assert.match(replaced.content, /^# Role memory — 项目经理（PM） \(pm\)/)
@@ -269,9 +274,81 @@ test('role memory is private to a role and can be read, appended, and compacted'
   assert.doesNotMatch(replaced.content, /This user prefers short final reports\./)
   const planner = await store.memory({ role: 'planner', action: 'read' })
   assert.doesNotMatch(planner.content, /short final reports/)
+  const search = await store.memory({ role: 'pm', action: 'search', query: 'short final reports' })
+  assert.equal(search.matches, 1)
+  assert.match(search.results[0], /short final reports/)
+  await assert.rejects(() => store.memory({ role: 'pm', action: 'search', query: '   ' }), (error) => error instanceof TeamError && /INVALID_ARGS/.test(error.message))
   const stats = await store.status()
+  assert.equal('pm_memory' in stats, false)
   assert.equal(stats.role_memory.find(item => item.role === 'planner').needs_compaction, false)
   await assert.rejects(() => store.memory({ role: 'unknown', action: 'read' }), (error) => error instanceof TeamError && /UNKNOWN_ROLE/.test(error.message))
+})
+
+test('memory reads and searches return bounded results by default', async (t) => {
+  const { store } = await makeStore(t)
+  await store.status()
+  await store.memory({ role: 'developer', action: 'append', content: 'A'.repeat(5000) })
+  await store.memory({ role: 'developer', action: 'append', content: 'Important cache invalidation lesson.' })
+  const read = await store.memory({ role: 'developer', action: 'read', max_chars: 200 })
+  assert.equal(read.truncated, true)
+  assert.ok(read.content.length <= 200)
+  assert.match(read.content, /cache invalidation lesson/)
+  const full = await store.memory({ role: 'developer', action: 'read', full: true })
+  assert.equal(full.truncated, false)
+  assert.ok(full.content.length > 5000)
+  const search = await store.memory({ role: 'developer', action: 'search', query: 'cache invalidation', max_chars: 100 })
+  assert.equal(search.matches, 1)
+  assert.ok(search.results.join('\n').length <= 100)
+  assert.match(search.results[0], /cache invalidation/)
+  await store.memory({ role: 'developer', action: 'append', content: 'Cache behavior stayed stable after restart.' })
+  const multiLineSearch = await store.memory({ role: 'developer', action: 'search', query: 'cache', max_chars: 70 })
+  assert.ok(multiLineSearch.results.join('\n').length <= 70)
+  const crowdedQuery = await store.memory({
+    role: 'developer',
+    action: 'search',
+    query: Array.from({ length: 25 }, (_, index) => `term${index}`).join(' '),
+    max_chars: 20,
+  })
+  assert.ok(crowdedQuery.query.length <= 200)
+  assert.ok(crowdedQuery.results.join('\n').length <= 20)
+})
+
+test('work and delivery packets stay within their character budgets', async (t) => {
+  const { store } = await makeStore(t)
+  await store.status()
+  await createTask(store, {
+    steps: ['planner', 'developer', 'tester', 'auditor'],
+    objective: 'O'.repeat(12000),
+    acceptance: 'A'.repeat(12000),
+    context: 'C'.repeat(12000),
+  })
+  const planner = await store.claim({ task_id: 'T0001' })
+  await store.complete({ task_id: 'T0001', token: planner.token, outcome: 'done', summary: 'S'.repeat(12000), evidence: 'E'.repeat(12000), risks: 'R'.repeat(8000) })
+  const firstDeveloper = await store.claim({ task_id: 'T0001' })
+  await store.complete({ task_id: 'T0001', token: firstDeveloper.token, outcome: 'done', summary: 'First implementation.' })
+  const firstReview = await store.claim({ task_id: 'T0001' })
+  await store.complete({ task_id: 'T0001', token: firstReview.token, outcome: 'changes', summary: 'F'.repeat(12000), evidence: 'Needs a reproducible validation case.' })
+  const developer = await store.claim({ task_id: 'T0001' })
+  assert.ok(developer.instruction.length <= 15000)
+  assert.match(developer.instruction, /## Objective/)
+  assert.match(developer.instruction, /## Acceptance criteria/)
+  assert.match(developer.instruction, /## Role charter/)
+  assert.match(developer.instruction, /## Private long-term memory for this role/)
+  assert.match(developer.instruction, /## Decisions already made by the user/)
+  assert.match(developer.instruction, /## Feedback from earlier steps \(newest first\)/)
+  assert.match(developer.instruction, /F{20}/)
+  assert.match(developer.instruction, /## Results from earlier steps/)
+  assert.match(developer.instruction, /S{20}/)
+  assert.match(developer.instruction, /按已给出的目标、方案和验收标准实现改动/)
+  assert.match(developer.instruction, /Required final response format/)
+  await store.complete({ task_id: 'T0001', token: developer.token, outcome: 'done', summary: 'Implemented the change.' })
+  const tester = await store.claim({ task_id: 'T0001' })
+  await store.complete({ task_id: 'T0001', token: tester.token, outcome: 'done', summary: 'Verified the change.' })
+  const auditor = await store.claim({ task_id: 'T0001' })
+  await store.complete({ task_id: 'T0001', token: auditor.token, outcome: 'done', summary: 'Audit complete.' })
+  const delivery = await store.claim({ task_id: 'T0001' })
+  assert.ok(delivery.instruction.length <= 12000)
+  assert.match(delivery.instruction, /Task token:/)
 })
 
 test('total failures and blocked workers set a human gate', async (t) => {
@@ -326,6 +403,41 @@ test('default config can be serialized and re-read', async () => {
   assert.equal(roundTrip.schemaVersion, 1)
   assert.equal(roundTrip.roles.planner.assignable, true)
   assert.deepEqual(roundTrip.settings.defaultSteps, ['planner', 'developer', 'tester', 'auditor'])
+  assert.equal(roundTrip.settings.memoryExcerptChars, 1600)
+  assert.equal(roundTrip.settings.pmMemoryExcerptChars, 1200)
+})
+
+test('memory excerpt settings preserve explicit values within the hard cap', async (t) => {
+  const { root, store } = await makeStore(t)
+  await store.status()
+  const configFile = path.join(root, TEAM_DIR, 'config.json')
+  const config = JSON.parse(await fs.readFile(configFile, 'utf8'))
+  config.settings.memoryExcerptChars = 3000
+  config.settings.pmMemoryExcerptChars = 4000
+  config.settings.maxFailures = 7
+  await fs.writeFile(configFile, JSON.stringify(config, null, 2))
+  await store.memory({ role: 'pm', action: 'append', content: 'P'.repeat(5000) })
+  await store.memory({ role: 'developer', action: 'append', content: `D${'V'.repeat(5000)}` })
+  await createTask(store, { steps: ['developer'] })
+  const claim = await store.claim({ task_id: 'T0001' })
+  assert.ok(claim.instruction.includes('Private long-term memory for this role'))
+  assert.ok(claim.instruction.includes('V'.repeat(20)))
+  assert.ok(claim.instruction.length <= 15000)
+  const status = await store.status({ include_memory: true })
+  assert.ok(status.pm_memory.length <= 4000)
+  const normalizedConfig = JSON.parse(await fs.readFile(configFile, 'utf8'))
+  assert.equal(normalizedConfig.settings.memoryExcerptChars, 3000)
+  assert.equal(normalizedConfig.settings.pmMemoryExcerptChars, 4000)
+  assert.equal(normalizedConfig.settings.maxFailures, 7)
+
+  normalizedConfig.settings.memoryExcerptChars = 20000
+  normalizedConfig.settings.pmMemoryExcerptChars = 20000
+  await fs.writeFile(configFile, JSON.stringify(normalizedConfig, null, 2))
+  const cappedStatus = await store.status({ include_memory: true })
+  assert.ok(cappedStatus.pm_memory.length <= 12000)
+  const cappedConfig = JSON.parse(await fs.readFile(configFile, 'utf8'))
+  assert.equal(cappedConfig.settings.memoryExcerptChars, 5000)
+  assert.equal(cappedConfig.settings.pmMemoryExcerptChars, 12000)
 })
 
 test('project config can change the default workflow without changing plugin code', async (t) => {

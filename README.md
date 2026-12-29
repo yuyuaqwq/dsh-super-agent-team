@@ -194,8 +194,8 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
     "defaultSteps": ["researcher", "developer", "tester"],
     "maxFailures": 3,
     "memoryWarnChars": 8000,
-    "memoryExcerptChars": 6000,
-    "pmMemoryExcerptChars": 6000,
+    "memoryExcerptChars": 1600,
+    "pmMemoryExcerptChars": 1200,
     "staleAfterMinutes": 30,
     "recentDeliveriesInStatus": 5
   },
@@ -220,7 +220,7 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 - 也可以不手改 JSON：直接对 PM 说“把策划岗的模型改成 provider=...、model=...；新增一个数值岗并指定模型”，PM 会调用 `superteam_role_config` 修改；用同一工具可以 `action="list"` 查看当前岗位及模型。
 - `defaultSteps` 决定 PM 不传 `steps` 时的默认流程；不认识的岗位会被忽略。
 - `maxFailures` 是同一任务连续失败多少次后升级给你，默认 3。
-- `memoryWarnChars` 超过后，PM 的团队状态会提醒压缩记忆；`memoryExcerptChars` 是每次交给执行岗位的记忆上限，PM 自己的上限由 `pmMemoryExcerptChars` 控制。
+- `memoryWarnChars` 超过后，PM 的团队状态会提醒压缩记忆；`memoryExcerptChars` 和 `pmMemoryExcerptChars` 分别控制岗位工作包和按需返回的 PM 记忆 excerpt，默认 1600/1200 字符。岗位 excerpt 配置上限为 5000 字符，PM excerpt 上限为 12000 字符；工作包仍受 15000 字符总预算约束。
 
 **不要手改 `.super-team/state.json` 和 `BOARD.md`**：状态变化要经过 `superteam_*` 工具。迁移长期指挥台会话属于特殊情况，见下面的 `superteam_adopt_session`。
 
@@ -240,7 +240,7 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 | `superteam_deliver` | 保存最终交付报告并标记任务完成；可同时写一条 PM 长期记忆 |
 | `superteam_escalate` | 将任务标记为需要你决定，记录问题与选项 |
 | `superteam_resume` | 记录你的回答并让任务继续 |
-| `superteam_memory` | 读取、追加或压缩某个岗位的长期记忆 |
+| `superteam_memory` | 有界读取、关键词查询、追加或压缩某个岗位的长期记忆 |
 | `superteam_role_config` | 查看/新增/修改岗位及其模型（`list` / `set`） |
 | `superteam_tick` | 管理这个项目的后台值班：`ensure` 创建/更新/恢复、`status` 查看、`pause` 暂停、`disable` 取消 |
 | `superteam_adopt_session` | 仅在你明确确认后，把项目长期指挥台迁移到当前新会话（有活跃任务时拒绝） |
@@ -251,9 +251,9 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 
 ## 长期记忆是怎么工作的
 
-- **按岗位隔离**：开发的经验只进开发记忆，测试的坑只进测试记忆。PM 通过 `superteam_status` 看到记忆统计和 PM 自己的记忆。
+- **按岗位隔离**：开发的经验只进开发记忆，测试的坑只进测试记忆。PM 通过 `superteam_status` 看到记忆统计，需要正文时再用 `superteam_memory` 查询。
 - **自动写入**：子代理完成任务时，在最终回复里给出 `MEMORY:` 一行；PM 通过 `superteam_complete(memory_note=...)` 写进对应岗位记忆。PM 也可以在交付时用 `memory_note` 写自己的长期记忆。
-- **下次自动带入**：岗位下次接到任务时，工作包会自动附带该岗位最近的长期记忆（超过 `memoryExcerptChars` 只带最近的尾部，并提示已截断）。
+- **下次自动带入**：岗位下次接到任务时，工作包会自动附带该岗位最近一段长期记忆，默认上限 1600 字符，并有 15000 字符总预算。
 - **可压缩**：记忆太长时，状态里 `needs_compaction` 会变为 `true`，PM 可以整理后压缩重写。
 - **安全边界**：记忆保存在项目工作区，不同项目各自独立。不要把密钥、私人信息或隐藏推理写进记忆；记忆文件是普通文本文件，团队之外的进程可以读取和修改它。
 - **可版本管理**：`.super-team/` 可以放进 Git，便于团队审计和迁移；如果项目里有敏感内容，请自行决定提交哪些文件。插件本身不会替你提交或推送任何东西。

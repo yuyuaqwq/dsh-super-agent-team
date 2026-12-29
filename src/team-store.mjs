@@ -11,6 +11,13 @@ const PRIORITY_RANK = { high: 0, normal: 1, low: 2 }
 const MAX_STEPS = 16
 const MAX_MEMORY_NOTE_CHARS = 6000
 const MAX_MEMORY_REPLACE_CHARS = 60000
+const DEFAULT_MEMORY_EXCERPT_CHARS = 1600
+const DEFAULT_PM_MEMORY_EXCERPT_CHARS = 1200
+const MAX_MEMORY_READ_CHARS = 12000
+const MAX_MEMORY_SEARCH_RESULTS = 20
+const MAX_WORK_PACKET_CHARS = 15000
+const MAX_DELIVERY_PACKET_CHARS = 12000
+const MAX_WORKER_MEMORY_EXCERPT_CHARS = Math.floor(MAX_WORK_PACKET_CHARS / 3)
 const NO_VALUE_RE = /^(none|n\/a|无|没有)$/i
 
 const ROLE_SHORT = {
@@ -135,8 +142,8 @@ function makeDefaultConfig(projectName) {
       maxFailures: 3,
       staleAfterMinutes: 30,
       memoryWarnChars: 8000,
-      memoryExcerptChars: 6000,
-      pmMemoryExcerptChars: 6000,
+      memoryExcerptChars: DEFAULT_MEMORY_EXCERPT_CHARS,
+      pmMemoryExcerptChars: DEFAULT_PM_MEMORY_EXCERPT_CHARS,
       recentDeliveriesInStatus: 5,
       defaultSteps: [...DEFAULT_STEPS],
     },
@@ -206,6 +213,8 @@ function normalizeConfig(raw, projectName) {
   }
   const rawSettings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {}
   const positiveInt = (value, fallback) => Number.isInteger(value) && value > 0 ? value : fallback
+  const memoryExcerptChars = positiveInt(rawSettings.memoryExcerptChars, defaults.settings.memoryExcerptChars)
+  const pmMemoryExcerptChars = positiveInt(rawSettings.pmMemoryExcerptChars, defaults.settings.pmMemoryExcerptChars)
   const configuredSteps = Array.isArray(rawSettings.defaultSteps) && rawSettings.defaultSteps.length > 0
     ? rawSettings.defaultSteps.filter(step => typeof step === 'string' && roles[step]?.assignable).slice(0, MAX_STEPS)
     : []
@@ -216,8 +225,8 @@ function normalizeConfig(raw, projectName) {
     maxFailures: positiveInt(rawSettings.maxFailures, defaults.settings.maxFailures),
     staleAfterMinutes: positiveInt(rawSettings.staleAfterMinutes, defaults.settings.staleAfterMinutes),
     memoryWarnChars: positiveInt(rawSettings.memoryWarnChars, defaults.settings.memoryWarnChars),
-    memoryExcerptChars: positiveInt(rawSettings.memoryExcerptChars, defaults.settings.memoryExcerptChars),
-    pmMemoryExcerptChars: positiveInt(rawSettings.pmMemoryExcerptChars, defaults.settings.pmMemoryExcerptChars),
+    memoryExcerptChars: Math.min(memoryExcerptChars, MAX_WORKER_MEMORY_EXCERPT_CHARS),
+    pmMemoryExcerptChars: Math.min(pmMemoryExcerptChars, MAX_MEMORY_READ_CHARS),
     recentDeliveriesInStatus: positiveInt(rawSettings.recentDeliveriesInStatus, defaults.settings.recentDeliveriesInStatus),
     defaultSteps,
   }
@@ -255,12 +264,97 @@ function validateState(raw) {
 }
 
 function tailText(text, limit) {
-  if (text.length <= limit) return { text, truncated: false }
-  const omitted = text.length - limit
+  const value = String(text ?? '')
+  if (value.length <= limit) return { text: value, truncated: false }
+  const omitted = value.length - limit
+  const marker = `[Earlier memory omitted (${omitted} chars). Showing the latest excerpt.]\n`
+  if (limit <= marker.length) return { text: marker.slice(0, limit), truncated: true }
+  const bodyLimit = limit - marker.length
   return {
-    text: `[Earlier memory omitted (${omitted} chars). Showing the latest ${limit} chars.]\n${text.slice(-limit)}`,
+    text: `${marker}${takeText(value, bodyLimit, true)}`,
     truncated: true,
   }
+}
+
+function boundedText(text, limit) {
+  const value = String(text ?? '')
+  if (value.length <= limit) return { text: value, truncated: false }
+  if (limit <= 0) return { text: '', truncated: true }
+  const marker = '\n...[truncated]'
+  if (limit <= marker.length) return { text: takeText(value, limit), truncated: true }
+  return { text: `${takeText(value, limit - marker.length)}${marker}`, truncated: true }
+}
+
+function takeText(value, limit, fromEnd = false) {
+  const characters = Array.from(String(value ?? ''))
+  const selected = []
+  let usedUnits = 0
+  const ordered = fromEnd ? characters.reverse() : characters
+  for (const character of ordered) {
+    if (usedUnits + character.length > limit) break
+    selected.push(character)
+    usedUnits += character.length
+  }
+  if (fromEnd) selected.reverse()
+  return selected.join('')
+}
+
+function boundedPacket(prefix, details, suffix, limit) {
+  const boundedSuffix = boundedText(suffix, Math.min(String(suffix ?? '').length, Math.floor(limit / 3))).text
+  const boundedPrefix = boundedText(prefix, Math.max(0, limit - boundedSuffix.length)).text
+  const detailBudget = Math.max(0, limit - boundedPrefix.length - boundedSuffix.length)
+  const boundedDetails = boundedText(details, detailBudget)
+  return `${boundedPrefix}${boundedDetails.text}${boundedSuffix}`
+}
+
+function boundedSections(sections, maxChars) {
+  const separatorsLength = sections.length + Math.max(0, sections.length - 1) * 2
+  const headingsLength = sections.reduce((total, section) => total + section.heading.length, 0)
+  const contentBudget = Math.max(0, maxChars - headingsLength - separatorsLength)
+  const totalContentCap = sections.reduce((total, section) => total + section.maxChars, 0)
+  const scale = totalContentCap === 0 ? 0 : Math.min(1, contentBudget / totalContentCap)
+
+  return sections.map(section => {
+    const sectionBudget = Math.floor(section.maxChars * scale)
+    const content = boundedText(section.content, sectionBudget).text
+    return `${section.heading}\n${content}`
+  }).join('\n\n')
+}
+
+function memoryTerms(query) {
+  return [...new Set(String(query ?? '').toLocaleLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? [])]
+}
+
+function searchMemoryLines(content, query, maxResults, maxChars) {
+  const terms = memoryTerms(query)
+  if (terms.length === 0) {
+    throw new TeamError('INVALID_ARGS', 'query must contain at least one searchable word')
+  }
+  const lines = String(content ?? '').split(/\r?\n/).filter(line => line.trim() && !line.startsWith('#'))
+  const matches = lines.map((line, index) => {
+    const normalized = line.toLocaleLowerCase()
+    const score = terms.reduce((total, term) => total + (normalized.includes(term) ? 1 : 0), 0)
+    return { line, index, score }
+  }).filter(item => item.score > 0)
+    .sort((a, b) => b.score - a.score || b.index - a.index)
+  const selected = matches.slice(0, maxResults)
+  const results = []
+  let usedChars = 0
+  let truncated = matches.length > selected.length
+  for (const item of selected) {
+    const separatorChars = results.length > 0 ? 1 : 0
+    const remaining = maxChars - usedChars - separatorChars
+    if (remaining <= 0) {
+      truncated = true
+      break
+    }
+    const bounded = boundedText(item.line, remaining)
+    results.push(bounded.text)
+    usedChars += separatorChars + bounded.text.length
+    truncated ||= bounded.truncated
+    if (bounded.truncated) break
+  }
+  return { matches: matches.length, results, truncated }
 }
 
 function memoryHeader(roleId, role) {
@@ -281,33 +375,33 @@ function roleDisplay(roleId, role) {
 function workPacket(config, task, root, memoryText) {
   const roleId = task.steps[task.currentIndex]
   const role = config.roles[roleId]
-  const feedback = task.feedback.slice(-5).reverse()
-  const decisions = (task.decisions ?? []).slice(-4).reverse()
+  const feedback = task.feedback.slice(-3).reverse()
+  const decisions = (task.decisions ?? []).slice(-3).reverse()
   const memory = tailText(memoryText, config.settings.memoryExcerptChars)
   const reviewRole = roleId === 'tester' || roleId === 'auditor'
   const allowedOutcomes = reviewRole ? 'done | changes | blocked' : 'done | blocked'
   const feedbackText = feedback.length === 0
     ? '无。'
     : feedback.map(item => {
-      const evidence = item.evidence ? `\n  证据：${item.evidence}` : ''
-      return `- [${item.at}] ${item.fromRole} → ${item.toRole} (${item.kind})：${item.summary}${evidence}`
+      const evidence = item.evidence ? `\n  证据：${boundedText(item.evidence, 300).text}` : ''
+      return `- [${item.at}] ${item.fromRole} → ${item.toRole} (${item.kind})：${boundedText(item.summary, 500).text}${evidence}`
     }).join('\n')
   const previousResults = []
-  for (let i = 0; i < task.currentIndex; i++) {
+  for (let i = task.currentIndex - 1; i >= Math.max(0, task.currentIndex - 3); i--) {
     const result = taskResult(task, i)
     if (!result || result.outcome !== 'done') continue
     const previousRoleId = task.steps[i]
     const previousRole = config.roles[previousRoleId]
     previousResults.push([
-      `- ${roleDisplay(previousRoleId, previousRole)}: ${result.summary}`,
-      result.evidence ? `  证据：${result.evidence}` : '',
-      result.risks ? `  风险/后续：${result.risks}` : '',
+      `- ${roleDisplay(previousRoleId, previousRole)}: ${boundedText(result.summary, 700).text}`,
+      result.evidence ? `  证据：${boundedText(result.evidence, 800).text}` : '',
+      result.risks ? `  风险/后续：${boundedText(result.risks, 400).text}` : '',
     ].filter(Boolean).join('\n'))
   }
   const previousResultsText = previousResults.length === 0 ? '无。' : previousResults.join('\n')
   const decisionText = decisions.length === 0
     ? '无。'
-    : decisions.map(item => `- [${item.at}] 问：${item.question}\n  用户答复：${item.answer}`).join('\n')
+    : decisions.map(item => `- [${item.at}] 问：${boundedText(item.question, 350).text}\n  用户答复：${boundedText(item.answer, 350).text}`).join('\n')
   const writeScopes = task.write_scopes?.length ? task.write_scopes.join(', ') : '未指定；仍须遵循项目规则'
   const roleHint = reviewRole
     ? '你是独立的评审/验证岗位。不要直接修复实现；必须基于真实产物、命令输出或测试结果判断。若验收不通过，使用 OUTCOME: changes 并在 SUMMARY / EVIDENCE 中写出可复现的问题。'
@@ -317,7 +411,7 @@ function workPacket(config, task, root, memoryText) {
         ? '你只负责产出执行方案、验收标准和风险说明。不要直接写业务实现。'
         : '你只完成当前指派的步骤，不扩大范围。'
 
-  return [
+  const prefix = [
     '# Superteam work packet',
     '',
     `- Task: ${task.id} — ${task.title}`,
@@ -328,31 +422,19 @@ function workPacket(config, task, root, memoryText) {
     `- Workspace: ${root}`,
     '',
     '## Objective',
-    task.objective,
+    boundedText(task.objective, 2200).text,
     '',
     '## Acceptance criteria',
-    task.acceptance,
+    boundedText(task.acceptance, 2200).text,
     '',
     '## Additional context and constraints',
-    task.context || '无。',
+    boundedText(task.context || '无。', 1200).text,
     '',
     '## Advisory write scope',
-    writeScopes,
+    boundedText(writeScopes, 500).text,
     '',
-    '## Results from earlier steps',
-    previousResultsText,
-    '',
-    '## Feedback from earlier steps (newest first)',
-    feedbackText,
-    '',
-    '## Decisions already made by the user',
-    decisionText,
-    '',
-    '## Role charter',
-    role.charter,
-    '',
-    '## Private long-term memory for this role',
-    memory.text,
+  ].join('\n')
+  const suffix = [
     '',
     '## Rules for this assignment',
     `- ${roleHint}`,
@@ -372,10 +454,24 @@ function workPacket(config, task, root, memoryText) {
     '',
     'The PM parses these labels. Use the labels exactly, each on its own line, and do not hide failed checks.',
   ].join('\n')
+  const boundedSuffix = boundedText(suffix, Math.floor(MAX_WORK_PACKET_CHARS / 3)).text
+  const sections = [
+    { heading: '## Role charter', content: role.charter, maxChars: 900 },
+    { heading: '## Private long-term memory for this role', content: memory.text, maxChars: config.settings.memoryExcerptChars },
+    { heading: '## Decisions already made by the user', content: decisionText, maxChars: 900 },
+    { heading: '## Feedback from earlier steps (newest first)', content: feedbackText, maxChars: 1200 },
+    { heading: '## Results from earlier steps', content: previousResultsText, maxChars: 1800 },
+  ]
+  const sectionHeadroom = sections.reduce((total, section) => total + section.heading.length + 1, 0) + (sections.length - 1) * 2
+  const prefixBudget = MAX_WORK_PACKET_CHARS - boundedSuffix.length - sectionHeadroom - 1
+  const boundedPrefix = boundedText(prefix, prefixBudget).text
+  const detailBudget = MAX_WORK_PACKET_CHARS - boundedPrefix.length - boundedSuffix.length
+  const details = boundedSections(sections, detailBudget)
+  return `${boundedPrefix}\n${details}${boundedSuffix}`
 }
 
 function deliveryPacket(config, task) {
-  const lines = [
+  const prefix = [
     '# Superteam delivery packet',
     '',
     `Task: ${task.id} — ${task.title}`,
@@ -386,28 +482,31 @@ function deliveryPacket(config, task) {
     'Do not claim success beyond the evidence below. If important verification is missing, say so. After composing the report, call superteam_deliver with this task token and the full report (and an optional memory_note for a durable PM lesson), then send that report to the user as your final answer.',
     '',
     '## Results of the latest passing steps',
-  ]
-  for (let i = 0; i < task.steps.length; i++) {
+  ].join('\n')
+  const details = []
+  for (let i = task.steps.length - 1; i >= 0; i--) {
     const roleId = task.steps[i]
     const role = config.roles[roleId]
     const result = task.results?.[String(i)]
     if (!result || result.outcome !== 'done') continue
-    lines.push('', `### ${roleDisplay(roleId, role)}`, `Summary: ${result.summary}`)
-    if (result.evidence) lines.push(`Evidence: ${result.evidence}`)
-    if (result.risks) lines.push(`Risks: ${result.risks}`)
+    details.push('', `### ${roleDisplay(roleId, role)}`, `Summary: ${boundedText(result.summary, 900).text}`)
+    if (result.evidence) details.push(`Evidence: ${boundedText(result.evidence, 900).text}`)
+    if (result.risks) details.push(`Risks: ${boundedText(result.risks, 400).text}`)
   }
   if ((task.feedback ?? []).length > 0) {
-    lines.push('', '## Earlier review feedback (newest first)')
-    for (const item of task.feedback.slice(-5).reverse()) {
-      lines.push(`- [${item.at}] ${item.fromRole} → ${item.toRole} (${item.kind}): ${item.summary}${item.evidence ? ` | evidence: ${item.evidence}` : ''}`)
+    details.push('', '## Earlier review feedback (newest first)')
+    for (const item of task.feedback.slice(-3).reverse()) {
+      details.push(`- [${item.at}] ${item.fromRole} → ${item.toRole} (${item.kind}): ${boundedText(item.summary, 500).text}${item.evidence ? ` | evidence: ${boundedText(item.evidence, 300).text}` : ''}`)
     }
   }
   if ((task.decisions ?? []).length > 0) {
-    lines.push('', '## User decisions')
-    for (const item of task.decisions.slice(-5)) lines.push(`- ${item.question} => ${item.answer}`)
+    details.push('', '## User decisions')
+    for (const item of task.decisions.slice(-3).reverse()) {
+      details.push(`- ${boundedText(item.question, 300).text} => ${boundedText(item.answer, 300).text}`)
+    }
   }
-  lines.push('', `Task token: ${task.active.token}`)
-  return lines.join('\n')
+  const suffix = `\n\nTask token: ${task.active.token}`
+  return boundedPacket(prefix, details.join('\n'), suffix, MAX_DELIVERY_PACKET_CHARS)
 }
 
 function sortReady(tasks) {
@@ -539,6 +638,20 @@ export class TeamStore {
     })
     if (!(await fileExists(this.configFile))) await this._writeJson(this.configFile, rawConfig)
     const config = normalizeConfig(rawConfig, path.basename(this.root))
+    const rawSettings = rawConfig.settings && typeof rawConfig.settings === 'object' ? rawConfig.settings : {}
+    if (
+      rawSettings.memoryExcerptChars !== config.settings.memoryExcerptChars
+      || rawSettings.pmMemoryExcerptChars !== config.settings.pmMemoryExcerptChars
+    ) {
+      await this._writeJson(this.configFile, {
+        ...rawConfig,
+        settings: {
+          ...rawSettings,
+          memoryExcerptChars: config.settings.memoryExcerptChars,
+          pmMemoryExcerptChars: config.settings.pmMemoryExcerptChars,
+        },
+      })
+    }
     await this._ensureRoles(config)
     const state = await this._readJson(this.stateFile, () => {
       wroteAny = true
@@ -756,13 +869,17 @@ export class TeamStore {
         asked_at: task.gate?.askedAt ?? '',
         resume_status: task.gate?.resumeStatus ?? 'pending',
       }))
-      const recentlyDelivered = state.tasks.filter(task => task.status === 'delivered')
-        .sort((a, b) => String(b.deliveredAt ?? '').localeCompare(String(a.deliveredAt ?? '')))
-        .slice(0, config.settings.recentDeliveriesInStatus)
-        .map(task => ({ task_id: task.id, title: task.title, delivered_at: task.deliveredAt, delivery_path: task.deliveryPath }))
+      const recentlyDelivered = args.include_delivered === true
+        ? state.tasks.filter(task => task.status === 'delivered')
+          .sort((a, b) => String(b.deliveredAt ?? '').localeCompare(String(a.deliveredAt ?? '')))
+          .slice(0, config.settings.recentDeliveriesInStatus)
+          .map(task => ({ task_id: task.id, title: task.title, delivered_at: task.deliveredAt, delivery_path: task.deliveryPath }))
+        : undefined
       const memory = []
+      let pmMemoryText = ''
       for (const [roleId, role] of Object.entries(config.roles)) {
         const text = await this._readMemory(roleId)
+        if (roleId === 'pm') pmMemoryText = text
         memory.push({
           role: roleId,
           name: role.name,
@@ -771,7 +888,11 @@ export class TeamStore {
           needs_compaction: countChars(text) > config.settings.memoryWarnChars,
         })
       }
-      const pmMemory = tailText(await this._readMemory('pm').catch(() => ''), config.settings.pmMemoryExcerptChars)
+      const pmMemoryStats = memory.find(item => item.role === 'pm')
+      const includeMemory = args.include_memory === true
+      const pmMemory = includeMemory
+        ? tailText(pmMemoryText, config.settings.pmMemoryExcerptChars)
+        : null
       return {
         project: {
           root: this.root,
@@ -805,10 +926,11 @@ export class TeamStore {
         active,
         blocked_by_active: activeExists,
         needs_human: needsHuman,
-        recently_delivered: recentlyDelivered,
+        ...(recentlyDelivered ? { recently_delivered: recentlyDelivered } : {}),
         role_memory: memory,
-        pm_memory: pmMemory.text,
-        pm_memory_truncated: pmMemory.truncated,
+        pm_memory_chars: pmMemoryStats?.chars ?? 0,
+        pm_memory_needs_compaction: pmMemoryStats?.needs_compaction ?? false,
+        ...(pmMemory ? { pm_memory: pmMemory.text, pm_memory_truncated: pmMemory.truncated } : {}),
         board: path.relative(this.root, this.boardFile),
         summary: {
           pending: state.tasks.filter(task => task.status === 'pending').length,
@@ -1185,13 +1307,38 @@ export class TeamStore {
       const roleId = assertString(args.role, 'role')
       this._role(config, roleId)
       const action = args.action
-      if (!['read', 'append', 'replace'].includes(action)) {
-        throw new TeamError('INVALID_ARGS', 'action must be read, append, or replace')
+      if (!['read', 'search', 'append', 'replace'].includes(action)) {
+        throw new TeamError('INVALID_ARGS', 'action must be read, search, append, or replace')
       }
       const file = this._memoryFile(roleId)
       if (action === 'read') {
         const content = await this._readMemory(roleId)
-        return { role: roleId, chars: countChars(content), content }
+        const full = args.full === true
+        const requestedLimit = Number.isInteger(args.max_chars) && args.max_chars > 0 ? args.max_chars : DEFAULT_MEMORY_EXCERPT_CHARS
+        const limit = full ? content.length : Math.min(requestedLimit, MAX_MEMORY_READ_CHARS)
+        const excerpt = full ? { text: content, truncated: false } : tailText(content, limit)
+        return { role: roleId, chars: countChars(content), max_chars: full ? null : limit, truncated: excerpt.truncated, content: excerpt.text }
+      }
+      if (action === 'search') {
+        const query = assertString(args.query, 'query', { max: 200 })
+        const requestedResults = Number.isInteger(args.max_results) && args.max_results > 0
+          ? args.max_results
+          : 5
+        const maxResults = Math.min(requestedResults, MAX_MEMORY_SEARCH_RESULTS)
+        const requestedChars = Number.isInteger(args.max_chars) && args.max_chars > 0
+          ? args.max_chars
+          : DEFAULT_MEMORY_EXCERPT_CHARS
+        const maxChars = Math.min(requestedChars, MAX_MEMORY_READ_CHARS)
+        const content = await this._readMemory(roleId)
+        const result = searchMemoryLines(content, query, maxResults, maxChars)
+        return {
+          role: roleId,
+          chars: countChars(content),
+          query,
+          max_chars: maxChars,
+          max_results: maxResults,
+          ...result,
+        }
       }
       const content = assertString(args.content, 'content', { max: action === 'replace' ? MAX_MEMORY_REPLACE_CHARS : MAX_MEMORY_NOTE_CHARS })
       if (action === 'append') {
