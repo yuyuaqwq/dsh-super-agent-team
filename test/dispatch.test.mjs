@@ -16,6 +16,8 @@ test('normal subagent entry dispatches the saved complete claim packet', async (
   const claim = await store.claim({ sessionId: 'pm-session', task_id: 'T0001' })
   const tools = new Map()
   const activations = []
+  const sent = []
+  const interrupted = []
   const ctx = {
     workingDirectory: { ensure: async () => root },
     tools: { register: (tool) => tools.set(tool.name, tool) },
@@ -25,7 +27,11 @@ test('normal subagent entry dispatches the saved complete claim packet', async (
       callback({
         tools: ctx.tools,
         effect: ctx.effect,
-        subagents: { startActivation: async (input) => { activations.push(input); return { name: input.name } } },
+        subagents: {
+          startActivation: async (input) => { activations.push(input); return { name: input.name, childId: 'child-1' } },
+          sendMessage: async (sender, targetId, content) => { sent.push({ sender, targetId, content }); return 'message-1' },
+          interruptByUser: async (targetId) => { interrupted.push(targetId); return { accepted: true } },
+        },
       })
     },
   }
@@ -43,6 +49,20 @@ test('normal subagent entry dispatches the saved complete claim packet', async (
   assert.ok(handoff.includes(objective))
   await assert.rejects(() => dispatch.execute(args, exec), /WORKER_ALREADY_DISPATCHED/)
   assert.equal(activations.length, 1)
+  const control = tools.get('superteam_worker_control')
+  assert.ok(control)
+  const status = await control.execute({ action: 'status', task_id: 'T0001' }, exec)
+  assert.equal(status.role, 'developer')
+  assert.equal(status.worker_session_id, 'child-1')
+  const steered = await control.execute({ action: 'steer', task_id: 'T0001', message: '收束扫描，用现有证据交付。' }, exec)
+  assert.equal(steered.steered, true)
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].targetId, 'child-1')
+  assert.match(sent[0].content[0].text, /收束扫描/)
+  const retried = await control.execute({ action: 'retry', task_id: 'T0001', reason: '卡住了' }, exec)
+  assert.equal(retried.status, 'pending')
+  assert.equal(retried.cancellation.cancelled, true)
+  assert.deepEqual(interrupted, ['child-1'])
 })
 
 test('handoff snapshots preserve every decision and only the assigned role memory', async (t) => {

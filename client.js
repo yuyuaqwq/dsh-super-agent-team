@@ -8,12 +8,16 @@ window.__ModuleLoader__.load({
     const NS = 'superteam.panel'
     const zh = {
       title: '超级团队配置面板',
+      panelTitle: '超级团队',
+      panelSubtitle: '项目指挥台',
       open: '超级团队配置',
       close: '关闭',
       refresh: '刷新',
       loading: '正在读取项目配置…',
-       loadFailed: '项目配置读取失败，请检查错误并重试。',
-       refreshFailedStale: '刷新失败，下面显示上次成功读取的配置。',
+      refreshing: '正在刷新…',
+      loadingMore: '正在读取更多…',
+      loadFailed: '项目配置读取失败，请检查错误并重试。',
+      refreshFailedStale: '刷新失败，下面显示上次成功读取的配置。',
       error: '错误',
       notInitialized: '这个工作区还没有团队账本。',
       initHintSuperteam: '可以把当前会话初始化为本项目的长期 PM 指挥台，然后配置岗位与模型。',
@@ -26,7 +30,15 @@ window.__ModuleLoader__.load({
       primary: '当前会话是项目主 PM 指挥台。',
       notPrimary: '当前会话不是这个项目的主 PM 指挥台。',
       readOnly: '只读',
-      readOnlyHint: '只有项目主 PM 会话才能在这里修改岗位、模型和值班。请回到 PM 指挥台会话，或在下方确认接管。',
+      readOnlyHint: '只有项目主 PM 会话才能在这里修改岗位、模型和值班。',
+      readOnlyAdoptHint: '请回到 PM 指挥台会话，或在「概况」里确认接管。',
+      readOnlyNoAdoptHint: '请回到项目主 PM 会话，或使用「超级团队」预设的新会话。',
+      hq: '项目指挥台',
+      hqBadge: '主 PM 指挥台',
+      unboundBadge: '待绑定',
+      hqUnboundTitle: '尚未绑定项目指挥台',
+      hqUnboundHint: '把这个「超级团队」会话设为该项目的长期 PM 指挥台，之后就在这里持续派活。',
+      noHq: '未绑定',
       project: '项目',
       workspace: '工作区',
       goal: '项目目标',
@@ -39,24 +51,35 @@ window.__ModuleLoader__.load({
       name: '名称',
       charter: '职责与边界',
       assignable: '可作为步骤执行',
+      assignableShort: '可执行',
+      nonAssignableShort: '不可执行',
+      pmRole: 'PM',
       model: '模型',
       inheritModel: '继承 PM 模型',
-      provider: 'Provider 路由',
-      modelId: 'Model id',
       effort: '推理强度（可选）',
       edit: '编辑',
       addRole: '新增岗位',
+      newRoleTitle: '新增岗位',
+      editRoleTitle: '编辑岗位',
+      roleIdLocked: '创建后不可修改',
       save: '保存',
       saving: '保存中…',
+      deleting: '正在删除…',
+      binding: '正在绑定…',
+      adopting: '正在接管…',
+      applying: '正在应用…',
+      removing: '正在取消…',
       cancel: '取消',
       roleId: '岗位 id',
       requiredRole: '请填写岗位 id、名称和职责，role id 只能用小写字母、数字、- 或 _。',
       invalidRoleId: '岗位 id 只能用小写字母开头，包含小写字母、数字、- 或 _。',
-      requiredModel: '请填写 provider 和 model，或勾选继承 PM 模型。',
+      requiredModel: '请选择一个模型，或勾选继承 PM 模型。',
       modelInherited: '继承 PM 模型',
       modelSet: '指定模型',
       saveHint: '模型只影响之后领取/启动的 worker；已经在运行的不变。model 必须是 DSH Models 中已配置可用的路由。',
       noRoles: '暂无岗位',
+      teamIntro: '管理岗位职责与模型路由；下方显示默认流程。',
+      defaultFlow: '默认流程',
       tick: '长期值班',
       tickNone: '尚未开启长期值班',
       tickActive: '运行中',
@@ -64,6 +87,12 @@ window.__ModuleLoader__.load({
       tickUnknown: '状态暂不可用',
       tickNext: '下次触发',
       tickEvery: '间隔（分钟）',
+      tickUnit: '分钟',
+      tickInterval: '检查间隔',
+      tickSchedule: '调度',
+      tickStart: '开启值班',
+      tickResume: '恢复值班',
+      tickUpdate: '更新间隔',
       tickEnable: '启用/更新值班',
       tickPause: '暂停',
       tickDisable: '取消值班',
@@ -71,6 +100,7 @@ window.__ModuleLoader__.load({
       tickHint: '值班只会在 DSH 运行时触发；没有待办时 PM 只做极简收尾。',
       minutesInvalid: '值班间隔必须是 1–10080 的整数。',
       tasks: '任务队列',
+      taskQueue: '任务队列',
       pending: '待开始',
       active: '进行中',
       delivering: '正在交付',
@@ -78,54 +108,209 @@ window.__ModuleLoader__.load({
       needsHuman: '待你决定',
       delivered: '已交付',
       noTasks: '暂无任务',
+      noTasksHint: '在 PM 会话里派活后，任务会出现在这里。',
+      taskSearchLabel: '搜索任务',
+      taskSearchPlaceholder: '搜索任务标题、ID 或问题…',
+      taskStatusFilterLabel: '按状态筛选',
+      allStatuses: '全部状态',
+      clearFilters: '清除筛选',
+      visibleTasks: '显示',
+      noMatchingTasks: '没有匹配的任务',
+      noMatchingTasksHint: '换个关键词或清除筛选条件试试。',
       taskCurrentRole: '当前岗位',
+      priorityHigh: '高优先级',
+      priorityLow: '低优先级',
+      priorityNormal: '普通',
+      retries: '重试',
       yes: '是',
       no: '否',
       sessionMissing: '无法确定当前会话。',
-       operationError: '操作失败',
-       titleNotApplied: '已保存，但会话标题未能更新；这不影响配置。',
-       viewDetails: '查看详情',
-       back: '返回岗位列表',
-       overview: '概况',
-       records: '工作记录',
-       memory: '长期记忆',
-       activity: '活动摘要',
-       activityWorking: '工作中',
-       activityWaiting: '等待中',
-       activityIdle: '暂无活动',
-       taskCount: '任务总数',
-       openTaskCount: '未完成任务',
-       currentWork: '当前工作',
-       recentWork: '最近任务',
-       noActivity: '暂无活动记录',
-       lastActivity: '最近活动',
-       detailLoading: '正在读取岗位详情…',
-       detailLoadFailed: '岗位详情读取失败，请检查错误并重试。',
-       noRecords: '暂无工作记录',
-       noMemory: '暂无长期记忆',
-       loadMore: '读取更多',
-       noMore: '已加载全部',
-       memoryChars: '记忆长度',
-       evidence: '证据',
-       risks: '风险/后续',
-       deleteRole: '删除岗位',
-       deleteRoleConfirm: '确认删除岗位',
-       deleteRoleWarning: '删除后岗位配置会移除，已保存的记忆、工作记录和历史文件会保留。',
-       deleteRoleKeepHistory: '记忆与历史将保留',
-       deleteRoleCancel: '取消删除',
-       deleteRoleConfirmButton: '确认删除',
-       deleteRolePmProtected: '项目经理岗位受保护，不能删除。',
-       deleteRoleReadOnly: '只有主 PM 会话可以删除岗位。',
-       roleDeleted: '岗位已删除。记忆与工作历史已保留。',
-     }
+      operationError: '操作失败',
+      titleNotApplied: '已保存，但会话标题未能更新；这不影响配置。',
+      viewDetails: '查看详情',
+      back: '返回岗位列表',
+      backShort: '返回',
+      overview: '概况',
+      tabOverview: '概况',
+      tabTeam: '岗位',
+      tabWatch: '值班',
+      tabTasks: '任务',
+      records: '工作记录',
+      memory: '长期记忆',
+      activity: '活动摘要',
+      activityWorking: '工作中',
+      activityWaiting: '等待中',
+      activityIdle: '暂无活动',
+      taskCount: '任务总数',
+      openTaskCount: '未完成任务',
+      currentWork: '当前工作',
+      recentWork: '最近任务',
+      focus: '当前焦点',
+      noFocus: '暂无待处理任务',
+      noActivity: '暂无活动记录',
+      lastActivity: '最近活动',
+      detailLoading: '正在读取岗位详情…',
+      detailLoadFailed: '岗位详情读取失败，请检查错误并重试。',
+      noRecords: '暂无工作记录',
+      noMemory: '暂无长期记忆',
+      loadMore: '读取更多',
+      noMore: '已加载全部',
+      memoryChars: '记忆长度',
+      memoryNeedsCompaction: '记忆需压缩',
+      evidence: '证据',
+      risks: '风险/后续',
+      outcomeDone: '通过',
+      outcomeChanges: '需修改',
+      outcomeBlocked: '阻塞',
+      outcomeRetry: '重试',
+      outcomeDelivered: '已交付',
+      dangerZone: '危险操作',
+      deleteRole: '删除岗位',
+      deleteRoleConfirm: '确认删除岗位',
+      deleteRoleWarning: '删除后岗位配置会移除，已保存的记忆、工作记录和历史文件会保留。',
+      deleteRoleKeepHistory: '记忆与历史将保留',
+      deleteRoleCancel: '取消删除',
+      deleteRoleConfirmButton: '确认删除',
+      deleteRolePmProtected: '项目经理岗位受保护，不能删除。',
+      deleteRoleReadOnly: '只有主 PM 会话可以删除岗位。',
+      roleDeleted: '岗位已删除。记忆与工作历史已保留。',
+      navTitle: '超级团队',
+      homeTitle: '超级团队',
+      homeSubtitle: '项目指挥台 · 跨项目总览',
+      homeReadOnlyNote: '这里只读展示各项目团队。岗位、模型、值班和指挥台的修改，请回到对应项目的主 PM 会话完成。',
+      homeLoading: '正在读取团队项目…',
+      homeTeamLoading: '正在读取项目团队数据…',
+      homeListFailed: '团队项目列表读取失败，请检查错误并重试。',
+      homeTeamLoadFailed: '项目团队数据读取失败，请检查错误并重试。',
+      homeRefreshFailed: '刷新失败，下面显示上次成功读取的内容。',
+      homePartialErrors: '无法读取的工作区：',
+      homeUnavailableTitle: '团队项目暂时无法读取',
+      homeProjects: '团队项目',
+      homeNoTeams: '还没有超级团队项目',
+      homeNoTeamsText: '在一个工作区里新建「超级团队」会话，让 PM 建立项目指挥台后，项目就会出现在这里。',
+      homeSelected: '当前项目',
+      homeOpenPm: '打开主 PM 会话',
+      homeOpenPmFailed: '无法打开主 PM 会话，请在 DSH 侧边栏中打开该会话。',
+      homePmLive: '主 PM 在线',
+      homePmNotLive: '主 PM 未在线',
+      homePmMissing: '尚未绑定主 PM',
+      homeRolesIntro: '查看岗位职责与模型路由；修改请回到项目主 PM 会话。',
+      homeRetry: '重试',
+      modelsLoading: '正在读取可选模型…',
+      chooseModel: '请选择模型',
+      modelsUnavailable: '当前无法读取 DSH 的模型列表；可以选择继承 PM 模型，或稍后重试。',
+      modelsEmpty: 'DSH 中还没有可用的模型路由。请先在「设置 → 模型」中配置，或选择继承 PM 模型。',
+      modelsRefresh: '刷新可选模型',
+      modelsPartialFailed: '部分模型提供方读取失败：',
+      modelCurrentUnavailable: '当前配置（模型不可用）',
+      effortDefault: '模型默认',
+      effortCurrentUnavailable: '当前配置（该推理强度不可用）',
+      currentConfigPending: '当前配置（待核对）',
+      tabTemplates: '模板',
+      templatesTitle: '团队模板',
+      templatesEmpty: '暂无模板',
+      templatesIntro: '模板只决定岗位编制、职责和默认流程，不会新增 DSH 预设。套用后项目配置独立演化，之后改模板不会回写已套用的项目。',
+      templatesLoading: '正在读取团队模板…',
+      templatesLoadFailed: '团队模板读取失败，请检查错误并重试。',
+      templatesCustomError: '自定义模板库读取失败：',
+      templatesRefresh: '刷新模板',
+      templateBuiltin: '内置',
+      templateCustom: '自定义',
+      templatePreview: '预览',
+      templateReviewApply: '预览并套用',
+      templateDuplicate: '复制为自定义',
+      templateSaveCurrent: '从当前团队新建模板',
+      templateEditorNewTitle: '新建自定义模板',
+      templateEditorEditTitle: '编辑自定义模板',
+      templateEditorIntro: '编辑模板名称、岗位职责和默认流程。保存只改模板库，不改 DSH 预设，也不会回写已经套用的项目。',
+      templateName: '模板名称',
+      templateDescription: '模板说明（可选）',
+      templateNameRequired: '请填写模板名称。',
+      templateSaved: '模板已保存。',
+      templateDeleted: '模板已删除。',
+      templateApplied: '模板已套用，岗位配置已更新。',
+      templateCopySuffix: '副本',
+      templateDelete: '删除模板',
+      templateDeleteConfirm: '确认删除模板',
+      templateDeleteWarning: '删除后这个自定义模板会从模板库移除；已套用的项目配置、岗位记忆和任务历史不受影响。',
+      templateDeleteConfirmButton: '确认删除',
+      templateDeleteCancel: '取消删除',
+      templateChooseFirst: '先选择团队模板',
+      templateCurrentTeamSuffix: '团队',
+      templateRoleDuplicate: '模板中已有这个岗位 id，请换一个。',
+      backToTemplates: '返回模板列表',
+      backToBind: '返回绑定',
+      roleChat: '找 TA 聊聊',
+      roleChatOpening: '正在打开直聊…',
+      roleChatOpenFailed: '无法打开岗位直聊：',
+      roleChatUiUnavailable: 'DSH 当前无法创建或打开会话，岗位直聊不可用。',
+      roleChatMissingWorkspace: '无法确定项目工作区，不能创建岗位直聊。',
+      roleChatBusyTitle: '对方正在工作',
+      roleChatBusyPrefix: '正在工作，暂时不能直接聊天。',
+      roleChatBusySeat: '（岗位自主执行中）',
+      roleChatStartedAt: '开始于',
+      roleChatBusyHint: '可以留言，不会打断当前步骤；收工后该岗位打开直聊时会先读取并回应。强制拉会会中断当前工作、先把账本里的 active 步骤停下来，再打开直聊。',
+      roleMessageLabel: '给 TA 的留言',
+      roleMessagePlaceholder: '写下你希望它收工后看到的话…',
+      roleMessageHelp: '留言不打断运行中的 worker，也不会自动写进岗位记忆；只有你之后明确要求记住，才会记录。',
+      roleMessageSend: '留言',
+      roleMessageEmpty: '请先写下留言内容。',
+      roleMessageLeft: '留言已保存。对方收工后打开直聊时会读到并回应。',
+      roleForceMeeting: '强制拉他开会',
+      roleForceStarted: '已中断当前工作，正在打开直聊。',
+      roleForceConfirmTitle: '确认强制拉会？',
+      roleForceConfirmText: '这会立即中止正在执行的 worker；当前步骤不会算完成，任务会停下来等你决定重试或取消。已经写了一半的文件不会自动撤销。',
+      roleForceConfirmButton: '确认强制拉会',
+      roleForceWorking: '正在中断并拉会…',
+      roleCodename: '姓名 / 代号（可选）',
+      roleCodenamePlaceholder: '留空则自动生成，例如 青禾',
+      roleCodenameHelp: '项目内唯一，用作直聊标题和展示；不改变岗位 id、职能名和任务流程。留空会自动生成新代号。',
+      roleWakeEnabled: '允许自主唤醒 / 领活',
+      roleWakeEvery: '检查间隔（分钟）',
+      roleWakeEveryUnit: '分钟（5–1440；事件优先，间隔只做冷却/补漏）',
+      roleWakeHelp: '默认关闭。开启前先打开一次该岗位直聊；只有轮到这个岗位且有可执行步骤时 Host 才会唤醒，空转不调用模型。模型和权限仍只属于该岗位。',
+      roleWakePm: 'PM 由项目值班管理，不使用岗位自主唤醒。',
+      roleWakeEveryInvalid: '检查间隔必须是 5–1440 的整数分钟。',
+      roleWakeNeedsChat: '开启自主唤醒前，请先打开一次该岗位的直聊窗口，建立岗位席位。',
+      roleCodenameInUse: '这个代号已被本项目其他岗位使用，请换一个，或留空自动生成。',
+      autonomousBadge: '自主唤醒',
+      templateLastAssignable: '模板至少需要保留一个可执行岗位。',
+      templateFlowAdd: '添加默认步骤…',
+      templateFlowRemove: '从默认流程移除',
+      templateMoveUp: '上移',
+      templateMoveDown: '下移',
+      templateFlowEmpty: '还没有默认步骤，请从下方可执行岗位添加。',
+      templateFlowRequired: '模板的默认流程至少需要一个可执行岗位。',
+      templatePreviewTitle: '模板预览',
+      templatePreviewLoading: '正在读取模板预览…',
+      templatePreviewFailed: '模板预览读取失败，请检查错误并重试。',
+      templateModeReplace: '替换编制',
+      templateModeMerge: '合并补充',
+      templateReplaceHint: '这个项目还没有任务：确认后会按模板完整替换岗位编制和默认流程；旧岗位的记忆与历史文件会保留。',
+      templateMergeHint: '这个项目已有任务：只新增模板里的新岗位、更新同名岗位的名称/职责/可执行性并设置默认流程；不删除旧岗位、不改已创建任务的步骤，已有同名岗位的模型保持不变。',
+      templateDiffAdd: '新增岗位',
+      templateDiffUpdate: '更新岗位',
+      templateDiffRemove: '移除岗位（仅配置）',
+      templateDiffKeep: '保留旧岗位',
+      templateDiffNone: '无差异',
+      templateModelFallbacks: '这些模板模型偏好当前不可用，将回退为继承 PM 模型（合并模式下已有岗位保留原模型）：',
+      templateAssignmentWarnings: '这些岗位仍被未交付任务引用，将保持可执行：',
+      templateStepsBefore: '套用前默认流程',
+      templateStepsAfter: '套用后默认流程',
+      templateConfirmApply: '确认套用模板',
+    }
     const en = {
       title: 'Superteam configuration',
+      panelTitle: 'Superteam',
+      panelSubtitle: 'Project command center',
       open: 'Superteam config',
       close: 'Close',
       refresh: 'Refresh',
       loading: 'Reading project configuration…',
-       loadFailed: 'Could not read project configuration. Review the error and try again.',
-       refreshFailedStale: 'Refresh failed. The panel below shows the last successfully read configuration.',
+      refreshing: 'Refreshing…',
+      loadingMore: 'Loading more…',
+      loadFailed: 'Could not read project configuration. Review the error and try again.',
+      refreshFailedStale: 'Refresh failed. The panel below shows the last successfully read configuration.',
       error: 'Error',
       notInitialized: 'This workspace has no team ledger yet.',
       initHintSuperteam: 'Bind this session as the project long-term PM headquarters, then configure roles and models.',
@@ -138,7 +323,15 @@ window.__ModuleLoader__.load({
       primary: 'This session is the project primary PM headquarters.',
       notPrimary: 'This session is not the project primary PM headquarters.',
       readOnly: 'Read only',
-      readOnlyHint: 'Only the primary PM session can change roles, models, and the watch here. Return to the PM session, or confirm takeover below.',
+      readOnlyHint: 'Only the primary PM session can change roles, models, and the watch here.',
+      readOnlyAdoptHint: 'Return to the PM session, or confirm takeover in Overview.',
+      readOnlyNoAdoptHint: 'Return to the primary PM session, or use a new session with the Superteam preset.',
+      hq: 'Project headquarters',
+      hqBadge: 'PM headquarters',
+      unboundBadge: 'Not bound',
+      hqUnboundTitle: 'No headquarters bound yet',
+      hqUnboundHint: 'Bind this Superteam session as the project’s long-term PM headquarters, then keep assigning work here.',
+      noHq: 'Not bound',
       project: 'Project',
       workspace: 'Workspace',
       goal: 'Project goal',
@@ -151,24 +344,35 @@ window.__ModuleLoader__.load({
       name: 'Name',
       charter: 'Responsibilities and boundaries',
       assignable: 'Assignable as a task step',
+      assignableShort: 'Assignable',
+      nonAssignableShort: 'Not assignable',
+      pmRole: 'PM',
       model: 'Model',
       inheritModel: 'Inherit PM model',
-      provider: 'Provider route',
-      modelId: 'Model id',
       effort: 'Reasoning effort (optional)',
       edit: 'Edit',
       addRole: 'Add role',
+      newRoleTitle: 'New role',
+      editRoleTitle: 'Edit role',
+      roleIdLocked: 'Cannot be changed after creation',
       save: 'Save',
       saving: 'Saving…',
+      deleting: 'Deleting…',
+      binding: 'Binding…',
+      adopting: 'Taking over…',
+      applying: 'Applying…',
+      removing: 'Removing…',
       cancel: 'Cancel',
       roleId: 'Role id',
       requiredRole: 'Enter a role id, name and charter. Role id uses lowercase letters, digits, - or _.',
       invalidRoleId: 'Role id must start with a lowercase letter and use only lowercase letters, digits, - or _.',
-      requiredModel: 'Enter provider and model, or choose to inherit the PM model.',
+      requiredModel: 'Select a model, or choose to inherit the PM model.',
       modelInherited: 'Inherits PM model',
       modelSet: 'Explicit model',
       saveHint: 'Model changes apply to later claims and workers; a running worker keeps its model. provider/model must be configured and usable in DSH Models.',
       noRoles: 'No roles yet',
+      teamIntro: 'Manage role charters and model routing; the default workflow is shown below.',
+      defaultFlow: 'Default workflow',
       tick: 'Long-term watch',
       tickNone: 'No long-term watch enabled',
       tickActive: 'Active',
@@ -176,6 +380,12 @@ window.__ModuleLoader__.load({
       tickUnknown: 'Status unavailable',
       tickNext: 'Next run',
       tickEvery: 'Interval (minutes)',
+      tickUnit: 'minutes',
+      tickInterval: 'Check interval',
+      tickSchedule: 'Schedule',
+      tickStart: 'Start watch',
+      tickResume: 'Resume watch',
+      tickUpdate: 'Update interval',
       tickEnable: 'Enable / update watch',
       tickPause: 'Pause',
       tickDisable: 'Remove watch',
@@ -183,6 +393,7 @@ window.__ModuleLoader__.load({
       tickHint: 'The watch only fires while DSH is running; with no queued work the PM closes briefly.',
       minutesInvalid: 'The watch interval must be an integer from 1 through 10080.',
       tasks: 'Task queue',
+      taskQueue: 'Task queue',
       pending: 'Pending',
       active: 'Active',
       delivering: 'Delivering',
@@ -190,236 +401,1121 @@ window.__ModuleLoader__.load({
       needsHuman: 'Needs your decision',
       delivered: 'Delivered',
       noTasks: 'No tasks yet',
+      noTasksHint: 'Tasks appear here after you assign work in the PM session.',
+      taskSearchLabel: 'Search tasks',
+      taskSearchPlaceholder: 'Search task title, ID, or question…',
+      taskStatusFilterLabel: 'Filter by status',
+      allStatuses: 'All statuses',
+      clearFilters: 'Clear filters',
+      visibleTasks: 'Showing',
+      noMatchingTasks: 'No matching tasks',
+      noMatchingTasksHint: 'Try another keyword or clear the filters.',
       taskCurrentRole: 'Current role',
+      priorityHigh: 'High priority',
+      priorityLow: 'Low priority',
+      priorityNormal: 'Normal',
+      retries: 'Retries',
       yes: 'Yes',
       no: 'No',
       sessionMissing: 'The current session could not be determined.',
-       operationError: 'Operation failed',
-       titleNotApplied: 'Saved, but the session title could not be updated; configuration is unaffected.',
-       viewDetails: 'View details',
-       back: 'Back to roles',
-       overview: 'Overview',
-       records: 'Work records',
-       memory: 'Long-term memory',
-       activity: 'Activity summary',
-       activityWorking: 'Working',
-       activityWaiting: 'Waiting',
-       activityIdle: 'No recent activity',
-       taskCount: 'Total tasks',
-       openTaskCount: 'Open tasks',
-       currentWork: 'Current work',
-       recentWork: 'Recent tasks',
-       noActivity: 'No activity yet',
-       lastActivity: 'Last activity',
-       detailLoading: 'Reading role details…',
-       detailLoadFailed: 'Could not read role details. Review the error and try again.',
-       noRecords: 'No work records yet',
-       noMemory: 'No long-term memory yet',
-       loadMore: 'Load more',
-       noMore: 'All items loaded',
-       memoryChars: 'Memory length',
-       evidence: 'Evidence',
-       risks: 'Risks / follow-up',
-       deleteRole: 'Delete role',
-       deleteRoleConfirm: 'Confirm role deletion',
-       deleteRoleWarning: 'The role configuration will be removed. Saved memory, work records, and history files will be kept.',
-       deleteRoleKeepHistory: 'Memory and history will be kept',
-       deleteRoleCancel: 'Cancel deletion',
-       deleteRoleConfirmButton: 'Delete role',
-       deleteRolePmProtected: 'The project manager role is protected and cannot be deleted.',
-       deleteRoleReadOnly: 'Only the primary PM session can delete roles.',
-       roleDeleted: 'Role deleted. Memory and work history were kept.',
-     }
-
-    const C = {
-      text: 'var(--dsw-alias-label-primary)',
-      sub: 'var(--dsw-alias-label-secondary)',
-      border: 'var(--dsw-alias-border-l1)',
-      borderStrong: 'var(--dsw-alias-border-l2)',
-      surface: 'var(--dsw-alias-bg-layer-1)',
-      surface2: 'var(--dsw-alias-bg-layer-2)',
-      overlay: 'var(--dsw-alias-bg-overlay)',
-      base: 'var(--dsw-alias-bg-base)',
-      accent: 'var(--dsw-alias-brand-primary)',
-      error: 'var(--dsw-alias-state-error-primary)',
-      success: 'var(--dsw-alias-state-success-primary)',
-      warn: 'var(--dsw-alias-state-warn-primary)',
+      operationError: 'Operation failed',
+      titleNotApplied: 'Saved, but the session title could not be updated; configuration is unaffected.',
+      viewDetails: 'View details',
+      back: 'Back to roles',
+      backShort: 'Back',
+      overview: 'Overview',
+      tabOverview: 'Overview',
+      tabTeam: 'Team',
+      tabWatch: 'Watch',
+      tabTasks: 'Tasks',
+      records: 'Work records',
+      memory: 'Long-term memory',
+      activity: 'Activity summary',
+      activityWorking: 'Working',
+      activityWaiting: 'Waiting',
+      activityIdle: 'No recent activity',
+      taskCount: 'Total tasks',
+      openTaskCount: 'Open tasks',
+      currentWork: 'Current work',
+      recentWork: 'Recent tasks',
+      focus: 'Current focus',
+      noFocus: 'Nothing in progress',
+      noActivity: 'No activity yet',
+      lastActivity: 'Last activity',
+      detailLoading: 'Reading role details…',
+      detailLoadFailed: 'Could not read role details. Review the error and try again.',
+      noRecords: 'No work records yet',
+      noMemory: 'No long-term memory yet',
+      loadMore: 'Load more',
+      noMore: 'All items loaded',
+      memoryChars: 'Memory length',
+      memoryNeedsCompaction: 'Memory needs compaction',
+      evidence: 'Evidence',
+      risks: 'Risks / follow-up',
+      outcomeDone: 'Done',
+      outcomeChanges: 'Changes requested',
+      outcomeBlocked: 'Blocked',
+      outcomeRetry: 'Retry',
+      outcomeDelivered: 'Delivered',
+      dangerZone: 'Danger zone',
+      deleteRole: 'Delete role',
+      deleteRoleConfirm: 'Confirm role deletion',
+      deleteRoleWarning: 'The role configuration will be removed. Saved memory, work records, and history files will be kept.',
+      deleteRoleKeepHistory: 'Memory and history will be kept',
+      deleteRoleCancel: 'Cancel deletion',
+      deleteRoleConfirmButton: 'Delete role',
+      deleteRolePmProtected: 'The project manager role is protected and cannot be deleted.',
+      deleteRoleReadOnly: 'Only the primary PM session can delete roles.',
+      roleDeleted: 'Role deleted. Memory and work history were kept.',
+      navTitle: 'Superteam',
+      homeTitle: 'Superteam',
+      homeSubtitle: 'Project command centers · all projects',
+      homeReadOnlyNote: 'This page is a read-only view of your project teams. Change roles, models, the watch, or the headquarters in the matching project’s primary PM session.',
+      homeLoading: 'Reading team projects…',
+      homeTeamLoading: 'Reading project team data…',
+      homeListFailed: 'Could not read the team project list. Review the error and try again.',
+      homeTeamLoadFailed: 'Could not read the project team data. Review the error and try again.',
+      homeRefreshFailed: 'Refresh failed. The content below shows the last successfully read state.',
+      homePartialErrors: 'Workspaces that could not be read:',
+      homeUnavailableTitle: 'Team projects are temporarily unavailable',
+      homeProjects: 'Team projects',
+      homeNoTeams: 'No Superteam projects yet',
+      homeNoTeamsText: 'Create a Superteam session in a workspace and let the PM set up the project command center. The project will then appear here.',
+      homeSelected: 'Selected',
+      homeOpenPm: 'Open primary PM session',
+      homeOpenPmFailed: 'Could not open the primary PM session. Open it from the DSH sidebar instead.',
+      homePmLive: 'Primary PM live',
+      homePmNotLive: 'Primary PM not live',
+      homePmMissing: 'No primary PM bound',
+      homeRolesIntro: 'Review role charters and model routing; edit them in the project’s primary PM session.',
+      homeRetry: 'Retry',
+      modelsLoading: 'Reading available models…',
+      chooseModel: 'Select a model',
+      modelsUnavailable: 'DSH model routes are unavailable right now. Inherit the PM model, or try again shortly.',
+      modelsEmpty: 'No usable model routes in DSH yet. Configure one in Settings → Models, or inherit the PM model.',
+      modelsRefresh: 'Refresh models',
+      modelsPartialFailed: 'Some model providers could not be loaded:',
+      modelCurrentUnavailable: 'current setting (model unavailable)',
+      effortDefault: 'Model default',
+      effortCurrentUnavailable: 'current setting (effort unavailable)',
+      currentConfigPending: 'current setting (pending verification)',
+      tabTemplates: 'Templates',
+      templatesTitle: 'Team templates',
+      templatesEmpty: 'No templates',
+      templatesIntro: 'Templates define role rosters, charters, and default flows without adding DSH presets. A project gets its own copy when applied; later template edits do not rewrite it.',
+      templatesLoading: 'Reading team templates…',
+      templatesLoadFailed: 'Could not read team templates. Review the error and try again.',
+      templatesCustomError: 'Custom template library could not be read:',
+      templatesRefresh: 'Refresh templates',
+      templateBuiltin: 'Built-in',
+      templateCustom: 'Custom',
+      templatePreview: 'Preview',
+      templateReviewApply: 'Preview & apply',
+      templateDuplicate: 'Duplicate as custom',
+      templateSaveCurrent: 'Save current team as template',
+      templateEditorNewTitle: 'New custom template',
+      templateEditorEditTitle: 'Edit custom template',
+      templateEditorIntro: 'Edit the template name, role charters, and default flow. Saving changes only the template library, not DSH presets or projects where a copy is already applied.',
+      templateName: 'Template name',
+      templateDescription: 'Description (optional)',
+      templateNameRequired: 'Enter a template name.',
+      templateSaved: 'Template saved.',
+      templateDeleted: 'Template deleted.',
+      templateApplied: 'Template applied; the role configuration was updated.',
+      templateCopySuffix: 'copy',
+      templateDelete: 'Delete template',
+      templateDeleteConfirm: 'Confirm template deletion',
+      templateDeleteWarning: 'This custom template will be removed from the library. Applied projects, role memory and task history are unaffected.',
+      templateDeleteConfirmButton: 'Delete template',
+      templateDeleteCancel: 'Cancel',
+      templateChooseFirst: 'Choose a team template first',
+      templateCurrentTeamSuffix: 'team',
+      templateRoleDuplicate: 'This template already contains that role id.',
+      backToTemplates: 'Back to templates',
+      backToBind: 'Back to binding',
+      roleChat: 'Chat directly',
+      roleChatOpening: 'Opening chat…',
+      roleChatOpenFailed: 'Could not open the role direct chat: ',
+      roleChatUiUnavailable: 'DSH cannot create or open sessions right now; the role direct chat is unavailable.',
+      roleChatMissingWorkspace: 'The project workspace could not be determined, so a role direct chat cannot be created.',
+      roleChatBusyTitle: 'This role is working',
+      roleChatBusyPrefix: 'is working right now, so direct chat is unavailable.',
+      roleChatBusySeat: '(autonomous seat is executing)',
+      roleChatStartedAt: 'Started',
+      roleChatBusyHint: 'You can leave a message without interrupting the current step; once the role is free, opening its direct chat will show and answer it. Forcing a meeting interrupts the current work, stops the active ledger step first, then opens the chat.',
+      roleMessageLabel: 'Message to this role',
+      roleMessagePlaceholder: 'Write what you want this role to see when it is free…',
+      roleMessageHelp: 'A message does not interrupt the running worker or write role memory. Only an explicit request to remember a lesson records it.',
+      roleMessageSend: 'Leave message',
+      roleMessageEmpty: 'Write a message first.',
+      roleMessageLeft: 'Message saved. The role will see and answer it when it next opens its direct chat.',
+      roleForceMeeting: 'Force a meeting',
+      roleForceStarted: 'Work interrupted; opening the direct chat.',
+      roleForceConfirmTitle: 'Force a meeting?',
+      roleForceConfirmText: 'This immediately stops the running worker. The active step will not count as done, and the task will wait for you to retry or cancel. Partial files already written are not automatically undone.',
+      roleForceConfirmButton: 'Force meeting',
+      roleForceWorking: 'Interrupting…',
+      roleCodename: 'Name / codename (optional)',
+      roleCodenamePlaceholder: 'Leave blank to generate one, e.g. Qinghe',
+      roleCodenameHelp: 'Unique in this project, used for direct-chat titles and display. It does not change the stable role id, function name or task flow. Leaving it blank generates a new codename.',
+      roleWakeEnabled: 'Allow autonomous wake / claim',
+      roleWakeEvery: 'Check interval (minutes)',
+      roleWakeEveryUnit: 'minutes (5–1440; event-first, interval is only cooldown/fallback)',
+      roleWakeHelp: 'Off by default. Open this role’s direct chat once before enabling. The Host wakes it only when it is this role’s turn and a step is ready; idle checks do not call the model. Its model and permissions stay scoped to the role.',
+      roleWakePm: 'The PM uses the project watch instead of per-role autonomous wake.',
+      roleWakeEveryInvalid: 'Check interval must be a whole number of minutes between 5 and 1440.',
+      roleWakeNeedsChat: 'Open this role’s direct chat once to create its seat before enabling autonomous wake.',
+      roleCodenameInUse: 'Another role in this project already uses that codename. Choose another, or leave it blank to generate one.',
+      autonomousBadge: 'Autonomous',
+      templateLastAssignable: 'A template needs at least one assignable role.',
+      templateFlowAdd: 'Add a default step…',
+      templateFlowRemove: 'Remove from default flow',
+      templateMoveUp: 'Move up',
+      templateMoveDown: 'Move down',
+      templateFlowEmpty: 'No default steps yet; add an assignable role below.',
+      templateFlowRequired: 'A template needs at least one default step.',
+      templatePreviewTitle: 'Template preview',
+      templatePreviewLoading: 'Reading template preview…',
+      templatePreviewFailed: 'Could not read the template preview. Review the error and try again.',
+      templateModeReplace: 'Replace roster',
+      templateModeMerge: 'Merge into roster',
+      templateReplaceHint: 'This project has no tasks yet: applying replaces its role roster and default flow exactly. Memory and history files of old roles are kept.',
+      templateMergeHint: 'This project already has tasks: applying adds new roles, updates same-id names, charters and assignability for future work, and sets the default flow. Old roles are kept, existing task steps stay unchanged, and models on existing roles are preserved.',
+      templateDiffAdd: 'Roles to add',
+      templateDiffUpdate: 'Roles to update',
+      templateDiffRemove: 'Roles removed from config',
+      templateDiffKeep: 'Existing roles kept',
+      templateDiffNone: 'No differences',
+      templateModelFallbacks: 'These template model preferences are unavailable and fall back to inheriting the PM model (existing roles keep their models in merge mode):',
+      templateAssignmentWarnings: 'These roles are still referenced by undelivered tasks and stay assignable:',
+      templateStepsBefore: 'Default flow before',
+      templateStepsAfter: 'Default flow after',
+      templateConfirmApply: 'Apply template',
     }
 
-    const styles = {
-      dock: {
-        display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap',
-        padding: '4px 2px 0', fontSize: '12px', color: C.sub,
-      },
-      pill: {
-        border: `1px solid ${C.border}`, borderRadius: '999px', background: C.surface,
-        color: C.text, padding: '3px 10px', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit',
-      },
-      backdrop: {
-        position: 'fixed', inset: 0, zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        padding: '24px',
-        background: `radial-gradient(ellipse at 50% 0%, color-mix(in srgb, ${C.accent} 15%, transparent), transparent 58%), color-mix(in srgb, ${C.base} 68%, transparent)`,
-        backdropFilter: 'blur(12px)',
-      },
-      dialog: {
-        width: 'min(1080px, 96vw)', maxHeight: '92vh', overflowY: 'auto',
-        background: `linear-gradient(145deg, color-mix(in srgb, ${C.accent} 5%, ${C.overlay}), ${C.overlay} 38%, color-mix(in srgb, ${C.surface} 62%, ${C.overlay}))`,
-        color: C.text, border: `1px solid color-mix(in srgb, ${C.accent} 24%, ${C.border})`, borderRadius: '20px',
-        padding: '26px', boxSizing: 'border-box', fontFamily: 'inherit',
-        boxShadow: `0 28px 90px color-mix(in srgb, ${C.base} 35%, transparent), 0 3px 14px color-mix(in srgb, ${C.accent} 10%, transparent)`,
-      },
-      headerMain: { minWidth: 0, flex: 1 },
-      headerActions: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
-      header: {
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap',
-        margin: '-26px -26px 22px', padding: '18px 26px 16px',
-        borderBottom: `1px solid color-mix(in srgb, ${C.accent} 18%, ${C.border})`,
-        background: `linear-gradient(105deg, color-mix(in srgb, ${C.accent} 10%, ${C.overlay}), ${C.overlay} 60%)`,
-        position: 'sticky', top: 0, zIndex: 3,
-      },
-      title: { fontSize: '21px', lineHeight: 1.2, letterSpacing: '-0.02em', fontWeight: 700, margin: 0 },
-      brandMark: {
-        width: '36px', height: '36px', display: 'grid', placeItems: 'center', flex: '0 0 auto',
-        borderRadius: '12px', border: `1px solid color-mix(in srgb, ${C.accent} 38%, ${C.border})`,
-        color: C.accent, background: `linear-gradient(145deg, color-mix(in srgb, ${C.accent} 20%, ${C.surface}), color-mix(in srgb, ${C.accent} 7%, ${C.surface2}))`,
-        fontSize: '13px', fontWeight: 800, letterSpacing: '-0.04em',
-      },
-      headingGroup: { display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 },
-      h3: { fontSize: '15px', lineHeight: 1.35, letterSpacing: '-0.01em', fontWeight: 700, margin: '0 0 12px' },
-      muted: { fontSize: '13px', color: C.sub, lineHeight: 1.65 },
-      section: {
-        border: `1px solid color-mix(in srgb, ${C.accent} 13%, ${C.border})`,
-        background: `linear-gradient(145deg, color-mix(in srgb, ${C.accent} 4%, ${C.surface}), ${C.surface} 58%, color-mix(in srgb, ${C.success} 3%, ${C.surface}))`,
-        borderRadius: '16px', padding: '18px', marginTop: '16px', minWidth: 0,
-        boxShadow: `0 5px 18px color-mix(in srgb, ${C.base} 8%, transparent)`,
-      },
-      row: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', padding: '11px 2px', borderBottom: `1px solid color-mix(in srgb, ${C.accent} 9%, ${C.border})`, minWidth: 0 },
-      badge: { display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 9px', borderRadius: '999px', border: `1px solid color-mix(in srgb, ${C.accent} 16%, ${C.border})`, background: `color-mix(in srgb, ${C.accent} 6%, ${C.surface})`, fontSize: '11px', fontWeight: 600, color: C.sub },
-      btn: {
-        border: `1px solid ${C.borderStrong}`, borderRadius: '9px', background: C.surface,
-        color: C.text, minHeight: '36px', padding: '7px 13px', fontSize: '13px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
-      },
-      btnAccent: {
-        border: `1px solid color-mix(in srgb, ${C.accent} 72%, ${C.border})`, borderRadius: '9px',
-        background: `linear-gradient(135deg, color-mix(in srgb, ${C.accent} 19%, ${C.surface}), color-mix(in srgb, ${C.accent} 10%, ${C.surface2}))`,
-        color: C.accent, minHeight: '36px', padding: '7px 14px', fontSize: '13px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
-      },
-      btnDanger: {
-        border: `1px solid color-mix(in srgb, ${C.error} 45%, ${C.border})`, borderRadius: '9px',
-        background: `color-mix(in srgb, ${C.error} 10%, ${C.surface})`, color: C.error,
-        minHeight: '36px', padding: '7px 14px', fontSize: '13px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
-      },
-      input: {
-        width: '100%', boxSizing: 'border-box', border: `1px solid ${C.borderStrong}`, borderRadius: '6px',
-        background: C.surface2, color: C.text, padding: '5px 8px', fontSize: '12px', fontFamily: 'inherit',
-      },
-      label: { display: 'block', fontSize: '12px', fontWeight: 600, color: C.sub, marginBottom: '5px' },
-      field: { marginBottom: '10px' },
-      formGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px' },
-      notice: { border: `1px solid color-mix(in srgb, ${C.error} 45%, ${C.border})`, background: `color-mix(in srgb, ${C.error} 8%, ${C.surface})`, color: C.error, borderRadius: '10px', padding: '10px 12px', fontSize: '13px', margin: '10px 0', whiteSpace: 'pre-wrap' },
-      info: { border: `1px solid color-mix(in srgb, ${C.accent} 20%, ${C.border})`, background: `linear-gradient(110deg, color-mix(in srgb, ${C.accent} 8%, ${C.surface}), ${C.surface2})`, borderRadius: '12px', padding: '13px 15px', fontSize: '13px', margin: '12px 0', color: C.text, lineHeight: 1.65, minWidth: 0, overflowWrap: 'anywhere' },
-      summaryGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(115px, 1fr))', gap: '9px', margin: '10px 0 14px' },
-      summaryItem: { border: `1px solid ${C.border}`, borderRadius: '11px', background: C.surface, padding: '10px 12px', minWidth: 0 },
-      summaryValue: { fontSize: '21px', lineHeight: 1.2, fontWeight: 750, marginTop: '3px' },
-      kv: { display: 'grid', gridTemplateColumns: 'minmax(0, 110px) minmax(0, 1fr)', gap: '6px 12px', fontSize: '12px', lineHeight: 1.6, minWidth: 0, overflowWrap: 'anywhere' },
-      roleGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginTop: '14px' },
-      roleCard: { border: `1px solid color-mix(in srgb, ${C.accent} 17%, ${C.border})`, borderLeft: `3px solid ${C.sub}`, borderRadius: '13px', background: `linear-gradient(145deg, ${C.surface}, color-mix(in srgb, ${C.accent} 4%, ${C.surface2}))`, padding: '15px', minWidth: 0, boxShadow: `0 5px 16px color-mix(in srgb, ${C.base} 7%, transparent)` },
-      roleCardHeader: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' },
-      roleCardTitle: { fontSize: '15px', lineHeight: 1.35, fontWeight: 700, minWidth: 0, overflowWrap: 'anywhere' },
-      roleCardMeta: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '7px', marginTop: '10px' },
-      modelLine: { marginTop: '12px', padding: '8px 10px', borderRadius: '8px', background: `color-mix(in srgb, ${C.accent} 5%, ${C.surface2})`, border: `1px solid color-mix(in srgb, ${C.accent} 10%, ${C.border})`, fontSize: '12px', color: C.sub, overflowWrap: 'anywhere' },
-      activityDot: { width: '8px', height: '8px', borderRadius: '50%', background: C.sub, display: 'inline-block', boxShadow: `0 0 0 3px color-mix(in srgb, ${C.sub} 14%, transparent)` },
-      activityDotWorking: { background: C.success },
-      activityDotWaiting: { background: C.warn },
-      cardAction: { marginTop: '14px', paddingTop: '12px', borderTop: `1px solid color-mix(in srgb, ${C.accent} 12%, ${C.border})`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' },
-      detailHeader: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', margin: '-26px -26px 18px', padding: '16px 26px', borderBottom: `1px solid color-mix(in srgb, ${C.accent} 18%, ${C.border})`, background: `linear-gradient(105deg, color-mix(in srgb, ${C.accent} 9%, ${C.overlay}), ${C.overlay} 62%)`, position: 'sticky', top: 0, zIndex: 3 },
-      detailHeaderMain: { minWidth: 0, flex: 1 },
-      detailTitle: { fontSize: '20px', lineHeight: 1.25, fontWeight: 700, margin: 0, overflowWrap: 'anywhere' },
-      detailTabs: { display: 'flex', gap: '7px', flexWrap: 'wrap', borderBottom: `1px solid color-mix(in srgb, ${C.accent} 14%, ${C.border})`, paddingBottom: '10px', marginBottom: '16px' },
-      tab: { border: `1px solid transparent`, borderRadius: '10px', background: 'transparent', color: C.sub, padding: '8px 13px', fontSize: '13px', fontWeight: 650, cursor: 'pointer', fontFamily: 'inherit' },
-      tabActive: { borderColor: `color-mix(in srgb, ${C.accent} 30%, ${C.border})`, color: C.accent, background: `color-mix(in srgb, ${C.accent} 12%, ${C.surface})`, boxShadow: `inset 0 -2px 0 ${C.accent}` },
-      detailBlock: { border: `1px solid color-mix(in srgb, ${C.accent} 14%, ${C.border})`, borderRadius: '14px', background: `linear-gradient(145deg, ${C.surface}, color-mix(in srgb, ${C.accent} 3%, ${C.surface2}))`, padding: '16px', marginBottom: '12px', minWidth: 0, boxShadow: `0 4px 14px color-mix(in srgb, ${C.base} 6%, transparent)` },
-      statGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '10px', margin: '12px 0' },
-      stat: { border: `1px solid color-mix(in srgb, ${C.accent} 12%, ${C.border})`, borderRadius: '11px', background: `color-mix(in srgb, ${C.accent} 5%, ${C.surface2})`, padding: '12px', minWidth: 0 },
-      statValue: { fontSize: '20px', fontWeight: 700, marginTop: '3px' },
-      record: { borderTop: `1px solid color-mix(in srgb, ${C.accent} 12%, ${C.border})`, padding: '12px 2px', minWidth: 0 },
-      recordTop: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' },
-      pre: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px', lineHeight: 1.55, color: C.text, margin: '6px 0 0' },
-      memoryContent: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: `linear-gradient(150deg, color-mix(in srgb, ${C.accent} 5%, ${C.surface2}), ${C.surface2})`, border: `1px solid color-mix(in srgb, ${C.accent} 12%, ${C.border})`, borderRadius: '11px', padding: '15px', fontSize: '13px', lineHeight: 1.75, minHeight: '110px' },
-      detailFooter: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginTop: '14px' },
+    const CSS = `
+/* The trigger mirrors the host composer dock pills: icon + short label, quiet by default. */
+.st-trigger{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;max-width:100%;padding:1px 8px;border:none;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:20px;cursor:pointer;white-space:nowrap}
+.st-trigger svg{display:block;flex:none;width:14px;height:14px}
+.st-trigger:disabled{cursor:default;opacity:.55}
+.st-trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+@media (hover:hover){.st-trigger:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);color:var(--dsw-alias-label-primary)}}
+
+/* Global Superteam home page */
+.st-home{--st-text:var(--dsw-alias-label-primary);--st-sub:var(--dsw-alias-label-secondary);--st-line:var(--dsw-alias-border-l2);--st-line-soft:var(--dsw-alias-border-l1);--st-base:var(--dsw-alias-bg-base);--st-card:var(--dsw-alias-bg-layer-1);--st-surface:var(--dsw-alias-bg-layer-2);--st-accent:var(--dsw-alias-brand-primary);--st-error:var(--dsw-alias-state-error-primary);--st-success:var(--dsw-alias-state-success-primary);--st-warn:var(--dsw-alias-state-warn-primary);--st-idle:var(--dsw-alias-state-idle-primary);--st-success-text:color-mix(in srgb,var(--st-success) 60%,var(--st-text));--st-warn-text:color-mix(in srgb,var(--st-warn) 60%,var(--st-text));--st-error-text:color-mix(in srgb,var(--st-error) 60%,var(--st-text));display:flex;flex-direction:column;box-sizing:border-box;width:100%;height:100%;min-height:0;overflow-y:auto;background:var(--st-base);color:var(--st-text);font-family:inherit;font-size:14px;line-height:1.5;text-align:left;overflow-wrap:break-word}
+html[data-platform='darwin'] .st-home{padding-top:var(--dsh-frame-top-clearance,0px)}
+.st-home *{box-sizing:border-box}
+.st-home button,.st-home input,.st-home textarea{font-family:inherit}
+.st-home h2,.st-home h3,.st-home p,.st-home dl,.st-home dt,.st-home dd{margin:0}
+.st-home svg{display:block;flex:none}
+.st-home ::selection{background:color-mix(in srgb,var(--st-accent) 18%,transparent)}
+.st-home-inner{display:flex;flex-direction:column;gap:18px;width:100%;max-width:1280px;min-width:0;margin:0 auto;padding:28px 28px 40px}
+.st-home-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.st-home-brand{display:flex;align-items:flex-start;gap:12px;min-width:0;flex:1 1 260px}
+.st-home-heading{min-width:0}
+.st-home-title{font-size:22px;line-height:1.3;font-weight:600;color:var(--st-text)}
+.st-home-sub{margin-top:3px;font-size:12px;line-height:1.5;color:var(--st-sub)}
+.st-home-actions{display:flex;align-items:center;gap:6px;flex:none;margin-left:auto}
+.st-home-layout{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:18px;align-items:start;min-width:0}
+.st-home-projects{display:flex;flex-direction:column;gap:10px;min-width:0}
+.st-home-projects-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 2px}
+.st-home-project-list{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-home-project{display:flex;flex-direction:column;gap:6px;width:100%;min-width:0;padding:12px 14px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-card);color:var(--st-text);font-family:inherit;font-size:13px;line-height:1.5;text-align:left;cursor:pointer;transition:border-color .15s ease,background-color .15s ease}
+.st-home-project:disabled{opacity:.6;cursor:default}
+.st-home-project[aria-current="true"]{border-color:color-mix(in srgb,var(--st-accent) 48%,var(--st-line));background:color-mix(in srgb,var(--st-accent) 6%,var(--st-card))}
+.st-home-project:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
+@media (hover:hover){.st-home-project:hover:not(:disabled){border-color:color-mix(in srgb,var(--st-text) 22%,var(--st-line))}}
+.st-home-project-name{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0;font-size:14px;font-weight:600;color:var(--st-text);overflow-wrap:anywhere}
+.st-home-project-path{display:flex;align-items:flex-start;gap:5px;min-width:0;color:var(--st-sub);font-size:11px;line-height:1.5}
+.st-home-project-path svg{margin-top:2px}
+.st-home-project-meta{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.st-home-project-counts{font-size:11px;line-height:1.5;color:var(--st-sub)}
+.st-home-detail{min-width:0;overflow:hidden;border:1px solid var(--st-line);border-radius:14px;background:var(--st-card)}
+.st-home-team-head{display:flex;flex-direction:column;gap:12px;padding:18px 20px 16px}
+.st-home-team-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.st-home-team-copy{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1 1 300px}
+.st-home-team-title{font-size:20px;line-height:1.3;font-weight:600;color:var(--st-text);overflow-wrap:anywhere;outline:none}
+.st-home-team-goal{font-size:13px;line-height:1.65;color:var(--st-text);white-space:pre-wrap;overflow-wrap:anywhere}
+.st-home-team-goal--empty{color:var(--st-sub)}
+.st-home-team-workspace{display:flex;align-items:flex-start;gap:6px;color:var(--st-sub);font-size:12px;line-height:1.5}
+.st-home-team-workspace svg{margin-top:2px}
+.st-home-pm{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--st-line-soft)}
+.st-home-pm-info{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0;font-size:12px;line-height:1.5;color:var(--st-sub)}
+.st-home-inline-alert{margin:0 20px 14px}
+.st-home .st-tabs{padding:0 20px}
+.st-home-detail-body{display:flex;flex-direction:column;gap:16px;min-width:0;padding:18px 20px 22px;outline:none}
+.st-home-detail-body:focus-visible{outline:2px solid var(--st-accent);outline-offset:4px;border-radius:8px}
+.st-home-state{display:flex;align-items:center;justify-content:center;min-width:0;padding:18px 20px}
+.st-home-state>.st-empty{width:100%}
+.st-home .st-loader{min-height:260px}
+.st-home-role-head{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;padding:16px 20px}
+.st-home-role-copy{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1 1 240px}
+.st-home-role-title{font-size:17px;line-height:1.35;font-weight:600;color:var(--st-text);overflow-wrap:anywhere;outline:none}
+.st-home-role-meta{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:12px;line-height:1.5;color:var(--st-sub)}
+.st-home-actions .st-btn{flex:none}
+.st-home-notice{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;max-width:100%}
+.st-home-notice .st-alert{width:100%}
+.st-home-partial{min-width:0;overflow-wrap:anywhere}
+.st-home-detail-wrap{min-width:0}
+.st-home-state--top{align-items:flex-start;justify-content:flex-start;padding-top:0}
+.st-home-state .st-home-notice{width:100%;max-width:680px}
+@media (max-width:860px){
+  .st-home-inner{padding:20px 16px 32px}
+  .st-home-layout{grid-template-columns:minmax(0,1fr)}
+  .st-home-project-list{flex-direction:row;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+  .st-home-project{flex:0 0 min(260px,82vw)}
+}
+@media (max-width:620px){
+  .st-home-inner{padding:18px 14px 28px}
+  .st-home .st-tabs{padding:0 16px}
+  .st-home-team-head,.st-home-detail-body,.st-home-role-head{padding-left:16px;padding-right:16px}
+  .st-home-inline-alert{margin-left:16px;margin-right:16px}
+  .st-home-title{font-size:20px}
+  .st-home-team-title{font-size:18px}
+}
+@media (prefers-reduced-motion:reduce){.st-home-project{transition:none}}
+
+/* Modal shell */
+.st-backdrop{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 42%,transparent);-webkit-backdrop-filter:blur(10px) brightness(.86);backdrop-filter:blur(10px) brightness(.86);animation:st-fade .16s ease-out}
+.st-dialog{--st-text:var(--dsw-alias-label-primary);--st-sub:var(--dsw-alias-label-secondary);--st-line:var(--dsw-alias-border-l2);--st-line-soft:var(--dsw-alias-border-l1);--st-base:var(--dsw-alias-bg-base);--st-card:var(--dsw-alias-bg-layer-1);--st-surface:var(--dsw-alias-bg-layer-2);--st-accent:var(--dsw-alias-brand-primary);--st-error:var(--dsw-alias-state-error-primary);--st-success:var(--dsw-alias-state-success-primary);--st-warn:var(--dsw-alias-state-warn-primary);--st-idle:var(--dsw-alias-state-idle-primary);--st-success-text:color-mix(in srgb,var(--st-success) 60%,var(--st-text));--st-warn-text:color-mix(in srgb,var(--st-warn) 60%,var(--st-text));--st-error-text:color-mix(in srgb,var(--st-error) 60%,var(--st-text));position:relative;display:flex;flex-direction:column;box-sizing:border-box;width:min(1040px,calc(100vw - 32px));max-height:min(900px,calc(100vh - 32px));overflow:hidden;border:1px solid var(--st-line);border-radius:16px;background:var(--st-surface);color:var(--st-text);box-shadow:0 24px 64px color-mix(in srgb,var(--st-idle) 45%,transparent),0 2px 8px color-mix(in srgb,var(--st-idle) 28%,transparent);font-family:inherit;font-size:14px;line-height:1.5;text-align:left;overflow-wrap:break-word;animation:st-pop .18s ease-out}
+.st-dialog--compact{width:min(560px,calc(100vw - 32px))}
+.st-dialog:focus{outline:none}
+.st-dialog *{box-sizing:border-box}
+.st-dialog button,.st-dialog input,.st-dialog textarea{font-family:inherit}
+.st-dialog h2,.st-dialog h3,.st-dialog p,.st-dialog dl,.st-dialog dt,.st-dialog dd{margin:0}
+.st-dialog svg{display:block;flex:none}
+.st-dialog ::selection{background:color-mix(in srgb,var(--st-accent) 18%,transparent)}
+
+/* Header */
+.st-header{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 24px;border-bottom:1px solid var(--st-line);background:var(--st-surface);cursor:grab;touch-action:none}
+.st-brand{display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 auto}
+.st-brand-icon{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--st-accent) 9%,var(--st-surface));border:1px solid color-mix(in srgb,var(--st-accent) 16%,var(--st-line));color:var(--st-text)}
+.st-brand-text{min-width:0;flex:1 1 auto}
+.st-header-title{font-size:17px;line-height:1.3;font-weight:600;color:var(--st-text);outline:none}
+.st-header-sub{margin-top:2px;font-size:12px;line-height:1.45;color:var(--st-sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.st-header-actions{display:flex;align-items:center;gap:6px;flex:none;margin-left:auto}
+.st-detail-id{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto}
+.st-detail-name{font-size:16px;line-height:1.3;font-weight:600;color:var(--st-text);overflow-wrap:anywhere;outline:none}
+.st-detail-sub{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px;font-size:12px;line-height:1.4;color:var(--st-sub)}
+.st-back{flex:none}
+.st-refresh-label{display:inline}
+
+/* Tabs */
+.st-tabs{flex:none;display:flex;align-items:stretch;gap:22px;padding:0 24px;overflow-x:auto;background:var(--st-surface);border-bottom:1px solid var(--st-line);scrollbar-width:none}
+.st-tabs::-webkit-scrollbar{display:none}
+.st-tab{position:relative;display:inline-flex;align-items:center;gap:6px;flex:none;height:44px;padding:0;border:none;border-radius:0;background:transparent;color:var(--st-sub);font-size:14px;font-weight:500;line-height:1.4;cursor:pointer;white-space:nowrap;transition:color .15s ease}
+.st-tab[aria-selected="true"]{color:var(--st-text)}
+.st-tab[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px 2px 0 0;background:var(--st-accent)}
+.st-tab:focus-visible{outline:2px solid var(--st-accent);outline-offset:-4px;border-radius:6px}
+.st-tab:disabled{opacity:.5;cursor:not-allowed}
+@media (hover:hover){.st-tab:hover:not(:disabled){color:var(--st-text)}}
+.st-tab-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:color-mix(in srgb,var(--st-text) 6%,transparent);color:var(--st-sub);font-size:11px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums}
+.st-tab[aria-selected="true"] .st-tab-count{background:color-mix(in srgb,var(--st-accent) 10%,transparent);color:var(--st-text)}
+.st-tab-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--st-idle)}
+.st-tab-dot--success{background:var(--st-success)}
+.st-tab-dot--warn{background:var(--st-warn)}
+.st-tab-dot--idle{background:var(--st-idle)}
+
+/* Body and progress */
+.st-progress{flex:none;height:2px;position:relative;z-index:2;overflow:hidden;background:transparent}
+.st-progress-bar{height:100%;width:40%;border-radius:2px;background:var(--st-accent);opacity:0;transition:opacity .15s ease}
+.st-progress.is-active .st-progress-bar{opacity:1;animation:st-progress 1.15s ease-in-out infinite}
+.st-body{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;display:flex;flex-direction:column;gap:16px;padding:24px;background:var(--st-base);overscroll-behavior:contain}
+.st-tab-panel{display:flex;flex-direction:column;gap:16px;min-width:0;outline:none}
+.st-tab-panel:focus-visible{outline:2px solid var(--st-accent);outline-offset:4px;border-radius:8px}
+.st-panel-stack{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;min-width:0}
+.st-panel-stack>.st-tab-panel{grid-area:1 / 1;min-width:0}
+.st-tab-panel--ghost{visibility:hidden;pointer-events:none}
+
+/* Cards and sections */
+.st-card{min-width:0;padding:18px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-card)}
+.st-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.st-card-title{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;line-height:1.4;color:var(--st-text);outline:none}
+.st-card-title svg{color:var(--st-sub)}
+.st-card-actions{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap;margin-top:14px}
+.st-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.st-section-title{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;line-height:1.4;color:var(--st-text);outline:none}
+.st-section-desc{margin-top:4px;font-size:12px;line-height:1.6;color:var(--st-sub)}
+.st-lead{margin-bottom:12px;font-size:13px;line-height:1.65;color:var(--st-text)}
+.st-muted{font-size:12px;line-height:1.6;color:var(--st-sub)}
+.st-eyebrow{margin-bottom:4px;font-size:12px;line-height:1.4;color:var(--st-sub)}
+.st-hero-title{margin-bottom:8px;font-size:22px;line-height:1.3;font-weight:600;color:var(--st-text);overflow-wrap:anywhere}
+.st-hero-goal{margin-bottom:14px;font-size:14px;line-height:1.65;color:var(--st-text);white-space:pre-wrap;overflow-wrap:anywhere}
+.st-hero-goal--empty{color:var(--st-sub)}
+.st-hero-workspace{display:flex;align-items:flex-start;gap:6px;color:var(--st-sub);font-size:12px;line-height:1.5}
+.st-hero-workspace svg{margin-top:2px;color:var(--st-sub)}
+.st-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:12px;overflow-wrap:anywhere}
+.st-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:12px;color:var(--st-sub)}
+.st-id{display:inline-flex;align-items:center;padding:1px 6px;border-radius:4px;background:color-mix(in srgb,var(--st-text) 6%,transparent);color:var(--st-sub);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:11px;line-height:1.5;white-space:nowrap}
+.st-kv{display:grid;grid-template-columns:minmax(0,120px) minmax(0,1fr);gap:8px 16px;font-size:13px;line-height:1.6}
+.st-kv dt{color:var(--st-sub);font-size:12px}
+.st-kv dd{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;color:var(--st-text);overflow-wrap:anywhere}
+.st-kv-inline{font-size:12px;color:var(--st-sub)}
+.st-help+.st-kv,.st-kv+.st-help,.st-kv+.st-banner{margin-top:12px}
+
+/* Badges */
+.st-badge{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:2px 8px;border:1px solid transparent;border-radius:999px;font-size:11px;font-weight:500;line-height:1.55;white-space:nowrap;vertical-align:middle}
+.st-badge-dot{width:6px;height:6px;border-radius:50%;flex:none;background:currentColor}
+.st-badge--neutral{color:var(--st-sub);background:color-mix(in srgb,var(--st-text) 5%,transparent);border-color:var(--st-line-soft)}
+.st-badge--accent{color:var(--st-accent);background:color-mix(in srgb,var(--st-accent) 9%,transparent);border-color:color-mix(in srgb,var(--st-accent) 18%,transparent)}
+.st-badge--success{color:var(--st-success-text);background:color-mix(in srgb,var(--st-success) 10%,transparent);border-color:color-mix(in srgb,var(--st-success) 22%,transparent)}
+.st-badge--warn{color:var(--st-warn-text);background:color-mix(in srgb,var(--st-warn) 11%,transparent);border-color:color-mix(in srgb,var(--st-warn) 24%,transparent)}
+.st-badge--error{color:var(--st-error-text);background:color-mix(in srgb,var(--st-error) 9%,transparent);border-color:color-mix(in srgb,var(--st-error) 22%,transparent)}
+
+/* Buttons */
+.st-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;height:36px;padding:0 14px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--st-text);font-family:inherit;font-size:13px;font-weight:500;line-height:1.2;cursor:pointer;white-space:nowrap;text-decoration:none;user-select:none;transition:background-color .15s ease,border-color .15s ease,color .15s ease,opacity .15s ease}
+.st-btn:disabled,.st-btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
+.st-btn[aria-disabled="true"]{pointer-events:none}
+.st-btn:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
+.st-btn--primary{background:var(--st-accent);border-color:var(--st-accent);color:var(--st-base)}
+.st-btn--secondary{background:var(--st-card);border-color:var(--st-line);color:var(--st-text)}
+.st-btn--ghost{background:transparent;border-color:transparent;color:var(--st-sub)}
+.st-btn--danger{background:color-mix(in srgb,var(--st-error) 7%,var(--st-card));border-color:color-mix(in srgb,var(--st-error) 30%,var(--st-line));color:var(--st-error-text)}
+.st-btn--danger>svg{color:var(--st-error)}
+.st-btn--danger-ghost{background:transparent;border-color:transparent;color:var(--st-error-text)}
+.st-btn--sm{height:28px;padding:0 10px;border-radius:7px;font-size:12px;gap:5px}
+.st-btn--lg{height:36px;padding:0 14px;font-size:13px}
+.st-btn--icon{width:32px;height:32px;padding:0;flex:none}
+.st-btn--icon.st-btn--sm{width:28px;height:28px}
+@media (hover:hover){
+  .st-btn--primary:hover:not(:disabled){background:color-mix(in srgb,var(--st-accent) 86%,var(--st-surface));border-color:color-mix(in srgb,var(--st-accent) 86%,var(--st-surface))}
+  .st-btn--secondary:hover:not(:disabled){background:color-mix(in srgb,var(--st-text) 4%,var(--st-card));border-color:color-mix(in srgb,var(--st-text) 18%,var(--st-line))}
+  .st-btn--ghost:hover:not(:disabled){background:color-mix(in srgb,var(--st-text) 6%,transparent);color:var(--st-text)}
+  .st-btn--danger:hover:not(:disabled){background:color-mix(in srgb,var(--st-error) 12%,var(--st-card));border-color:color-mix(in srgb,var(--st-error) 45%,var(--st-line))}
+  .st-btn--danger-ghost:hover:not(:disabled){background:color-mix(in srgb,var(--st-error) 8%,transparent)}
+}
+
+/* Alerts, banners, empty states, loaders */
+.st-alert{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--st-error) 32%,var(--st-line));border-radius:10px;background:color-mix(in srgb,var(--st-error) 7%,var(--st-card));color:var(--st-text);font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.st-alert>svg{margin-top:2px;color:var(--st-error)}
+.st-alert:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
+.st-banner{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--st-line-soft);border-radius:10px;background:color-mix(in srgb,var(--st-text) 4%,transparent);color:var(--st-sub);font-size:12px;line-height:1.6}
+.st-banner>svg{margin-top:2px}
+.st-banner-line{display:block}
+.st-banner-line+.st-banner-line{margin-top:2px}
+.st-banner--success{border-color:color-mix(in srgb,var(--st-success) 22%,var(--st-line));background:color-mix(in srgb,var(--st-success) 8%,var(--st-card));color:var(--st-text)}
+.st-banner--success>svg{color:var(--st-success)}
+.st-banner--warn{border-color:color-mix(in srgb,var(--st-warn) 24%,var(--st-line));background:color-mix(in srgb,var(--st-warn) 8%,var(--st-card));color:var(--st-text)}
+.st-banner--warn>svg{color:var(--st-warn)}
+.st-banner--neutral{border-color:var(--st-line-soft);background:color-mix(in srgb,var(--st-text) 4%,transparent);color:var(--st-sub)}
+.st-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0;padding:32px 18px;border:1px dashed var(--st-line);border-radius:12px;background:color-mix(in srgb,var(--st-text) 2%,transparent);color:var(--st-sub);text-align:center}
+.st-empty--large{padding:52px 24px;border-style:solid;border-color:var(--st-line);border-radius:14px;background:var(--st-card)}
+.st-empty-icon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:12px;background:color-mix(in srgb,var(--st-text) 5%,transparent);color:var(--st-sub)}
+.st-empty-title{font-size:14px;font-weight:500;line-height:1.45;color:var(--st-text)}
+.st-empty--large .st-empty-title{font-size:16px;font-weight:600}
+.st-empty-text{max-width:440px;font-size:12px;line-height:1.65;color:var(--st-sub);white-space:pre-wrap;overflow-wrap:anywhere}
+.st-empty-workspace{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px;color:var(--st-sub)}
+.st-empty .st-btn{margin-top:6px}
+.st-loader{display:flex;flex:1 1 auto;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:220px;padding:56px 16px;color:var(--st-sub);font-size:13px;line-height:1.5}
+.st-state-fill{display:flex;flex:1 1 auto;align-items:center;justify-content:center;min-height:0}
+.st-state-fill>.st-empty{width:100%;max-width:680px}
+.st-spinner{width:20px;height:20px;border:2px solid color-mix(in srgb,var(--st-text) 14%,transparent);border-top-color:var(--st-accent);border-radius:50%;animation:st-spin .8s linear infinite}
+
+/* Role form */
+.st-form-card{display:flex;flex-direction:column;gap:14px;min-width:0;padding:18px;border:1px solid color-mix(in srgb,var(--st-accent) 22%,var(--st-line));border-radius:12px;background:var(--st-card)}
+.st-form-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.st-form-title{font-size:14px;font-weight:600;line-height:1.4;color:var(--st-text)}
+.st-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px 16px;align-items:start}
+.st-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.st-field--inline{flex-direction:row;align-items:center;gap:8px;flex-wrap:wrap}
+.st-wake-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;min-width:0}
+.st-input--short{width:96px}
+.st-field--full{grid-column:1 / -1}
+.st-label{font-size:12px;font-weight:500;line-height:1.4;color:var(--st-sub)}
+.st-input{width:100%;min-width:0;height:36px;padding:0 10px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-base);color:var(--st-text);font-family:inherit;font-size:13px;line-height:1.4;outline:none;transition:border-color .15s ease,box-shadow .15s ease,background-color .15s ease}
+textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;resize:vertical}
+.st-input::placeholder{color:var(--st-sub)}
+.st-input:focus{border-color:var(--st-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--st-accent) 14%,transparent)}
+.st-input:disabled{opacity:.55;cursor:not-allowed;background:color-mix(in srgb,var(--st-text) 3%,var(--st-base))}
+.st-input--minutes{width:110px;text-align:right;font-variant-numeric:tabular-nums}
+@media (hover:hover){.st-input:hover:not(:disabled){border-color:color-mix(in srgb,var(--st-text) 20%,var(--st-line))}}
+.st-help{font-size:12px;line-height:1.6;color:var(--st-sub)}
+.st-check-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;min-height:36px}
+.st-check{display:inline-flex;align-items:center;gap:8px;font-size:13px;line-height:1.5;color:var(--st-text);cursor:pointer;user-select:none}
+.st-check input{width:16px;height:16px;margin:0;flex:none;accent-color:var(--st-accent);cursor:pointer}
+.st-check input:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
+.st-check--disabled{color:var(--st-sub);opacity:.7;cursor:not-allowed}
+.st-check--disabled input{cursor:not-allowed}
+.st-form-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding-top:2px}
+.st-model-picker-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.st-model-picker-row .st-select{flex:1 1 240px;min-width:0}
+.st-model-picker-row .st-btn{flex:none}
+
+/* Team templates */
+.st-template-list{display:flex;flex-direction:column;gap:10px;min-width:0}
+.st-template-row{display:flex;flex-direction:column;gap:10px;min-width:0;padding:16px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-card)}
+.st-template-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.st-template-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font-size:15px;font-weight:600;line-height:1.4;color:var(--st-text);overflow-wrap:anywhere}
+.st-template-desc{font-size:12px;line-height:1.65;color:var(--st-sub);overflow-wrap:anywhere}
+.st-template-meta{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0;font-size:12px;line-height:1.5;color:var(--st-sub)}
+.st-template-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.st-template-editor{display:flex;flex-direction:column;gap:14px;min-width:0}
+.st-template-editor-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.st-template-editor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 14px;align-items:start;min-width:0}
+.st-flow-step{display:inline-flex;align-items:center;gap:2px;height:28px;padding:0 4px 0 8px;border:1px solid var(--st-line-soft);border-radius:7px;background:color-mix(in srgb,var(--st-text) 4%,transparent);color:var(--st-text);font-size:12px;line-height:1.4;white-space:nowrap}
+.st-flow-step-label{padding-right:2px}
+.st-flow-step-btn{display:inline-grid;place-items:center;width:20px;height:20px;padding:0;border:none;border-radius:4px;background:transparent;color:var(--st-sub);font:inherit;font-size:12px;line-height:1;cursor:pointer}
+.st-flow-step-btn:disabled{opacity:.3;cursor:not-allowed}
+.st-flow-step-btn:focus-visible{outline:2px solid var(--st-accent);outline-offset:1px}
+@media (hover:hover){.st-flow-step-btn:hover:not(:disabled){background:color-mix(in srgb,var(--st-text) 8%,transparent);color:var(--st-text)}}
+.st-template-diff{display:flex;flex-direction:column;gap:12px;min-width:0}
+.st-template-diff-row{display:flex;flex-direction:column;gap:6px;min-width:0}
+.st-template-diff-label{font-size:12px;font-weight:500;line-height:1.4;color:var(--st-sub)}
+.st-template-diff-values{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:12px;line-height:1.5;color:var(--st-text)}
+.st-template-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 8px;border:1px solid var(--st-line-soft);border-radius:6px;background:color-mix(in srgb,var(--st-text) 4%,transparent);color:var(--st-text);font-size:12px;line-height:1.55;white-space:nowrap}
+.st-template-chip--add{border-color:color-mix(in srgb,var(--st-success) 24%,var(--st-line));background:color-mix(in srgb,var(--st-success) 8%,var(--st-card))}
+.st-template-chip--remove{border-color:color-mix(in srgb,var(--st-error) 24%,var(--st-line));background:color-mix(in srgb,var(--st-error) 5%,var(--st-card))}
+.st-template-preview-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.st-preinit-templates{display:flex;flex-direction:column;gap:16px;min-width:0}
+
+/* Default workflow */
+.st-flow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;line-height:1.5;color:var(--st-sub)}
+.st-flow-label{font-weight:500;color:var(--st-sub);margin-right:2px}
+.st-flow-chip{display:inline-flex;align-items:center;height:24px;padding:0 8px;border:1px solid var(--st-line-soft);border-radius:6px;background:color-mix(in srgb,var(--st-text) 4%,transparent);color:var(--st-text);font-size:12px;white-space:nowrap}
+.st-flow-arrow{color:var(--st-idle)}
+
+/* Role list */
+.st-role-list{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-role-row{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;min-width:0;padding:14px 16px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-card);transition:border-color .15s ease,background-color .15s ease}
+@media (hover:hover){.st-role-row:hover{border-color:color-mix(in srgb,var(--st-accent) 18%,var(--st-line))}}
+.st-role-avatar{display:grid;place-items:center;width:36px;height:36px;flex:none;overflow:hidden;border:1px solid color-mix(in srgb,var(--st-accent) 16%,var(--st-line));border-radius:10px;background:color-mix(in srgb,var(--st-accent) 9%,var(--st-card));color:var(--st-text);font-size:14px;font-weight:600;line-height:1}
+.st-role-avatar--lead{border-color:var(--st-accent);background:var(--st-accent);color:var(--st-base)}
+.st-role-main{flex:1 1 220px;min-width:0}
+.st-role-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:500;line-height:1.4;color:var(--st-text);overflow-wrap:anywhere}
+.st-codename{font-weight:600;color:var(--st-text)}
+.st-role-function{font-size:12px;font-weight:400;color:var(--st-sub)}
+.st-role-meta{display:flex;align-items:center;gap:5px 10px;flex-wrap:wrap;margin-top:6px;font-size:12px;line-height:1.5;color:var(--st-sub)}
+.st-role-flag{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:1.5;color:var(--st-sub)}
+.st-role-model{display:flex;flex:0 1 210px;flex-direction:column;gap:2px;min-width:0}
+.st-mini-label{font-size:11px;line-height:1.4;color:var(--st-sub)}
+.st-model-value{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12px;line-height:1.5;color:var(--st-text);overflow-wrap:anywhere}
+.st-model-value .st-code{color:var(--st-text)}
+.st-model-value--muted{color:var(--st-sub)}
+.st-role-actions{display:flex;align-items:center;gap:6px;flex:none;flex-wrap:wrap;margin-left:auto}
+
+/* Key-value meta grids */
+.st-meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 16px}
+.st-meta-item{display:flex;flex-direction:column;gap:3px;min-width:0}
+.st-meta-label{font-size:11px;line-height:1.4;color:var(--st-sub)}
+.st-meta-value{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:13px;line-height:1.5;color:var(--st-text);overflow-wrap:anywhere}
+.st-tick-hint{margin-top:12px}
+.st-tick-card .st-banner{margin-top:12px}
+.st-tick-controls{display:flex;align-items:flex-end;gap:12px 16px;flex-wrap:wrap;margin-top:16px;padding-top:16px;border-top:1px solid var(--st-line-soft)}
+.st-tick-field{display:flex;flex-direction:column;gap:6px}
+.st-input-wrap{display:inline-flex;align-items:center;gap:6px}
+.st-input-suffix{font-size:12px;color:var(--st-sub);white-space:nowrap}
+.st-tick-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* Overview stats and focus list */
+.st-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:10px}
+.st-stat{display:flex;flex-direction:column;gap:4px;min-width:0;padding:12px 14px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-card)}
+.st-stat-label{font-size:12px;line-height:1.4;color:var(--st-sub)}
+.st-stat-value{font-size:24px;line-height:1.2;font-weight:600;color:var(--st-text);font-variant-numeric:tabular-nums}
+.st-text-accent{color:var(--st-accent)}
+.st-text-success{color:var(--st-success-text)}
+.st-text-warn{color:var(--st-warn-text)}
+.st-text-error{color:var(--st-error-text)}
+.st-focus-list{display:flex;flex-direction:column;min-width:0}
+.st-focus-item{display:flex;flex-direction:column;gap:6px;min-width:0;padding:12px 0;border-top:1px solid var(--st-line-soft)}
+.st-focus-item:first-child{padding-top:0;border-top:none}
+.st-focus-item:last-child{padding-bottom:0}
+.st-item-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.st-item-title{display:flex;align-items:baseline;gap:6px;flex:1 1 200px;flex-wrap:wrap;min-width:0;font-size:13px;font-weight:500;line-height:1.5;color:var(--st-text);overflow-wrap:anywhere}
+.st-item-meta{display:flex;align-items:center;gap:5px 10px;flex-wrap:wrap;font-size:12px;line-height:1.5;color:var(--st-sub)}
+
+/* Task rows */
+.st-task-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.st-task-search{flex:1 1 220px;min-width:0}
+.st-task-filter{flex:0 1 170px;min-width:150px}
+.st-select{cursor:pointer}
+.st-task-scroll{max-height:400px;overflow-y:auto;scrollbar-gutter:stable;padding-right:2px;min-width:0}
+.st-task-list{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-task-row{display:flex;flex-direction:column;gap:8px;min-width:0;padding:14px 16px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-card)}
+.st-task-question{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--st-warn) 24%,var(--st-line));border-radius:8px;background:color-mix(in srgb,var(--st-warn) 7%,var(--st-card));color:var(--st-text);font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.st-task-question>svg{margin-top:2px;color:var(--st-warn)}
+
+/* Detail records and memory */
+.st-charter-text{margin-top:10px}
+.st-record-list{display:flex;flex-direction:column;gap:10px;min-width:0}
+.st-record{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-card)}
+.st-record-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.st-record-title{display:flex;align-items:baseline;gap:6px;flex:1 1 220px;flex-wrap:wrap;min-width:0;font-size:13px;font-weight:500;line-height:1.5;color:var(--st-text);overflow-wrap:anywhere}
+.st-record-meta{font-size:12px;line-height:1.5;color:var(--st-sub)}
+.st-record-summary{margin:0;font-size:13px;line-height:1.65;color:var(--st-text);white-space:pre-wrap;overflow-wrap:anywhere}
+.st-record-field{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 12px;border:1px solid var(--st-line-soft);border-radius:8px;background:color-mix(in srgb,var(--st-text) 3%,transparent)}
+.st-record-field-label{font-size:11px;font-weight:500;line-height:1.4;color:var(--st-sub)}
+.st-record-field-text{margin:0;font-size:12px;line-height:1.65;color:var(--st-text);white-space:pre-wrap;overflow-wrap:anywhere}
+.st-memory-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.st-memory{min-height:140px;padding:16px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-card);color:var(--st-text);font-size:13px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
+.st-load-more{display:flex;align-items:center;justify-content:center;padding-top:2px}
+
+/* Destructive actions */
+.st-danger-zone{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 16px;border:1px solid color-mix(in srgb,var(--st-error) 24%,var(--st-line));border-radius:12px;background:color-mix(in srgb,var(--st-error) 4%,var(--st-card))}
+.st-danger-zone-title{font-size:13px;font-weight:500;line-height:1.4;color:var(--st-text)}
+.st-confirm-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid color-mix(in srgb,var(--st-error) 30%,var(--st-line));border-radius:12px;background:color-mix(in srgb,var(--st-error) 5%,var(--st-card))}
+.st-gate-head{display:flex;align-items:flex-start;gap:12px;padding:22px 22px 0;min-width:0}
+.st-gate-icon{display:grid;place-items:center;width:32px;height:32px;flex:none;border:1px solid color-mix(in srgb,var(--st-warn) 35%,var(--st-line));border-radius:10px;background:color-mix(in srgb,var(--st-warn) 12%,var(--st-card));color:var(--st-warn)}
+.st-gate-copy{display:flex;flex-direction:column;gap:6px;min-width:0}
+.st-gate-title{margin:0;font-size:17px;font-weight:600;line-height:1.35;color:var(--st-text)}
+.st-gate-text{margin:0;font-size:13px;line-height:1.6;color:var(--st-text);overflow-wrap:anywhere}
+.st-gate-meta{margin:0;font-size:12px;line-height:1.5;color:var(--st-sub)}
+.st-gate-hint{margin:0;font-size:12px;line-height:1.6;color:var(--st-sub)}
+.st-gate-body{display:flex;flex-direction:column;gap:12px;min-height:0;padding:16px 22px 0;overflow:auto}
+.st-gate-actions{display:flex;flex-wrap:wrap;gap:8px}
+.st-gate-notice{margin:0;padding:9px 11px;border-radius:9px;background:color-mix(in srgb,var(--st-success) 10%,transparent);font-size:12px;line-height:1.5;color:var(--st-success-text)}
+.st-gate-error{margin:0;padding:9px 11px;border-radius:9px;background:color-mix(in srgb,var(--st-error) 10%,transparent);font-size:12px;line-height:1.5;color:var(--st-error-text)}
+.st-gate-footer{display:flex;justify-content:flex-end;padding:14px 22px 20px}
+.st-confirm-title{font-size:13px;font-weight:600;line-height:1.4;color:var(--st-text)}
+.st-confirm-text{font-size:12px;line-height:1.6;color:var(--st-sub)}
+.st-confirm-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+.st-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.st-header--dragging,.st-header--dragging *{cursor:grabbing;user-select:none}
+
+/* Motion */
+@keyframes st-fade{from{opacity:0}to{opacity:1}}
+@keyframes st-pop{from{opacity:0;transform:translateY(6px) scale(.99)}to{opacity:1;transform:none}}
+@keyframes st-spin{to{transform:rotate(360deg)}}
+@keyframes st-progress{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
+
+/* Responsive */
+@media (max-width:760px){
+  .st-role-model{flex-basis:100%;padding-left:52px}
+  .st-role-actions{margin-left:0;padding-left:52px}
+}
+@media (max-width:620px){
+  .st-backdrop{padding:8px}
+  .st-dialog{width:calc(100vw - 16px);max-height:calc(100vh - 16px);border-radius:12px}
+  .st-header{padding:14px 16px}
+  .st-tabs{gap:18px;padding:0 16px}
+  .st-body{padding:16px}
+  .st-card{padding:14px}
+  .st-refresh-label{display:none}
+  .st-header-title{font-size:16px}
+  .st-hero-title{font-size:19px}
+}
+@media (max-width:520px){
+  .st-kv{grid-template-columns:minmax(0,1fr);gap:2px 0}
+  .st-kv dt{margin-top:8px}
+  .st-kv dt:first-child{margin-top:0}
+  .st-role-model,.st-role-actions{padding-left:0}
+  .st-form-actions{justify-content:flex-start}
+  .st-tabs{gap:16px}
+}
+@media (max-width:420px){
+  .st-header-sub{display:none}
+  .st-tabs{gap:14px}
+  .st-tab{font-size:13px}
+  .st-tab-count{display:none}
+  .st-role-avatar{width:32px;height:32px;border-radius:9px}
+  .st-role-model,.st-role-actions{padding-left:0}
+}
+@media (prefers-reduced-motion:reduce){
+  .st-backdrop,.st-dialog,.st-spinner,.st-progress.is-active .st-progress-bar{animation:none}
+  .st-progress.is-active .st-progress-bar{width:100%;opacity:.5}
+  .st-btn,.st-input,.st-trigger,.st-role-row,.st-tab,.st-progress-bar{transition:none}
+}
+`
+
+    function Icon({ name, size = 16 }) {
+      let children = null
+      switch (name) {
+        case 'team':
+          children = [
+            h('circle', { key: 'a', cx: 12, cy: 6.5, r: 2.8 }),
+            h('circle', { key: 'b', cx: 5.5, cy: 17.5, r: 2.3 }),
+            h('circle', { key: 'c', cx: 12, cy: 18.5, r: 2.3 }),
+            h('circle', { key: 'd', cx: 18.5, cy: 17.5, r: 2.3 }),
+            h('path', { key: 'l1', d: 'M10.3 9 6.8 15.5' }),
+            h('path', { key: 'l2', d: 'M12 9.3v6.9' }),
+            h('path', { key: 'l3', d: 'M13.7 9l3.5 6.5' }),
+          ]
+          break
+        case 'refresh':
+          children = [
+            h('path', { key: 'a', d: 'M20 11a8 8 0 0 0-14.6-4.4L4 8' }),
+            h('path', { key: 'b', d: 'M4 4v4h4' }),
+            h('path', { key: 'c', d: 'M4 13a8 8 0 0 0 14.6 4.4L20 16' }),
+            h('path', { key: 'd', d: 'M20 20v-4h-4' }),
+          ]
+          break
+        case 'close':
+          children = [
+            h('path', { key: 'a', d: 'M6 6l12 12' }),
+            h('path', { key: 'b', d: 'M18 6 6 18' }),
+          ]
+          break
+        case 'arrowLeft':
+          children = [
+            h('path', { key: 'a', d: 'M19 12H5' }),
+            h('path', { key: 'b', d: 'M11 6l-6 6 6 6' }),
+          ]
+          break
+        case 'plus':
+          children = [
+            h('path', { key: 'a', d: 'M12 5v14' }),
+            h('path', { key: 'b', d: 'M5 12h14' }),
+          ]
+          break
+        case 'shield':
+          children = [
+            h('path', { key: 'a', d: 'M12 3l7 3v5c0 4.5-2.9 8.2-7 10-4.1-1.8-7-5.5-7-10V6z' }),
+            h('path', { key: 'b', d: 'M9.5 12.2l1.8 1.8 3.5-3.8' }),
+          ]
+          break
+        case 'folder':
+          children = [h('path', { key: 'a', d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' })]
+          break
+        case 'clock':
+          children = [
+            h('circle', { key: 'a', cx: 12, cy: 12, r: 8.5 }),
+            h('path', { key: 'b', d: 'M12 7.5V12l3 2' }),
+          ]
+          break
+        case 'list':
+          children = [
+            h('path', { key: 'a', d: 'M8 6h12' }),
+            h('path', { key: 'b', d: 'M8 12h12' }),
+            h('path', { key: 'c', d: 'M8 18h12' }),
+            h('circle', { key: 'd', cx: 4, cy: 6, r: 1.2 }),
+            h('circle', { key: 'e', cx: 4, cy: 12, r: 1.2 }),
+            h('circle', { key: 'f', cx: 4, cy: 18, r: 1.2 }),
+          ]
+          break
+        case 'alert':
+          children = [
+            h('path', { key: 'a', d: 'M10.3 4.7 2.9 17.8a1.8 1.8 0 0 0 1.6 2.7h15a1.8 1.8 0 0 0 1.6-2.7L13.7 4.7a2 2 0 0 0-3.4 0z' }),
+            h('path', { key: 'b', d: 'M12 9v4.5' }),
+            h('path', { key: 'c', d: 'M12 17h.01' }),
+          ]
+          break
+        case 'trash':
+          children = [
+            h('path', { key: 'a', d: 'M4 7h16' }),
+            h('path', { key: 'b', d: 'M9 7V4.5h6V7' }),
+            h('path', { key: 'c', d: 'M6.5 7l1 12h9l1-12' }),
+            h('path', { key: 'd', d: 'M10 11v4.5' }),
+            h('path', { key: 'e', d: 'M14 11v4.5' }),
+          ]
+          break
+        case 'book':
+          children = [
+            h('path', { key: 'a', d: 'M5 4.5h10.5A2.5 2.5 0 0 1 18 7v12.5H7.5A2.5 2.5 0 0 1 5 17z' }),
+            h('path', { key: 'b', d: 'M5 17a2.5 2.5 0 0 1 2.5-2.5H18' }),
+          ]
+          break
+        case 'memory':
+          children = [
+            h('path', { key: 'a', d: 'M6.5 4.5h11a1 1 0 0 1 1 1v14.5l-3.2-2.1-3.3 2.1-3.3-2.1-3.2 2.1V5.5a1 1 0 0 1 1-1z' }),
+            h('path', { key: 'b', d: 'M9 9h6' }),
+            h('path', { key: 'c', d: 'M9 12.5h4' }),
+          ]
+          break
+        case 'activity':
+          children = [h('path', { key: 'a', d: 'M3 12h4l2-5 4 10 2-5h6' })]
+          break
+        case 'check':
+          children = [h('path', { key: 'a', d: 'M5 12.5l4.2 4.2L19 7' })]
+          break
+        default:
+          children = []
+      }
+      return h('svg', {
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.7,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: 'false',
+      }, children)
     }
-      const localCss = [
-      '.superteam-panel-dialog{overflow-wrap:anywhere}',
-      '.superteam-panel-dialog button{transition:transform 140ms ease,border-color 140ms ease,background-color 140ms ease,box-shadow 140ms ease}',
-      '.superteam-panel-dialog button:not(:disabled):hover{transform:translateY(-1px);box-shadow:0 5px 12px color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}',
-      '.superteam-panel-dialog button:disabled{opacity:.56;cursor:not-allowed}',
-      '.superteam-panel-dialog button:focus-visible,.superteam-panel-dialog input:focus-visible,.superteam-panel-dialog textarea:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
-      '.superteam-panel-dialog [data-section-title]{display:flex;align-items:center;gap:9px}',
-      '.superteam-panel-dialog [data-section-title]:before{content:"";width:4px;height:18px;border-radius:9px;background:var(--dsw-alias-brand-primary);box-shadow:0 0 12px color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,transparent)}',
-      '.superteam-panel-dialog [data-role-grid]>div{transition:transform 160ms ease,border-color 160ms ease,box-shadow 160ms ease}',
-      '.superteam-panel-dialog [data-role-grid]>div:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,var(--dsw-alias-border-l1));box-shadow:0 12px 24px color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}',
-      '.superteam-panel-dialog [data-role-grid]{align-items:stretch}',
-      '@media (max-width:560px){.superteam-panel-dialog{width:calc(100vw - 20px)!important;max-height:92vh!important;padding:13px!important;border-radius:10px!important}.superteam-panel-dialog [data-role-grid]{grid-template-columns:minmax(0,1fr)!important}.superteam-panel-dialog [data-kv]{grid-template-columns:minmax(0,1fr)!important}.superteam-panel-dialog [data-detail-header-actions]{flex-wrap:wrap}.superteam-panel-dialog [data-detail-block]{padding:9px}.superteam-panel-dialog [data-record-range]{overflow-wrap:anywhere}}',
-    ].join('')
+
+    function Badge({ tone = 'neutral', dot = false, children }) {
+      return h('span', { className: `st-badge st-badge--${tone}` },
+        dot ? h('span', { className: 'st-badge-dot', 'aria-hidden': true }) : null,
+        children)
+    }
 
     function apply(ctx) {
       const fallbackText = (key) => zh[key] ?? en[key] ?? key
+      const TOP_TAB_IDS = ['overview', 'team', 'templates', 'watch', 'tasks']
+      const DETAIL_TAB_IDS = ['overview', 'records', 'memory']
 
       async function call(endpoint, payload) {
         const result = await ctx.connection.rpc.call('/superteam', endpoint, payload)
         if (!result || result.ok !== true) {
-          throw new Error(result?.error?.message ?? 'superteam RPC failed')
+          const error = new Error(result?.error?.message ?? 'superteam RPC failed')
+          error.code = result?.error?.code
+          throw error
         }
         return result.value
+      }
+
+      function roleDisplayName(role) {
+        if (!role) return '-'
+        return role.codename ? `${role.codename}（${role.name}）` : role.name
+      }
+
+      function roleShortName(role) {
+        return role?.codename || role?.name || role?.role || '-'
+      }
+
+      async function openRoleChatSession({ role, sessionId = null, workspaceId = null, t = fallbackText }) {
+        const workspaceUi = ctx.get('uiWorkspace')
+        if (!workspaceUi || typeof workspaceUi.openSession !== 'function' || typeof workspaceUi.connectWorkspace !== 'function') {
+          throw new Error(t('roleChatUiUnavailable'))
+        }
+        const lookupPayload = { role }
+        if (workspaceId) lookupPayload.workspace_id = workspaceId
+        else if (sessionId) lookupPayload.sessionId = sessionId
+        else throw new Error(t('roleChatMissingWorkspace'))
+        const lookup = await call('getRoleChat', lookupPayload)
+        if (lookup.activity?.working) {
+          return { status: 'working', lookup }
+        }
+        if (lookup.chat?.session_id) {
+          workspaceUi.openSession(lookup.chat.session_id)
+          return { status: 'opened', chat: lookup.chat, lookup }
+        }
+        const targetWorkspace = lookup.workspace_id ?? workspaceId
+        if (!targetWorkspace) throw new Error(t('roleChatMissingWorkspace'))
+        const newSessionId = await workspaceUi.connectWorkspace(targetWorkspace, { agentPreset: 'superteam-worker' })
+        let bound
+        try {
+          bound = await call('bindRoleChat', { sessionId: newSessionId, role })
+        } catch (error) {
+          if (error?.code === 'superteam/role-chat-busy') {
+            const latest = await call('getRoleChat', lookupPayload)
+            return { status: 'working', lookup: latest }
+          }
+          if (error?.code !== 'superteam/session-not-live') throw error
+          workspaceUi.openSession(newSessionId)
+          await new Promise((resolve) => setTimeout(resolve, 150))
+          bound = await call('bindRoleChat', { sessionId: newSessionId, role })
+        }
+        workspaceUi.openSession(bound.chat.session_id)
+        return { status: 'opened', chat: bound.chat, lookup }
+      }
+
+      function RoleChatGate({ gate, t, onClose, onMessage, onForce }) {
+        const inputRef = React.useRef(null)
+        const [draft, setDraft] = React.useState('')
+        const [notice, setNotice] = React.useState('')
+        const [error, setError] = React.useState('')
+        const [pending, setPending] = React.useState('')
+        const [confirmForce, setConfirmForce] = React.useState(false)
+        React.useEffect(() => {
+          setDraft('')
+          setNotice('')
+          setError('')
+          setPending('')
+          setConfirmForce(false)
+          if (inputRef.current) inputRef.current.focus()
+        }, [gate.key])
+        if (!gate) return null
+        const lookup = gate.lookup ?? {}
+        const person = lookup.role_codename ? `${lookup.role_codename}（${lookup.role_name}）` : lookup.role_name
+        const activeTask = (lookup.activity?.current_tasks ?? [])[0] ?? null
+        const activeWorker = activeTask?.active_worker ?? null
+        const startedAt = activeWorker?.started_at ?? activeWorker?.dispatched_at ?? null
+        const busyLine = [
+          person,
+          t('roleChatBusyPrefix'),
+          activeTask ? `${activeTask.id}${activeTask.title ? ` · ${activeTask.title}` : ''}` : '',
+          activeWorker?.claimant === 'role-seat' ? t('roleChatBusySeat') : '',
+        ].filter(Boolean).join(' ')
+        async function leaveMessage() {
+          const content = draft.trim()
+          if (!content) {
+            setError(t('roleMessageEmpty'))
+            return
+          }
+          setPending('message')
+          setError('')
+          setNotice('')
+          try {
+            await onMessage(content)
+            setDraft('')
+            setNotice(t('roleMessageLeft'))
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err))
+          } finally {
+            setPending('')
+          }
+        }
+        async function forceMeeting() {
+          setPending('force')
+          setError('')
+          try {
+            await onForce()
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err))
+            setPending('')
+            setConfirmForce(false)
+          }
+        }
+        let startedLabel = ''
+        if (startedAt) {
+          try { startedLabel = new Date(startedAt).toLocaleString() } catch { startedLabel = String(startedAt) }
+        }
+        const head = h('div', { className: 'st-gate-head' },
+          h('div', { className: 'st-gate-icon', 'aria-hidden': true }, h(Icon, { name: 'alert', size: 18 })),
+          h('div', { className: 'st-gate-copy' },
+            h('h2', { className: 'st-gate-title' }, t('roleChatBusyTitle')),
+            h('p', { className: 'st-gate-text' }, busyLine),
+            startedLabel ? h('p', { className: 'st-gate-meta' }, `${t('roleChatStartedAt')} ${startedLabel}`) : null,
+            h('p', { className: 'st-gate-hint' }, t('roleChatBusyHint'))))
+        const actions = h('div', { className: 'st-gate-actions' },
+          h('button', {
+            type: 'button',
+            className: 'st-btn st-btn--primary',
+            disabled: Boolean(pending),
+            onClick: () => { void leaveMessage() },
+          }, pending === 'message' ? t('saving') : t('roleMessageSend')),
+          h('button', {
+            type: 'button',
+            className: 'st-btn st-btn--danger',
+            disabled: Boolean(pending),
+            onClick: () => setConfirmForce(true),
+          }, t('roleForceMeeting')))
+        const body = h('div', { className: 'st-gate-body' },
+          notice ? h('p', { className: 'st-gate-notice', role: 'status' }, notice) : null,
+          error ? h('p', { className: 'st-gate-error', role: 'alert' }, error) : null,
+          h('label', { className: 'st-field' },
+            h('span', { className: 'st-label' }, t('roleMessageLabel')),
+            h('textarea', {
+              ref: inputRef,
+              className: 'st-input',
+              value: draft,
+              maxLength: 4000,
+              placeholder: t('roleMessagePlaceholder'),
+              onChange: (event) => { setDraft(event.target.value); setError('') },
+            }),
+            h('span', { className: 'st-help' }, t('roleMessageHelp'))),
+          actions,
+          confirmForce
+            ? h('div', { className: 'st-confirm-card' },
+                h('h3', { className: 'st-confirm-title' }, t('roleForceConfirmTitle')),
+                h('p', { className: 'st-confirm-text' }, t('roleForceConfirmText')),
+                h('div', { className: 'st-confirm-actions' },
+                  h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--danger st-btn--sm',
+                    disabled: Boolean(pending),
+                    onClick: () => { void forceMeeting() },
+                  }, pending === 'force' ? t('roleForceWorking') : t('roleForceConfirmButton')),
+                  h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--secondary st-btn--sm',
+                    disabled: Boolean(pending),
+                    onClick: () => setConfirmForce(false),
+                  }, t('cancel'))))
+            : null)
+        const footer = h('div', { className: 'st-gate-footer' },
+          h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', disabled: Boolean(pending), onClick: onClose }, t('close')))
+        return ReactDOM.createPortal(
+          h('div', {
+            className: 'st-backdrop',
+            style: { zIndex: 10020 },
+            onMouseDown: (event) => { if (event.target === event.currentTarget && !pending) onClose() },
+          }, h('div', {
+            className: 'st-dialog st-dialog--compact st-gate',
+            role: 'dialog',
+            'aria-modal': true,
+            'aria-label': t('roleChatBusyTitle'),
+            tabIndex: -1,
+          }, head, body, footer)),
+          document.body,
+        )
       }
 
       function PanelDock(props) {
         const sessionId = props.sessionId
         const t = typeof props.t === 'function' ? props.t : fallbackText
         const [open, setOpen] = React.useState(false)
-        const [panelDataState, setData] = React.useState(null)
+        const [data, setData] = React.useState(null)
         const [loading, setLoading] = React.useState(false)
         const [error, setError] = React.useState('')
         const [refreshFailed, setRefreshFailed] = React.useState(false)
         const [busy, setBusy] = React.useState('')
         const [notice, setNotice] = React.useState('')
+        const [roleChatGate, setRoleChatGate] = React.useState(null)
+        const [activeTab, setActiveTab] = React.useState('overview')
         const [editing, setEditing] = React.useState(false)
         const [editingRole, setEditingRole] = React.useState(null)
-         const [form, setForm] = React.useState({ role: '', name: '', charter: '', assignable: true, inherit: true, provider: '', modelId: '', effort: '' })
-         const [minutes, setMinutes] = React.useState(60)
-         const [adoptConfirm, setAdoptConfirm] = React.useState(false)
-         const [detailRoleId, setDetailRoleId] = React.useState(null)
-         const [detailTab, setDetailTab] = React.useState('overview')
-         const [detailData, setDetailData] = React.useState(null)
-         const [detailLoading, setDetailLoading] = React.useState(false)
-         const [detailLoadingMore, setDetailLoadingMore] = React.useState('')
-         const [detailError, setDetailError] = React.useState('')
-         const [deleteConfirmRole, setDeleteConfirmRole] = React.useState(null)
-         const panelRef = React.useRef(null)
-         const openButtonRef = React.useRef(null)
-         const wasOpenRef = React.useRef(false)
-         const loadRequestRef = React.useRef(0)
-         const detailRequestRef = React.useRef(0)
-         const detailFetchRef = React.useRef(null)
-         const detailFetchSequenceRef = React.useRef(0)
-         const detailRoleRef = React.useRef(null)
-         const detailTitleRef = React.useRef(null)
-         const detailReturnFocusRef = React.useRef(null)
-         const roleDetailButtonRefs = React.useRef({})
-         const restoreDetailFocusRef = React.useRef(false)
-         const editFocusRef = React.useRef(null)
-         const restoreEditFocusRef = React.useRef(false)
-         const formFirstInputRef = React.useRef(null)
-         const tabRefs = React.useRef({})
-         const tabFocusTargetRef = React.useRef(null)
-         const deleteErrorRef = React.useRef(null)
-         const [deleteError, setDeleteError] = React.useState('')
-         const currentSessionRef = React.useRef(sessionId)
-         const panelDataRef = React.useRef(null)
-         const detailDataRef = React.useRef(null)
-         currentSessionRef.current = sessionId
-         panelDataRef.current = panelDataState
-         detailDataRef.current = detailData
+      const [form, setForm] = React.useState({ role: '', name: '', codename: '', charter: '', assignable: true, inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30 })
+        const [formError, setFormError] = React.useState('')
+        const [modelCatalog, setModelCatalog] = React.useState({ value: null, status: 'idle', error: null })
+        const [minutes, setMinutes] = React.useState(60)
+        const [adoptConfirm, setAdoptConfirm] = React.useState(false)
+        const [detailRoleId, setDetailRoleId] = React.useState(null)
+        const [detailTab, setDetailTab] = React.useState('overview')
+        const [detailData, setDetailData] = React.useState(null)
+        const [detailLoading, setDetailLoading] = React.useState(false)
+        const [detailLoadingMore, setDetailLoadingMore] = React.useState('')
+        const [detailError, setDetailError] = React.useState('')
+        const [deleteConfirmRole, setDeleteConfirmRole] = React.useState(null)
+        const [deleteError, setDeleteError] = React.useState('')
+        const [mainPanelHeight, setMainPanelHeight] = React.useState(null)
+        const [detailPanelHeight, setDetailPanelHeight] = React.useState(null)
+        const [dragOffset, setDragOffset] = React.useState({ x: 0, y: 0 })
+        const [dragging, setDragging] = React.useState(false)
+        const [taskQuery, setTaskQuery] = React.useState('')
+        const [taskStatusFilter, setTaskStatusFilter] = React.useState('all')
+        const [templates, setTemplates] = React.useState(null)
+        const [templatesLoading, setTemplatesLoading] = React.useState(false)
+        const [templatesError, setTemplatesError] = React.useState('')
+        const [templatesCustomError, setTemplatesCustomError] = React.useState('')
+        const [templatePreview, setTemplatePreview] = React.useState(null)
+        const [templatePreviewId, setTemplatePreviewId] = React.useState(null)
+        const [templatePreviewLoading, setTemplatePreviewLoading] = React.useState(false)
+        const [templatePreviewError, setTemplatePreviewError] = React.useState('')
+        const [templateDraft, setTemplateDraft] = React.useState(null)
+        const [templateDraftError, setTemplateDraftError] = React.useState('')
+        const [templateRoleForm, setTemplateRoleForm] = React.useState(null)
+        const [templateRoleError, setTemplateRoleError] = React.useState('')
+        const [templateDeleteConfirmId, setTemplateDeleteConfirmId] = React.useState(null)
+        const [templateNotice, setTemplateNotice] = React.useState('')
+        const [templateActionError, setTemplateActionError] = React.useState('')
+        const [showTemplateBeforeInit, setShowTemplateBeforeInit] = React.useState(false)
+
+        const uidRef = React.useRef(null)
+        if (!uidRef.current) uidRef.current = `st-${Math.random().toString(36).slice(2, 10)}`
+        const uid = uidRef.current
+
+        const panelRef = React.useRef(null)
+        const bodyRef = React.useRef(null)
+        const openButtonRef = React.useRef(null)
+        const wasOpenRef = React.useRef(false)
+        const mainTitleRef = React.useRef(null)
+        const loadRequestRef = React.useRef(0)
+        const detailRequestRef = React.useRef(0)
+        const detailFetchRef = React.useRef(null)
+        const detailFetchSequenceRef = React.useRef(0)
+        const detailRoleRef = React.useRef(null)
+        const detailTitleRef = React.useRef(null)
+        const detailReturnFocusRef = React.useRef(null)
+        const roleDetailButtonRefs = React.useRef({})
+        const restoreDetailFocusRef = React.useRef(false)
+        const editFocusRef = React.useRef(null)
+        const restoreEditFocusRef = React.useRef(false)
+        const formFirstInputRef = React.useRef(null)
+        const formErrorRef = React.useRef(null)
+        const errorRef = React.useRef(null)
+        const detailErrorRef = React.useRef(null)
+        const focusAfterLoadMoreRef = React.useRef(null)
+        const recordsEndRef = React.useRef(null)
+        const memoryEndRef = React.useRef(null)
+        const tickTitleRef = React.useRef(null)
+        const tabRefs = React.useRef({})
+        const tabFocusTargetRef = React.useRef(null)
+        const topTabRefs = React.useRef({})
+        const topTabFocusTargetRef = React.useRef(null)
+        const deleteErrorRef = React.useRef(null)
+        const deleteButtonRef = React.useRef(null)
+        const deleteCancelRef = React.useRef(null)
+        const deleteReturnFocusRef = React.useRef(false)
+        const adoptButtonRef = React.useRef(null)
+        const adoptCancelRef = React.useRef(null)
+        const restoreAdoptFocusRef = React.useRef(false)
+        const currentSessionRef = React.useRef(sessionId)
+        const panelDataRef = React.useRef(null)
+        const detailDataRef = React.useRef(null)
+        const dragRef = React.useRef(null)
+        const lastInitializedRef = React.useRef(null)
+        const taskSearchRef = React.useRef(null)
+        const templateLoadRequestRef = React.useRef(0)
+        const templatePreviewRequestRef = React.useRef(0)
+        currentSessionRef.current = sessionId
+        panelDataRef.current = data
+        detailDataRef.current = detailData
+
+        function clampDragOffset(x, y) {
+          const node = panelRef.current
+          if (!node) return { x, y }
+          const width = node.offsetWidth
+          const height = node.offsetHeight
+          const viewportWidth = window.innerWidth
+          const viewportHeight = window.innerHeight
+          const naturalLeft = (viewportWidth - width) / 2
+          const naturalTop = (viewportHeight - height) / 2
+          const minVisibleX = 96
+          const minTop = 8
+          const minVisibleHeader = 56
+          const minX = minVisibleX - width - naturalLeft
+          const maxX = viewportWidth - minVisibleX - naturalLeft
+          const minY = minTop - naturalTop
+          const maxY = viewportHeight - minVisibleHeader - naturalTop
+          return {
+            x: minX > maxX ? 0 : Math.min(Math.max(x, minX), maxX),
+            y: minY > maxY ? 0 : Math.min(Math.max(y, minY), maxY),
+          }
+        }
+
+        function measureBodyContentHeight() {
+          const body = bodyRef.current
+          const stack = body?.firstElementChild
+          if (!body || !stack) return 0
+          const style = window.getComputedStyle(body)
+          // offsetHeight is layout height (unaffected by the dialog's open animation); the extra pixel avoids a subpixel scrollbar.
+          return stack.offsetHeight + 1 + parseFloat(style.paddingTop || '0') + parseFloat(style.paddingBottom || '0')
+        }
+
+        function beginDrag(event) {
+          if (event.button !== 0 || event.isPrimary === false) return
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+          const target = event.target
+          if (target && typeof target.closest === 'function'
+            && target.closest('.st-header-actions, button, a, input, textarea, select, [role="tab"], [aria-disabled="true"], [data-no-drag]')) return
+          dragRef.current = {
+            pointerId: event.pointerId,
+            clientX: event.clientX,
+            clientY: event.clientY,
+            offsetX: dragOffset.x,
+            offsetY: dragOffset.y,
+            currentX: dragOffset.x,
+            currentY: dragOffset.y,
+          }
+          try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* capture is optional */ }
+          setDragging(true)
+          event.preventDefault()
+        }
+
+        function moveDrag(event) {
+          const drag = dragRef.current
+          if (!drag || drag.pointerId !== event.pointerId) return
+          const next = clampDragOffset(
+            drag.offsetX + event.clientX - drag.clientX,
+            drag.offsetY + event.clientY - drag.clientY,
+          )
+          drag.currentX = next.x
+          drag.currentY = next.y
+          if (panelRef.current) panelRef.current.style.transform = `translate(${next.x}px, ${next.y}px)`
+        }
+
+        function endDrag(event) {
+          const drag = dragRef.current
+          if (!drag || drag.pointerId !== event.pointerId) return
+          const finalOffset = clampDragOffset(drag.currentX, drag.currentY)
+          dragRef.current = null
+          setDragging(false)
+          setDragOffset(finalOffset)
+          try {
+            if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+          } catch { /* capture may already be gone */ }
+        }
+
+        function loseDragCapture() {
+          const drag = dragRef.current
+          if (!drag) return
+          const finalOffset = clampDragOffset(drag.currentX, drag.currentY)
+          dragRef.current = null
+          setDragging(false)
+          setDragOffset(finalOffset)
+        }
 
         const load = React.useCallback(async () => {
           if (!sessionId) {
@@ -451,17 +1547,24 @@ window.__ModuleLoader__.load({
         React.useEffect(() => {
           if (!open) return undefined
           const onKeyDown = (event) => {
-             if (event.key === 'Escape') {
-               if (detailRoleRef.current?.roleId) closeRoleDetail()
-               else closePanel()
-               event.stopPropagation()
-               return
+            if (event.isComposing || event.keyCode === 229) return
+            if (event.key === 'Escape') {
+              if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+              event.stopPropagation()
+              if (event.repeat) return
+              dismissOneLevel()
+              return
             }
             if (event.key !== 'Tab') return
-            const focusable = panelRef.current?.querySelectorAll(
+            const candidates = panelRef.current?.querySelectorAll(
               'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-            )
-            if (!focusable?.length) {
+            ) ?? []
+            const focusable = [...candidates].filter((element) => {
+              if (element.closest('[aria-hidden="true"]')) return false
+              const style = window.getComputedStyle(element)
+              return style.visibility !== 'hidden' && style.display !== 'none'
+            })
+            if (!focusable.length) {
               event.preventDefault()
               panelRef.current?.focus()
               return
@@ -480,39 +1583,59 @@ window.__ModuleLoader__.load({
           }
           window.addEventListener('keydown', onKeyDown)
           return () => window.removeEventListener('keydown', onKeyDown)
-        }, [open])
+        }, [open, busy, editing, adoptConfirm, deleteConfirmRole])
 
         React.useEffect(() => {
           loadRequestRef.current += 1
           setData(null)
           setError('')
-           setLoading(false)
-           setRefreshFailed(false)
-           setBusy('')
-           setNotice('')
-           restoreEditFocusRef.current = false
-           setEditing(false)
-           setEditingRole(null)
-           setAdoptConfirm(false)
-           detailRequestRef.current += 1
-           detailFetchRef.current = null
-           detailRoleRef.current = null
-           setDetailRoleId(null)
-           setDetailTab('overview')
-           setDetailData(null)
-           setDetailLoading(false)
-           setDetailLoadingMore('')
-           setDetailError('')
-           setDeleteError('')
-           setDeleteConfirmRole(null)
-          }, [sessionId])
+          setLoading(false)
+          setRefreshFailed(false)
+          setBusy('')
+          setNotice('')
+          setActiveTab('overview')
+          setMainPanelHeight(null)
+          setDetailPanelHeight(null)
+          setTaskQuery('')
+          setTaskStatusFilter('all')
+          lastInitializedRef.current = null
+          dragRef.current = null
+          setDragging(false)
+          setDragOffset({ x: 0, y: 0 })
+          topTabFocusTargetRef.current = null
+          restoreEditFocusRef.current = false
+          setEditing(false)
+          setEditingRole(null)
+          setFormError('')
+          restoreAdoptFocusRef.current = false
+          setAdoptConfirm(false)
+          detailRequestRef.current += 1
+          detailFetchRef.current = null
+          detailRoleRef.current = null
+          tabFocusTargetRef.current = null
+          setDetailRoleId(null)
+          setDetailTab('overview')
+          setDetailData(null)
+          setDetailLoading(false)
+          setDetailLoadingMore('')
+          setDetailError('')
+          setDeleteError('')
+          restoreDetailFocusRef.current = false
+          deleteReturnFocusRef.current = false
+          setDeleteConfirmRole(null)
+          focusAfterLoadMoreRef.current = null
+        }, [sessionId])
 
-         React.useEffect(() => {
+        React.useEffect(() => {
           if (open) void load()
         }, [open, load])
 
-         React.useEffect(() => {
-           if (!open) {
+        React.useEffect(() => {
+          if (data) lastInitializedRef.current = Boolean(data.initialized)
+        }, [data])
+
+        React.useEffect(() => {
+          if (!open) {
             if (wasOpenRef.current) {
               wasOpenRef.current = false
               openButtonRef.current?.focus()
@@ -522,260 +1645,454 @@ window.__ModuleLoader__.load({
           wasOpenRef.current = true
           panelRef.current?.focus()
           return undefined
-         }, [open])
+        }, [open])
 
-         React.useEffect(() => {
-           if (open && detailRoleId) detailTitleRef.current?.focus()
-         }, [open, detailRoleId])
+        React.useEffect(() => {
+          if (open && detailRoleId) detailTitleRef.current?.focus()
+        }, [open, detailRoleId])
 
-          React.useEffect(() => {
-            if (!detailRoleId && restoreDetailFocusRef.current) {
-              restoreDetailFocusRef.current = false
-              const roleId = detailReturnFocusRef.current?.roleId
-              const trigger = roleId ? roleDetailButtonRefs.current[roleId] : null
-              const focusTarget = trigger?.isConnected ? trigger : panelRef.current
-              focusTarget?.focus?.()
+        React.useEffect(() => {
+          if (!detailRoleId && !busy && restoreDetailFocusRef.current) {
+            restoreDetailFocusRef.current = false
+            const roleId = detailReturnFocusRef.current?.roleId
+            const trigger = roleId ? roleDetailButtonRefs.current[roleId] : null
+            const focusTarget = trigger?.isConnected ? trigger : panelRef.current
+            focusTarget?.focus?.()
+          }
+        }, [detailRoleId, busy])
+
+        React.useEffect(() => {
+          if (editing) formFirstInputRef.current?.focus()
+        }, [editing])
+
+        React.useEffect(() => {
+          if (!editing && !busy && restoreEditFocusRef.current) {
+            restoreEditFocusRef.current = false
+            editFocusRef.current?.focus?.()
+          }
+        }, [editing, busy])
+
+        React.useEffect(() => {
+          if (tabFocusTargetRef.current) {
+            const target = tabFocusTargetRef.current
+            tabFocusTargetRef.current = null
+            tabRefs.current[target]?.focus?.()
+          }
+        }, [detailTab])
+
+        React.useEffect(() => {
+          if (topTabFocusTargetRef.current) {
+            const target = topTabFocusTargetRef.current
+            topTabFocusTargetRef.current = null
+            topTabRefs.current[target]?.focus?.()
+          }
+        }, [activeTab])
+
+        React.useEffect(() => {
+          if (!open) return
+          if (bodyRef.current) bodyRef.current.scrollTop = 0
+        }, [activeTab, detailRoleId, detailTab, open])
+
+        React.useEffect(() => {
+          if (error && panelDataRef.current) errorRef.current?.focus?.()
+        }, [error])
+
+        React.useEffect(() => {
+          if (formError) formErrorRef.current?.focus?.()
+        }, [formError])
+
+        React.useEffect(() => {
+          if (detailError) detailErrorRef.current?.focus?.()
+        }, [detailError])
+
+        React.useEffect(() => {
+          if (detailLoadingMore) return
+          const target = focusAfterLoadMoreRef.current
+          if (!target) return
+          focusAfterLoadMoreRef.current = null
+          const node = target === 'records' ? recordsEndRef.current : memoryEndRef.current
+          node?.focus?.()
+        }, [detailLoadingMore])
+
+        React.useEffect(() => {
+          if (deleteError) deleteErrorRef.current?.focus?.()
+        }, [deleteError])
+
+        React.useEffect(() => {
+          if (deleteConfirmRole) deleteCancelRef.current?.focus?.()
+          else if (deleteReturnFocusRef.current) {
+            deleteReturnFocusRef.current = false
+            deleteButtonRef.current?.focus?.()
+          }
+        }, [deleteConfirmRole])
+
+        React.useEffect(() => {
+          if (adoptConfirm) adoptCancelRef.current?.focus?.()
+          else if (restoreAdoptFocusRef.current) {
+            restoreAdoptFocusRef.current = false
+            adoptButtonRef.current?.focus?.()
+          }
+        }, [adoptConfirm])
+
+        // Measure the tallest tab once when the panel opens, then keep that height.
+        React.useLayoutEffect(() => {
+          if (!open || detailRoleId || !data?.initialized || mainPanelHeight !== null) return
+          const height = measureBodyContentHeight()
+          setMainPanelHeight(height > 0 ? height : 0)
+        }, [open, detailRoleId, data, mainPanelHeight])
+
+        React.useLayoutEffect(() => {
+          if (!open || !detailRoleId || !detailData || detailPanelHeight !== null) return
+          const height = measureBodyContentHeight()
+          setDetailPanelHeight(height > 0 ? height : 0)
+        }, [open, detailRoleId, detailData, detailPanelHeight])
+
+        React.useEffect(() => {
+          if (!open) return undefined
+          const clamp = () => {
+            setDragOffset((previous) => {
+              const next = clampDragOffset(previous.x, previous.y)
+              return next.x === previous.x && next.y === previous.y ? previous : next
+            })
+          }
+          clamp()
+          window.addEventListener('resize', clamp)
+          return () => window.removeEventListener('resize', clamp)
+        }, [open, mainPanelHeight, detailPanelHeight, detailRoleId, data?.initialized, detailData])
+
+        function openPanel() {
+          resetTemplateInteraction()
+          setOpen(true)
+          setData(null)
+          setNotice('')
+          setError('')
+          setFormError('')
+          setRefreshFailed(false)
+          setMainPanelHeight(null)
+          setDetailPanelHeight(null)
+          setTaskQuery('')
+          setTaskStatusFilter('all')
+          dragRef.current = null
+          setDragging(false)
+          setDragOffset({ x: 0, y: 0 })
+        }
+
+        // The header Close button and the backdrop dismiss the whole panel.
+        function closePanel() {
+          if (busy) return
+          resetTemplateInteraction()
+          setRoleChatGate(null)
+          detailRequestRef.current += 1
+          detailFetchRef.current = null
+          detailRoleRef.current = null
+          tabFocusTargetRef.current = null
+          topTabFocusTargetRef.current = null
+          setOpen(false)
+          setDetailRoleId(null)
+          setDetailTab('overview')
+          setDetailData(null)
+          setDetailLoading(false)
+          setDetailLoadingMore('')
+          setDetailError('')
+          setDeleteError('')
+          restoreDetailFocusRef.current = false
+          deleteReturnFocusRef.current = false
+          setDeleteConfirmRole(null)
+          restoreEditFocusRef.current = false
+          setEditing(false)
+          setEditingRole(null)
+          setFormError('')
+          restoreAdoptFocusRef.current = false
+          setAdoptConfirm(false)
+          setNotice('')
+          setError('')
+          setRefreshFailed(false)
+          focusAfterLoadMoreRef.current = null
+          setMainPanelHeight(null)
+          setDetailPanelHeight(null)
+          setTaskQuery('')
+          setTaskStatusFilter('all')
+          dragRef.current = null
+          setDragging(false)
+          setDragOffset({ x: 0, y: 0 })
+        }
+
+        // Escape unwinds one layer at a time: confirmation, detail, edit, adoption, then panel.
+        function dismissOneLevel() {
+          if (busy) return
+          if (detailRoleRef.current?.roleId) {
+            if (deleteConfirmRole) {
+              deleteReturnFocusRef.current = true
+              setDeleteConfirmRole(null)
+              return
             }
-          }, [detailRoleId])
+            closeRoleDetail()
+            return
+          }
+          if (editing) {
+            cancelEditing()
+            return
+          }
+          if (adoptConfirm) {
+            restoreAdoptFocusRef.current = true
+            setAdoptConfirm(false)
+            return
+          }
+          if (templateDeleteConfirmId) {
+            setTemplateDeleteConfirmId(null)
+            return
+          }
+          if (templateRoleForm) {
+            cancelTemplateRoleForm()
+            return
+          }
+          if (templateDraft) {
+            cancelTemplateDraft()
+            return
+          }
+          if (templatePreview) {
+            clearTemplatePreview()
+            return
+          }
+          if (showTemplateBeforeInit) {
+            setShowTemplateBeforeInit(false)
+            setActiveTab('overview')
+            return
+          }
+          closePanel()
+        }
 
-         React.useEffect(() => {
-           if (editing) formFirstInputRef.current?.focus()
-           else if (restoreEditFocusRef.current) {
-             restoreEditFocusRef.current = false
-             editFocusRef.current?.focus?.()
-           }
-         }, [editing])
+        function openRoleDetail(role) {
+          if (!role?.role) return
+          const roleId = role.role
+          detailReturnFocusRef.current = { roleId, node: roleDetailButtonRefs.current[roleId] ?? document.activeElement }
+          detailFetchRef.current = null
+          detailRoleRef.current = { roleId, requestId: ++detailRequestRef.current }
+          setDetailRoleId(roleId)
+          setDetailTab('overview')
+          setDetailData(null)
+          setDetailPanelHeight(null)
+          setDetailError('')
+          setDeleteError('')
+          deleteReturnFocusRef.current = false
+          setDeleteConfirmRole(null)
+          focusAfterLoadMoreRef.current = null
+          void loadRoleDetail(roleId, { requestId: detailRoleRef.current.requestId })
+        }
 
-         React.useEffect(() => {
-           if (tabFocusTargetRef.current) {
-             const target = tabFocusTargetRef.current
-             tabFocusTargetRef.current = null
-             tabRefs.current[target]?.focus?.()
-           }
-         }, [detailTab])
+        function closeRoleDetail() {
+          detailRequestRef.current += 1
+          detailFetchRef.current = null
+          detailRoleRef.current = null
+          tabFocusTargetRef.current = null
+          restoreDetailFocusRef.current = true
+          setDetailRoleId(null)
+          setDetailTab('overview')
+          setDetailData(null)
+          setDetailPanelHeight(null)
+          setDetailError('')
+          setDetailLoading(false)
+          setDetailLoadingMore('')
+          setDeleteError('')
+          deleteReturnFocusRef.current = false
+          setDeleteConfirmRole(null)
+          focusAfterLoadMoreRef.current = null
+        }
 
-         React.useEffect(() => {
-           if (deleteError) deleteErrorRef.current?.focus?.()
-         }, [deleteError])
+        function detailRequestIsCurrent(roleId, requestId) {
+          return requestId === detailRequestRef.current
+            && currentSessionRef.current === sessionId
+            && detailRoleRef.current?.roleId === roleId
+            && detailRoleRef.current?.requestId === requestId
+        }
 
-        const data = panelDataState?.session_id === sessionId ? panelDataState : null
+        function detailResultWithOffsets(result) {
+          return {
+            ...result,
+            records: result.records ? {
+              ...result.records,
+              next_offset: (result.records.offset ?? 0) + (result.records.items?.length ?? 0),
+            } : result.records,
+            memory: result.memory ? {
+              ...result.memory,
+              next_offset: (result.memory.offset ?? 0) + (result.memory.content?.length ?? 0),
+            } : result.memory,
+          }
+        }
 
-         function openPanel() {
-           setOpen(true)
-           setNotice('')
-         }
-
-         function closePanel() {
-           detailRequestRef.current += 1
-           detailFetchRef.current = null
-           detailRoleRef.current = null
-           setOpen(false)
-           setDetailRoleId(null)
-           setDetailData(null)
-           setDetailLoading(false)
-           setDetailLoadingMore('')
-           setDeleteError('')
-         }
-
-          function openRoleDetail(role) {
-            if (!role?.role) return
-            const roleId = role.role
-            detailReturnFocusRef.current = {
-              roleId,
-              node: roleDetailButtonRefs.current[roleId] ?? document.activeElement,
+        async function loadRoleDetail(roleId, options = {}) {
+          if (!sessionId || !roleId) return
+          if (detailFetchRef.current) return
+          const requestId = options.requestId ?? detailRoleRef.current?.requestId ?? ++detailRequestRef.current
+          const appendRecords = options.appendRecords === true
+          const appendMemory = options.appendMemory === true
+          const currentDetail = detailDataRef.current
+          const recordsOffset = options.recordsOffset ?? (appendRecords ? currentDetail?.records?.next_offset ?? ((currentDetail?.records?.offset ?? 0) + (currentDetail?.records?.items?.length ?? 0)) : 0)
+          const memoryOffset = options.memoryOffset ?? (appendMemory ? currentDetail?.memory?.next_offset ?? ((currentDetail?.memory?.offset ?? 0) + (currentDetail?.memory?.content?.length ?? 0)) : 0)
+          const fetchId = ++detailFetchSequenceRef.current
+          detailFetchRef.current = { roleId, requestId, fetchId }
+          if (!appendRecords && !appendMemory) {
+            setDetailLoading(true)
+            setDetailError('')
+          } else {
+            setDetailLoadingMore(appendRecords ? 'records' : 'memory')
+            setDetailError('')
+          }
+          try {
+            const result = await call('getRoleDetail', {
+              sessionId,
+              role: roleId,
+              records_offset: recordsOffset,
+              records_limit: 20,
+              memory_offset: memoryOffset,
+              memory_limit: 12000,
+            })
+            if (!detailRequestIsCurrent(roleId, requestId) || detailFetchRef.current?.fetchId !== fetchId) return
+            const normalizedResult = detailResultWithOffsets(result)
+            if (appendRecords && currentDetail) {
+              const seenRecordIds = new Set((currentDetail.records?.items ?? []).map((record) => record.id))
+              const appendedRecords = (normalizedResult.records?.items ?? []).filter((record) => !seenRecordIds.has(record.id))
+              setDetailData({
+                ...normalizedResult,
+                records: {
+                  ...normalizedResult.records,
+                  items: [...(currentDetail.records?.items ?? []), ...appendedRecords],
+                  offset: currentDetail.records?.offset ?? 0,
+                  next_offset: normalizedResult.records?.next_offset ?? recordsOffset,
+                },
+                memory: currentDetail.memory,
+              })
+            } else if (appendMemory && currentDetail) {
+              setDetailData({
+                ...currentDetail,
+                ...normalizedResult,
+                records: currentDetail.records,
+                memory: {
+                  ...normalizedResult.memory,
+                  content: `${currentDetail.memory?.content ?? ''}${normalizedResult.memory?.content ?? ''}`,
+                  offset: 0,
+                  next_offset: normalizedResult.memory?.next_offset ?? memoryOffset,
+                },
+              })
+            } else {
+              setDetailData(normalizedResult)
             }
-           detailFetchRef.current = null
-           detailRoleRef.current = { roleId, requestId: ++detailRequestRef.current }
-           setDetailRoleId(roleId)
-           setDetailTab('overview')
-           setDetailData(null)
-           setDetailError('')
-           setDeleteError('')
-           setDeleteConfirmRole(null)
-           void loadRoleDetail(roleId, { requestId: detailRoleRef.current.requestId })
-         }
+          } catch (err) {
+            if (detailRequestIsCurrent(roleId, requestId)) {
+              focusAfterLoadMoreRef.current = null
+              setDetailError(err instanceof Error ? err.message : String(err))
+            }
+          } finally {
+            if (detailRequestIsCurrent(roleId, requestId) && detailFetchRef.current?.fetchId === fetchId) {
+              if (!appendRecords && !appendMemory) setDetailLoading(false)
+              setDetailLoadingMore('')
+              detailFetchRef.current = null
+            }
+          }
+        }
 
-         function closeRoleDetail() {
-           detailRequestRef.current += 1
-           detailFetchRef.current = null
-           detailRoleRef.current = null
-           restoreDetailFocusRef.current = true
-           setDetailRoleId(null)
-           setDetailData(null)
-           setDetailError('')
-           setDeleteError('')
-           setDetailLoading(false)
-           setDetailLoadingMore('')
-           setDeleteConfirmRole(null)
-         }
+        async function deleteRole(roleId) {
+          if (!sessionId || !roleId) return
+          setBusy('deleteRole')
+          setError('')
+          setNotice('')
+          setDeleteError('')
+          try {
+            const result = await call('deleteRole', { sessionId, role: roleId })
+            if (currentSessionRef.current !== sessionId) return
+            setData(result.panel)
+            if (editingRole === roleId) {
+              restoreEditFocusRef.current = false
+              setEditing(false)
+              setEditingRole(null)
+              setFormError('')
+            }
+            closeRoleDetail()
+            setActiveTab('team')
+            setNotice(t('roleDeleted'))
+          } catch (err) {
+            if (currentSessionRef.current === sessionId) setDeleteError(err instanceof Error ? err.message : String(err))
+          } finally {
+            if (currentSessionRef.current === sessionId) setBusy('')
+          }
+        }
 
-         function detailRequestIsCurrent(roleId, requestId) {
-           return requestId === detailRequestRef.current
-             && currentSessionRef.current === sessionId
-             && detailRoleRef.current?.roleId === roleId
-             && detailRoleRef.current?.requestId === requestId
-         }
+        function changeField(key, value) {
+          setForm((previous) => ({ ...previous, [key]: value }))
+          setFormError('')
+        }
 
-         function detailResultWithOffsets(result) {
-           return {
-             ...result,
-             records: result.records ? {
-               ...result.records,
-               next_offset: (result.records.offset ?? 0) + (result.records.items?.length ?? 0),
-             } : result.records,
-             memory: result.memory ? {
-               ...result.memory,
-               next_offset: (result.memory.offset ?? 0) + (result.memory.content?.length ?? 0),
-             } : result.memory,
-           }
-         }
-
-         async function loadRoleDetail(roleId, options = {}) {
-           if (!sessionId || !roleId) return
-           if (detailFetchRef.current) return
-           const requestId = options.requestId ?? detailRoleRef.current?.requestId ?? ++detailRequestRef.current
-           const appendRecords = options.appendRecords === true
-           const appendMemory = options.appendMemory === true
-           const currentDetail = detailDataRef.current
-           const recordsOffset = options.recordsOffset ?? (appendRecords ? currentDetail?.records?.next_offset ?? ((currentDetail?.records?.offset ?? 0) + (currentDetail?.records?.items?.length ?? 0)) : 0)
-           const memoryOffset = options.memoryOffset ?? (appendMemory ? currentDetail?.memory?.next_offset ?? ((currentDetail?.memory?.offset ?? 0) + (currentDetail?.memory?.content?.length ?? 0)) : 0)
-           const fetchId = ++detailFetchSequenceRef.current
-           detailFetchRef.current = { roleId, requestId, fetchId }
-           if (!appendRecords && !appendMemory) {
-             setDetailLoading(true)
-             setDetailError('')
-           } else {
-             setDetailLoadingMore(appendRecords ? 'records' : 'memory')
-             setDetailError('')
-           }
-           try {
-             const result = await call('getRoleDetail', {
-               sessionId,
-               role: roleId,
-               records_offset: recordsOffset,
-               records_limit: 20,
-               memory_offset: memoryOffset,
-               memory_limit: 12000,
-             })
-             if (!detailRequestIsCurrent(roleId, requestId) || detailFetchRef.current?.fetchId !== fetchId) return
-             const normalizedResult = detailResultWithOffsets(result)
-             if (appendRecords && currentDetail) {
-               const seenRecordIds = new Set((currentDetail.records?.items ?? []).map((record) => record.id))
-               const appendedRecords = (normalizedResult.records?.items ?? []).filter((record) => !seenRecordIds.has(record.id))
-               setDetailData({
-                 ...normalizedResult,
-                 records: {
-                   ...normalizedResult.records,
-                   items: [...(currentDetail.records?.items ?? []), ...appendedRecords],
-                   offset: currentDetail.records?.offset ?? 0,
-                   next_offset: normalizedResult.records?.next_offset ?? recordsOffset,
-                 },
-                 memory: currentDetail.memory,
-               })
-             } else if (appendMemory && currentDetail) {
-               setDetailData({
-                 ...currentDetail,
-                 ...normalizedResult,
-                 records: currentDetail.records,
-                 memory: {
-                   ...normalizedResult.memory,
-                   content: `${currentDetail.memory?.content ?? ''}${normalizedResult.memory?.content ?? ''}`,
-                   offset: 0,
-                   next_offset: normalizedResult.memory?.next_offset ?? memoryOffset,
-                 },
-               })
-             } else {
-               setDetailData(normalizedResult)
-             }
-           } catch (err) {
-             if (detailRequestIsCurrent(roleId, requestId)) setDetailError(err instanceof Error ? err.message : String(err))
-           } finally {
-             if (detailRequestIsCurrent(roleId, requestId) && detailFetchRef.current?.fetchId === fetchId) {
-               if (!appendRecords && !appendMemory) setDetailLoading(false)
-               setDetailLoadingMore('')
-               detailFetchRef.current = null
-             }
-           }
-         }
-
-          async function deleteRole(roleId) {
-           if (!sessionId || !roleId) return
-           setBusy('deleteRole')
-            setError('')
-            setNotice('')
-            setDeleteError('')
-           try {
-             const result = await call('deleteRole', { sessionId, role: roleId })
-             if (currentSessionRef.current !== sessionId) return
-             setData(result.panel)
-             closeRoleDetail()
-             setNotice(t('roleDeleted'))
-            } catch (err) {
-              if (currentSessionRef.current === sessionId) setDeleteError(err instanceof Error ? err.message : String(err))
-           } finally {
-             if (currentSessionRef.current === sessionId) setBusy('')
-           }
-         }
-
-         function changeField(key, value) {
-           setForm((previous) => ({ ...previous, [key]: value }))
-         }
-
-         function beginEdit(role) {
-           editFocusRef.current = document.activeElement
-           restoreEditFocusRef.current = false
-           setEditing(true)
+        function beginEdit(role) {
+          editFocusRef.current = document.activeElement
+          restoreEditFocusRef.current = false
+          setEditing(true)
           setEditingRole(role.role)
           setError('')
           setNotice('')
+          setFormError('')
           setAdoptConfirm(false)
           setForm({
             role: role.role,
             name: role.name,
+            codename: role.codename ?? '',
             charter: role.charter,
             assignable: role.assignable,
             inherit: !role.model,
             provider: role.model?.provider ?? '',
             modelId: role.model?.model ?? '',
             effort: role.model?.reasoning_effort ?? '',
+            wakeEnabled: Boolean(role.wake?.enabled),
+            wakeMinutes: role.wake?.every_minutes ?? 30,
           })
         }
 
-         function beginNew() {
-           editFocusRef.current = document.activeElement
-           restoreEditFocusRef.current = false
-           setEditing(true)
+        function beginNew() {
+          editFocusRef.current = document.activeElement
+          restoreEditFocusRef.current = false
+          setEditing(true)
           setEditingRole(null)
           setError('')
           setNotice('')
+          setFormError('')
           setAdoptConfirm(false)
-           setForm({ role: '', name: '', charter: '', assignable: true, inherit: true, provider: '', modelId: '', effort: '' })
-         }
+          setForm({ role: '', name: '', codename: '', charter: '', assignable: true, inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30 })
+        }
 
-         function cancelEditing() {
-           restoreEditFocusRef.current = true
-           setEditing(false)
-         }
+        function cancelEditing() {
+          restoreEditFocusRef.current = true
+          setEditing(false)
+          setFormError('')
+        }
 
         async function saveRole() {
-          if (!sessionId) { setError(t('sessionMissing')); return }
+          if (!sessionId) { setFormError(t('sessionMissing')); return }
           const roleId = form.role.trim()
-          if (!/^[a-z][a-z0-9_-]{0,31}$/.test(roleId)) { setError(t('invalidRoleId')); return }
-          if (!form.name.trim() || !form.charter.trim()) { setError(t('requiredRole')); return }
+          if (!/^[a-z][a-z0-9_-]{0,31}$/.test(roleId)) { setFormError(t('invalidRoleId')); return }
+          if (!form.name.trim() || !form.charter.trim()) { setFormError(t('requiredRole')); return }
           const isPmRole = roleId === 'pm'
+          if (!isPmRole && form.wakeEnabled) {
+            const minutes = Number(form.wakeMinutes)
+            if (!Number.isInteger(minutes) || minutes < 5 || minutes > 1440) {
+              setFormError(t('roleWakeEveryInvalid'))
+              return
+            }
+          }
           const payload = {
             sessionId,
             role: roleId,
             name: form.name.trim(),
+            codename: form.codename.trim(),
             charter: form.charter.trim(),
             assignable: isPmRole ? false : Boolean(form.assignable),
+            wake_enabled: isPmRole ? false : Boolean(form.wakeEnabled),
+            wake_every_minutes: Number(form.wakeMinutes),
           }
           if (form.inherit) {
             payload.clear_model = true
           } else {
             const provider = form.provider.trim()
             const modelId = form.modelId.trim()
-            if (!provider || !modelId) { setError(t('requiredModel')); return }
+            if (!provider || !modelId) { setFormError(t('requiredModel')); return }
             payload.model = {
               provider,
               model: modelId,
@@ -784,17 +2101,22 @@ window.__ModuleLoader__.load({
             payload.clear_model = false
           }
           setBusy('saveRole')
-          setError('')
+          setFormError('')
           setNotice('')
           try {
-             const result = await call('saveRole', payload)
-             if (currentSessionRef.current !== sessionId) return
-             setData(result.panel)
-             restoreEditFocusRef.current = true
-             setEditing(false)
+            const result = await call('saveRole', payload)
+            if (currentSessionRef.current !== sessionId) return
+            setData(result.panel)
+            restoreEditFocusRef.current = true
+            setEditing(false)
+            setFormError('')
             if (result.title && result.title.applied === false) setNotice(t('titleNotApplied'))
           } catch (err) {
-            if (currentSessionRef.current === sessionId) setError(err instanceof Error ? err.message : String(err))
+            if (currentSessionRef.current === sessionId) {
+              if (err?.code === 'superteam/role-chat-required') setFormError(t('roleWakeNeedsChat'))
+              else if (err?.code === 'superteam/codename-in-use') setFormError(t('roleCodenameInUse'))
+              else setFormError(err instanceof Error ? err.message : String(err))
+            }
           } finally {
             if (currentSessionRef.current === sessionId) setBusy('')
           }
@@ -809,6 +2131,8 @@ window.__ModuleLoader__.load({
             const result = await call('bind', { sessionId })
             if (currentSessionRef.current !== sessionId) return
             setData(result.panel)
+            if (result.title && result.title.applied === false) setNotice(t('titleNotApplied'))
+            mainTitleRef.current?.focus?.()
           } catch (err) {
             if (currentSessionRef.current === sessionId) setError(err instanceof Error ? err.message : String(err))
           } finally {
@@ -825,7 +2149,10 @@ window.__ModuleLoader__.load({
             const result = await call('adopt', { sessionId, confirm: true })
             if (currentSessionRef.current !== sessionId) return
             setData(result.panel)
+            restoreAdoptFocusRef.current = false
             setAdoptConfirm(false)
+            if (result.title && result.title.applied === false) setNotice(t('titleNotApplied'))
+            mainTitleRef.current?.focus?.()
           } catch (err) {
             if (currentSessionRef.current === sessionId) setError(err instanceof Error ? err.message : String(err))
           } finally {
@@ -841,13 +2168,14 @@ window.__ModuleLoader__.load({
             if (!Number.isInteger(n) || n < 1 || n > 10080) { setError(t('minutesInvalid')); return }
             payload.every_minutes = n
           }
-          setBusy('tick')
+          setBusy(action === 'ensure' ? 'tick:ensure' : action === 'pause' ? 'tick:pause' : 'tick:disable')
           setError('')
           setNotice('')
           try {
             const result = await call('setTick', payload)
             if (currentSessionRef.current !== sessionId) return
             setData(result.panel)
+            tickTitleRef.current?.focus?.()
           } catch (err) {
             if (currentSessionRef.current === sessionId) setError(err instanceof Error ? err.message : String(err))
           } finally {
@@ -855,17 +2183,42 @@ window.__ModuleLoader__.load({
           }
         }
 
-        const trigger = h('div', { style: styles.dock, 'aria-hidden': open ? 'true' : undefined },
-          h('button', {
-            ref: openButtonRef,
-            type: 'button',
-            style: styles.pill,
-            onClick: openPanel,
-            disabled: open,
-            'aria-haspopup': 'dialog',
-            'aria-expanded': open,
-          }, t('open')))
-        if (!open) return trigger
+        function switchTab(tabId) {
+          if (busy || editing || adoptConfirm) return
+          setError('')
+          if (tabId === activeTab) return
+          topTabFocusTargetRef.current = tabId
+          setActiveTab(tabId)
+        }
+
+        function moveTopTab(event, tabId) {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+          event.preventDefault()
+          const currentIndex = TOP_TAB_IDS.indexOf(tabId)
+          const nextIndex = event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? TOP_TAB_IDS.length - 1
+              : (currentIndex + (event.key === 'ArrowRight' ? 1 : -1) + TOP_TAB_IDS.length) % TOP_TAB_IDS.length
+          switchTab(TOP_TAB_IDS[nextIndex])
+        }
+
+        function moveDetailTab(event, tabId) {
+          if (busy || deleteConfirmRole) return
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+          event.preventDefault()
+          const currentIndex = DETAIL_TAB_IDS.indexOf(tabId)
+          const nextIndex = event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? DETAIL_TAB_IDS.length - 1
+              : (currentIndex + (event.key === 'ArrowRight' ? 1 : -1) + DETAIL_TAB_IDS.length) % DETAIL_TAB_IDS.length
+          const nextTab = DETAIL_TAB_IDS[nextIndex]
+          tabFocusTargetRef.current = nextTab
+          focusAfterLoadMoreRef.current = null
+          setDetailTab(nextTab)
+          setDetailError('')
+        }
 
         function statusLabel(status) {
           switch (status) {
@@ -879,319 +2232,3475 @@ window.__ModuleLoader__.load({
           }
         }
 
+        function statusTone(status) {
+          switch (status) {
+            case 'active':
+            case 'delivering':
+            case 'ready_delivery': return 'accent'
+            case 'needs_human': return 'warn'
+            case 'delivered': return 'success'
+            default: return 'neutral'
+          }
+        }
+
+        function focusRank(task) {
+          switch (task.status) {
+            case 'needs_human': return 0
+            case 'active': return 1
+            case 'delivering': return 2
+            case 'ready_delivery': return 3
+            case 'pending': return 4
+            default: return 5
+          }
+        }
+
+        function activityLabel(activity) {
+          switch (activity?.status) {
+            case 'working': return t('activityWorking')
+            case 'waiting': return t('activityWaiting')
+            default: return t('activityIdle')
+          }
+        }
+
+        function activityTone(activity) {
+          switch (activity?.status) {
+            case 'working': return 'success'
+            case 'waiting': return 'warn'
+            default: return 'neutral'
+          }
+        }
+
+        function outcomeLabel(outcome) {
+          switch (outcome) {
+            case 'done': return t('outcomeDone')
+            case 'changes': return t('outcomeChanges')
+            case 'blocked': return t('outcomeBlocked')
+            case 'retry': return t('outcomeRetry')
+            case 'delivered': return t('outcomeDelivered')
+            default: return outcome ?? '-'
+          }
+        }
+
+        function outcomeTone(outcome) {
+          switch (outcome) {
+            case 'done':
+            case 'delivered': return 'success'
+            case 'changes':
+            case 'retry': return 'warn'
+            case 'blocked': return 'error'
+            default: return 'neutral'
+          }
+        }
+
+        function priorityLabel(priority) {
+          switch (priority) {
+            case 'high': return t('priorityHigh')
+            case 'low': return t('priorityLow')
+            default: return t('priorityNormal')
+          }
+        }
+
         function nextRunLabel(value) {
           if (!value) return '-'
           try { return new Date(value).toLocaleString() } catch { return String(value) }
         }
 
-         function displayName(roleId) {
-           const role = data?.roles?.find((candidate) => candidate.role === roleId)
-           return role ? role.name : (roleId ?? '-')
-         }
+        function dateLabel(value) {
+          if (!value) return '-'
+          try { return new Date(value).toLocaleString() } catch { return String(value) }
+        }
 
-         function activityLabel(activity) {
-           switch (activity?.status) {
-             case 'working': return t('activityWorking')
-             case 'waiting': return t('activityWaiting')
-             default: return t('activityIdle')
-           }
-         }
+        function displayName(roleId) {
+          const role = data?.roles?.find((candidate) => candidate.role === roleId)
+          return role ? roleDisplayName(role) : (roleId ?? '-')
+        }
 
-         function dateLabel(value) {
-           if (!value) return '-'
-           try { return new Date(value).toLocaleString() } catch { return String(value) }
-         }
+        function roleMemoryStat(roleId) {
+          return (data?.memory ?? []).find((item) => item.role === roleId) ?? null
+        }
 
-         const detailRole = detailData?.role ?? data?.roles?.find((role) => role.role === detailRoleId)
+        function memoryNeedsCompaction(chars) {
+          const warn = data?.settings?.memoryWarnChars
+          return Number.isFinite(warn) && Number(chars) > warn
+        }
 
-         const body = []
-          body.push(h('div', { style: detailRoleId ? styles.detailHeader : styles.header },
-            detailRoleId
-              ? h('div', { style: styles.detailHeaderMain },
-                h('button', { type: 'button', style: styles.btn, onClick: closeRoleDetail, disabled: Boolean(busy) }, `← ${t('back')}`),
-                h('h2', { ref: detailTitleRef, tabIndex: -1, style: styles.detailTitle }, detailRole?.name ?? detailRoleId),
-                h('div', { style: styles.muted }, detailRoleId))
-             : h('div', { style: styles.headingGroup },
-                 h('div', { style: styles.brandMark, 'aria-hidden': true }, 'ST'),
-                 h('div', { style: styles.headerMain },
-                   h('h2', { style: styles.title }, t('title')),
-                   h('div', { style: styles.muted }, data?.initialized ? `${t('project')}: ${data.project?.name ?? '-'} · ${t('workspace')}: ${data.workspace ?? '-'}` : (data?.workspace ?? '')))),
-            h('div', { style: styles.headerActions, 'data-detail-header-actions': true },
-              detailRoleId
-                ? h('button', { type: 'button', style: styles.btn, onClick: () => { if (detailRoleId) { const requestId = ++detailRequestRef.current; detailRoleRef.current = { roleId: detailRoleId, requestId }; void loadRoleDetail(detailRoleId, { requestId }) } }, disabled: Boolean(busy) || detailLoading || Boolean(detailLoadingMore) }, t('refresh'))
-                : h('button', { type: 'button', style: styles.btn, onClick: () => { void load() }, disabled: Boolean(busy) || loading }, t('refresh')),
-              h('button', { type: 'button', style: styles.btn, onClick: closePanel }, t('close')))))
+        function clearTaskFilters() {
+          setTaskQuery('')
+          setTaskStatusFilter('all')
+          taskSearchRef.current?.focus?.()
+        }
 
-        if (loading) body.push(h('div', { style: styles.muted }, t('loading')))
-        if (error) body.push(h('div', { style: styles.notice, role: 'alert' }, error))
-        if (!data && !loading && error) body.push(h('div', { style: styles.muted }, t('loadFailed')))
-        if (refreshFailed && data) body.push(h('div', { style: styles.info, role: 'status' }, t('refreshFailedStale')))
-        if (notice) body.push(h('div', { style: styles.info }, notice))
+        function taskMatchesQuery(task, query) {
+          if (!query) return true
+          const haystack = [
+            task.id,
+            task.title,
+            task.question,
+            statusLabel(task.status),
+            task.current_role ? displayName(task.current_role) : '',
+            task.priority ? priorityLabel(task.priority) : '',
+          ].map((value) => String(value ?? '')).join(' ').toLowerCase()
+          return haystack.includes(query)
+        }
 
-        const roleModelFields = form.inherit ? null : [
-          h('div', { key: 'provider', style: styles.field },
-            h('label', { style: styles.label }, t('provider'),
-              h('input', { type: 'text', style: styles.input, value: form.provider, onChange: (event) => changeField('provider', event.target.value), placeholder: 'commandcode' }))),
-          h('div', { key: 'model', style: styles.field },
-            h('label', { style: styles.label }, t('modelId'),
-              h('input', { type: 'text', style: styles.input, value: form.modelId, onChange: (event) => changeField('modelId', event.target.value), placeholder: 'deepseek/deepseek-v4.1-flash' }))),
-          h('div', { key: 'effort', style: styles.field },
-            h('label', { style: styles.label }, t('effort'),
-              h('input', { type: 'text', style: styles.input, value: form.effort, onChange: (event) => changeField('effort', event.target.value), placeholder: 'high' }))),
-        ]
+        function initialFor(name, fallback) {
+          const text = String(name || fallback || '?').trim()
+          const chars = Array.from(text)
+          return (chars[0] || '?').toUpperCase()
+        }
 
-         if (detailRoleId) {
+        function metaItem(label, value) {
+          return h('div', { className: 'st-meta-item' },
+            h('span', { className: 'st-meta-label' }, label),
+            h('span', { className: 'st-meta-value' }, value))
+        }
+
+        function statTile(label, value, tone, key) {
+          return h('div', { key, className: 'st-stat' },
+            h('span', { className: 'st-stat-label' }, label),
+            h('span', { className: `st-stat-value${tone ? ` st-text-${tone}` : ''}` }, String(value)))
+        }
+
+        function emptyState(options) {
+          const { icon, title, text, action, large, role } = options
+          return h('div', { className: `st-empty${large ? ' st-empty--large' : ''}`, role },
+            icon ? h('div', { className: 'st-empty-icon', 'aria-hidden': true }, h(Icon, { name: icon, size: large ? 22 : 18 })) : null,
+            h('h3', { className: 'st-empty-title' }, title),
+            text ? h('div', { className: 'st-empty-text' }, text) : null,
+            action || null)
+        }
+
+        function banner(tone, icon, text, key) {
+          return h('div', { key, className: `st-banner st-banner--${tone}`, role: tone === 'neutral' ? undefined : 'status' },
+            h(Icon, { name: icon, size: 15 }),
+            h('span', {}, text))
+        }
+
+        function readOnlyText(allowAdopt, withLabel) {
+          return h(React.Fragment, null,
+            h('span', { className: 'st-banner-line' }, withLabel ? `${t('readOnly')} · ${t('readOnlyHint')}` : t('readOnlyHint')),
+            h('span', { className: 'st-banner-line' }, allowAdopt ? t('readOnlyAdoptHint') : t('readOnlyNoAdoptHint')))
+        }
+
+        function renderTaskFocusItem(task) {
+          return h('div', { key: task.id, className: 'st-focus-item' },
+            h('div', { className: 'st-item-head' },
+              h('div', { className: 'st-item-title' },
+                h('span', { className: 'st-id' }, task.id ?? '-'),
+                h('span', {}, task.title || '-')),
+              h(Badge, { tone: statusTone(task.status), dot: true }, statusLabel(task.status))),
+            h('div', { className: 'st-item-meta' },
+              task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
+              task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
+              task.priority && task.priority !== 'normal' ? h('span', {}, priorityLabel(task.priority)) : null),
+            task.question ? h('div', { className: 'st-task-question' },
+              h(Icon, { name: 'alert', size: 14 }),
+              h('span', {}, task.question)) : null)
+        }
+
+        function renderTaskRow(task) {
+          return h('div', { key: task.id, className: 'st-task-row' },
+            h('div', { className: 'st-item-head' },
+              h('div', { className: 'st-item-title' },
+                h('span', { className: 'st-id' }, task.id ?? '-'),
+                h('span', {}, task.title || '-'),
+                task.priority === 'high'
+                  ? h(Badge, { tone: 'warn' }, t('priorityHigh'))
+                  : task.priority === 'low' ? h(Badge, { tone: 'neutral' }, t('priorityLow')) : null),
+              h(Badge, { tone: statusTone(task.status), dot: true }, statusLabel(task.status))),
+            h('div', { className: 'st-item-meta' },
+              task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
+              task.status === 'delivered'
+                ? h('span', {}, `${t('delivered')} · ${dateLabel(task.delivered_at ?? task.updated_at)}`)
+                : h('span', {}, dateLabel(task.updated_at)),
+              task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null),
+            task.question ? h('div', { className: 'st-task-question' },
+              h(Icon, { name: 'alert', size: 14 }),
+              h('span', {}, task.question)) : null)
+        }
+
+        function renderRecord(record, index) {
+          return h('div', { key: `${record.id ?? record.task_id}-${record.at}-${record.step_index}-${index}`, className: 'st-record' },
+            h('div', { className: 'st-record-head' },
+              h('div', { className: 'st-record-title' },
+                h('span', { className: 'st-id' }, record.task_id ?? '-'),
+                h('span', {}, record.task_title ?? '')),
+              h(Badge, { tone: outcomeTone(record.outcome ?? record.task_status) }, outcomeLabel(record.outcome ?? record.task_status ?? '-'))),
+            h('div', { className: 'st-record-meta' }, `${dateLabel(record.at)} · ${displayName(record.role ?? detailRoleId)}`),
+            record.summary ? h('p', { className: 'st-record-summary' }, record.summary) : null,
+            record.evidence ? h('div', { className: 'st-record-field' },
+              h('span', { className: 'st-record-field-label' }, t('evidence')),
+              h('p', { className: 'st-record-field-text' }, record.evidence)) : null,
+            record.risks ? h('div', { className: 'st-record-field' },
+              h('span', { className: 'st-record-field-label' }, t('risks')),
+              h('p', { className: 'st-record-field-text' }, record.risks)) : null)
+        }
+
+        const isPrimary = Boolean(data?.office?.is_primary_pm)
+        const hasPrimary = Boolean(data?.office?.pm_session_id)
+        const canWrite = Boolean(data?.can_write)
+        const canAdopt = Boolean(data?.can_adopt)
+        const tick = data?.office?.tick ?? null
+        const live = data?.tick_live ?? null
+        const tickSeconds = live?.every_seconds ?? tick?.everySeconds ?? null
+        const tickLabel = live
+          ? (live.status === 'paused' ? t('tickPaused') : t('tickActive'))
+          : (tick ? t('tickUnknown') : t('tickNone'))
+        const tickTone = live ? (live.status === 'paused' ? 'warn' : 'success') : 'neutral'
+        const tickDotTone = live ? (live.status === 'paused' ? 'warn' : 'success') : 'idle'
+        const tickPrimaryLabel = !(tick || live)
+          ? t('tickStart')
+          : live?.status === 'paused'
+            ? t('tickResume')
+            : live ? t('tickUpdate') : t('tickEnable')
+        const summary = data?.summary ?? {}
+        const roles = data?.roles ?? []
+        const tasks = data?.tasks ?? []
+        const defaultSteps = data?.default_steps ?? []
+        const headerBadgeLabel = isPrimary ? t('hqBadge') : !hasPrimary ? t('unboundBadge') : t('readOnly')
+        const headerBadgeTone = isPrimary ? 'success' : 'neutral'
+        const detailRole = detailData?.role ?? data?.roles?.find((role) => role.role === detailRoleId)
+
+        React.useEffect(() => {
+          if (!editing) return
+          const currentRoles = data?.roles ?? []
+          const missing = editingRole !== null && !currentRoles.some((role) => role.role === editingRole)
+          if (!canWrite || missing) {
+            restoreEditFocusRef.current = false
+            setEditing(false)
+            setEditingRole(null)
+            setFormError('')
+          }
+        }, [data, editing, editingRole, canWrite])
+
+        const templateRoleOpen = templateRoleForm !== null
+        React.useEffect(() => {
+          if (!editing && !templateRoleOpen) return undefined
+          const service = ctx.get('modelDirectories')
+          if (!service || typeof service.readCatalog !== 'function'
+            || !service.catalogState || typeof service.catalogState.getSnapshot !== 'function') {
+            setModelCatalog({ value: null, status: 'error', error: t('modelsUnavailable') })
+            return undefined
+          }
+          let active = true
+          const sync = () => {
+            if (!active) return
+            const snapshot = service.catalogState.getSnapshot()
+            setModelCatalog({
+              value: snapshot?.value ?? null,
+              status: snapshot?.status ?? 'idle',
+              error: snapshot?.error ?? null,
+            })
+          }
+          const unsubscribe = typeof service.catalogState.subscribe === 'function'
+            ? service.catalogState.subscribe(sync)
+            : null
+          sync()
+          const initial = service.catalogState.getSnapshot()
+          const load = initial?.status === 'error' && typeof service.refreshCatalog === 'function'
+            ? service.refreshCatalog()
+            : service.readCatalog()
+          Promise.resolve(load).then(sync).catch((err) => {
+            if (active) {
+              setModelCatalog((previous) => ({
+                ...previous,
+                status: 'error',
+                error: err instanceof Error ? err.message : String(err),
+              }))
+            }
+          })
+          return () => {
+            active = false
+            if (typeof unsubscribe === 'function') unsubscribe()
+          }
+        }, [editing, templateRoleOpen])
+
+        React.useEffect(() => {
+          if (!open) return
+          if (activeTab !== 'templates' && !showTemplateBeforeInit) return
+          void loadTemplates()
+        }, [open, activeTab, showTemplateBeforeInit])
+
+        function renderHqCard() {
+          const badgeLabel = isPrimary ? t('hqBadge') : !hasPrimary ? t('unboundBadge') : t('readOnly')
+          const badgeTone = isPrimary ? 'success' : 'neutral'
+          let content
+          if (isPrimary) {
+            content = h(React.Fragment, null,
+              h('p', { className: 'st-lead' }, t('primary')),
+              h('dl', { className: 'st-kv' },
+                h('dt', {}, t('primaryPm')),
+                h('dd', {}, data.office?.title ?? '-', h('span', { className: 'st-code' }, data.office?.pm_session_id ?? '-')),
+                h('dt', {}, t('currentSession')),
+                h('dd', {}, h('span', { className: 'st-code' }, data.session_id ?? '-'), h('span', { className: 'st-kv-inline' }, `${t('preset')}: ${data.session_preset ?? '-'}`))))
+          } else if (!hasPrimary) {
+            content = h(React.Fragment, null,
+              h('p', { className: 'st-lead' }, t('hqUnboundTitle')),
+              h('p', { className: 'st-help' }, t('hqUnboundHint')),
+              h('dl', { className: 'st-kv' },
+                h('dt', {}, t('currentSession')),
+                h('dd', {}, h('span', { className: 'st-code' }, data.session_id ?? '-'), h('span', { className: 'st-kv-inline' }, `${t('preset')}: ${data.session_preset ?? '-'}`))),
+              data.can_bind
+                ? h('div', { className: 'st-card-actions' },
+                    h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void bindSession() }, disabled: Boolean(busy) },
+                      h(Icon, { name: 'team', size: 15 }),
+                      busy === 'bind' ? t('binding') : t('bind')))
+                : h('div', { className: 'st-banner st-banner--neutral' },
+                    h(Icon, { name: 'shield', size: 15 }),
+                    h('span', {}, readOnlyText(false, false))))
+          } else {
+            content = h(React.Fragment, null,
+              h('p', { className: 'st-lead' }, canAdopt ? t('notPrimary') : t('readOnly')),
+              h('dl', { className: 'st-kv' },
+                h('dt', {}, t('primaryPm')),
+                h('dd', {}, data.office?.title ?? '-', h('span', { className: 'st-code' }, data.office?.pm_session_id ?? '-')),
+                h('dt', {}, t('currentSession')),
+                h('dd', {}, h('span', { className: 'st-code' }, data.session_id ?? '-'), h('span', { className: 'st-kv-inline' }, `${t('preset')}: ${data.session_preset ?? '-'}`))),
+              canAdopt
+                ? h(React.Fragment, null,
+                    h('p', { className: 'st-help' }, t('adoptHint')),
+                    !adoptConfirm
+                      ? h('div', { className: 'st-card-actions' },
+                          h('button', { ref: adoptButtonRef, type: 'button', className: 'st-btn st-btn--primary', onClick: () => setAdoptConfirm(true), disabled: Boolean(busy) }, t('adopt')))
+                      : h('div', { className: 'st-card-actions' },
+                          h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void adoptSession() }, disabled: Boolean(busy) }, busy === 'adopt' ? t('adopting') : t('adoptConfirm')),
+                          h('button', { ref: adoptCancelRef, type: 'button', className: 'st-btn st-btn--secondary', onClick: () => { restoreAdoptFocusRef.current = true; setAdoptConfirm(false) }, disabled: Boolean(busy) }, t('adoptCancel'))))
+                : h('div', { className: 'st-banner st-banner--neutral' },
+                    h(Icon, { name: 'shield', size: 15 }),
+                    h('span', {}, readOnlyText(false, false))))
+          }
+          return h('section', { key: 'hq', className: 'st-card' },
+            h('div', { className: 'st-card-head' },
+              h('h3', { className: 'st-card-title' }, h(Icon, { name: 'shield', size: 16 }), t('hq')),
+              h(Badge, { tone: badgeTone }, badgeLabel)),
+            content)
+        }
+
+        function renderOverview() {
+          const goal = data.project?.goal ? data.project.goal : t('noGoal')
+          const hero = h('section', { key: 'project', className: 'st-card' },
+            h('div', { className: 'st-eyebrow' }, t('project')),
+            h('h3', { className: 'st-hero-title' }, data.project?.name ?? '-'),
+            h('p', { className: `st-hero-goal${data.project?.goal ? '' : ' st-hero-goal--empty'}` }, goal),
+            h('div', { className: 'st-hero-workspace' },
+              h(Icon, { name: 'folder', size: 14 }),
+              h('span', { className: 'st-mono' }, data.workspace ?? '-')))
+          const hqCard = renderHqCard()
+          const overviewStats = [
+            [t('pending'), summary.pending ?? 0, ''],
+            [t('active'), (summary.active ?? 0) + (summary.delivering ?? 0), 'accent'],
+            [t('readyDelivery'), summary.ready_delivery ?? 0, ''],
+            [t('needsHuman'), summary.needs_human ?? 0, 'warn'],
+            [t('delivered'), summary.delivered ?? 0, 'success'],
+          ]
+          const stats = h('div', { key: 'stats', className: 'st-stat-grid' },
+            ...overviewStats.map(([label, value, tone]) => statTile(label, value, Number(value) > 0 ? tone : '', label)))
+          const focusPool = tasks.filter((task) => task.status !== 'delivered' && task.status !== 'pending')
+          const focusSource = focusPool.length > 0 ? focusPool : tasks.filter((task) => task.status === 'pending')
+          const focusTasks = focusSource.slice()
+            .sort((a, b) => focusRank(a) - focusRank(b) || String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')))
+            .slice(0, 3)
+          const focusCard = h('section', { key: 'focus', className: 'st-card' },
+            h('div', { className: 'st-card-head' },
+              h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('focus'))),
+            focusTasks.length === 0
+              ? h('p', { className: 'st-muted' }, t('noFocus'))
+              : h('div', { className: 'st-focus-list' }, ...focusTasks.map(renderTaskFocusItem)))
+          return isPrimary
+            ? [hero, stats, focusCard, hqCard]
+            : [hero, hqCard, stats, focusCard]
+        }
+
+        function findCatalogModel(provider, modelId, catalog) {
+          if (!provider || !modelId || !catalog) return null
+          for (const group of catalog.groups ?? []) {
+            if (group.id !== provider) continue
+            for (const model of group.models ?? []) {
+              if (model.id === modelId) return { group, model }
+            }
+          }
+          return null
+        }
+
+        async function refreshModelCatalog() {
+          const service = ctx.get('modelDirectories')
+          if (!service || typeof service.refreshCatalog !== 'function' || !service.catalogState) {
+            setModelCatalog({ value: null, status: 'error', error: t('modelsUnavailable') })
+            return
+          }
+          try {
+            await service.refreshCatalog()
+            const snapshot = service.catalogState.getSnapshot()
+            setModelCatalog({
+              value: snapshot?.value ?? null,
+              status: snapshot?.status ?? 'idle',
+              error: snapshot?.error ?? null,
+            })
+          } catch (err) {
+            const snapshot = service.catalogState.getSnapshot?.()
+            setModelCatalog({
+              value: snapshot?.value ?? null,
+              status: 'error',
+              error: err instanceof Error ? err.message : String(err),
+            })
+          }
+        }
+
+        function renderModelFieldsFor(draft, updateDraft, idPrefix) {
+          const catalog = modelCatalog.value
+          const groups = catalog?.groups ?? []
+          const failures = catalog?.failures ?? []
+          const status = modelCatalog.status
+          const currentFound = findCatalogModel(draft.provider, draft.modelId, catalog)
+          const routeValue = currentFound
+            ? `${draft.provider}\u0000${draft.modelId}`
+            : (draft.provider || draft.modelId ? '__current' : '')
+          const modelOptions = [h('option', { key: '__placeholder', value: '', disabled: true }, t('chooseModel'))]
+          if ((draft.provider || draft.modelId) && !currentFound) {
+            const currentModelLabel = status === 'ready' ? t('modelCurrentUnavailable') : t('currentConfigPending')
+            modelOptions.push(h('option', { key: '__current', value: '__current', disabled: true },
+              `${draft.provider || '?'} / ${draft.modelId || '?'} · ${currentModelLabel}`))
+          }
+          for (const group of groups) {
+            const options = (group.models ?? []).map((model) => {
+              const label = model.name && model.name !== model.id ? `${model.name} (${model.id})` : (model.name || model.id)
+              return h('option', { key: `${group.id}\u0000${model.id}`, value: `${group.id}\u0000${model.id}` }, label)
+            })
+            if (options.length > 0) {
+              const groupLabel = group.name && group.name !== group.id ? `${group.name} (${group.id})` : (group.name || group.id)
+              modelOptions.push(h('optgroup', { key: group.id, label: groupLabel }, ...options))
+            }
+          }
+          const fields = [h('div', { key: 'model', className: 'st-field st-field--full' },
+            h('label', { className: 'st-label', htmlFor: `${idPrefix}-model-route` }, t('model')),
+            h('div', { className: 'st-model-picker-row' },
+              h('select', {
+                id: `${idPrefix}-model-route`,
+                className: 'st-input st-select',
+                value: routeValue,
+                disabled: groups.length === 0,
+                onChange: (event) => {
+                  const value = event.target.value
+                  if (!value || value === '__current') return
+                  const separator = value.indexOf('\u0000')
+                  if (separator <= 0) return
+                  const provider = value.slice(0, separator)
+                  const modelId = value.slice(separator + 1)
+                  const found = findCatalogModel(provider, modelId, modelCatalog.value)
+                  updateDraft((previous) => ({
+                    ...previous,
+                    provider,
+                    modelId,
+                    effort: found?.model?.reasoning?.defaultEffort ?? '',
+                  }))
+                },
+              }, ...modelOptions),
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                onClick: () => { void refreshModelCatalog() },
+                disabled: status === 'loading',
+              }, h(Icon, { name: 'refresh', size: 14 }), status === 'loading' ? t('refreshing') : t('modelsRefresh'))))]
+          const selectedFound = findCatalogModel(draft.provider, draft.modelId, catalog)
+          const efforts = selectedFound?.model?.reasoning?.efforts ?? []
+          if (efforts.length > 0 || draft.effort) {
+            const effortListed = !draft.effort || efforts.some((effort) => effort.id === draft.effort)
+            const effortOptions = [h('option', { key: '__default', value: '' }, t('effortDefault'))]
+            if (draft.effort && !effortListed) {
+              const currentEffortLabel = status === 'ready' && selectedFound
+                ? t('effortCurrentUnavailable')
+                : t('currentConfigPending')
+              effortOptions.push(h('option', { key: '__current_effort', value: '__current_effort', disabled: true },
+                `${draft.effort} · ${currentEffortLabel}`))
+            }
+            for (const effort of efforts) {
+              effortOptions.push(h('option', { key: effort.id, value: effort.id }, effort.name || effort.id))
+            }
+            fields.push(h('div', { key: 'effort', className: 'st-field st-field--full' },
+              h('label', { className: 'st-label', htmlFor: `${idPrefix}-model-effort` }, t('effort')),
+              h('select', {
+                id: `${idPrefix}-model-effort`,
+                className: 'st-input st-select',
+                value: draft.effort && !effortListed ? '__current_effort' : draft.effort,
+                onChange: (event) => {
+                  const value = event.target.value
+                  if (value === '__current_effort') return
+                  updateDraft((previous) => ({ ...previous, effort: value }))
+                },
+              }, ...effortOptions)))
+          }
+          if (status === 'loading' || (status === 'idle' && !catalog)) {
+            fields.push(h('div', { key: 'models-loading', className: 'st-banner st-banner--neutral', role: 'status' },
+              h(Icon, { name: 'refresh', size: 15 }),
+              h('span', {}, t('modelsLoading'))))
+          }
+          if (status === 'error') {
+            fields.push(h('div', { key: 'models-error', className: 'st-alert', role: 'alert' },
+              h(Icon, { name: 'alert', size: 16 }),
+              h('span', {}, modelCatalog.error || t('modelsUnavailable'))))
+          }
+          if (failures.length > 0) {
+            fields.push(h('div', { key: 'models-failures', className: 'st-banner st-banner--warn', role: 'status' },
+              h(Icon, { name: 'alert', size: 15 }),
+              h('span', {}, `${t('modelsPartialFailed')} ${failures.map((failure) => failure.name || failure.id).join(', ')}`)))
+          }
+          if (status === 'ready' && groups.length === 0) {
+            fields.push(h('div', { key: 'models-empty', className: 'st-banner st-banner--warn', role: 'status' },
+              h(Icon, { name: 'alert', size: 15 }),
+              h('span', {}, t('modelsEmpty'))))
+          }
+          return fields
+        }
+
+        function renderModelFields() {
+          return renderModelFieldsFor(form, (updater) => {
+            setForm(updater)
+            setFormError('')
+          }, uid)
+        }
+
+        function renderRoleForm() {
+          const isPm = form.role.trim() === 'pm'
+          const modelFields = form.inherit ? null : renderModelFields()
+          const wakeRow = form.wakeEnabled && !isPm
+            ? h('label', { className: 'st-field st-field--inline' },
+                h('span', { className: 'st-label' }, t('roleWakeEvery')),
+                h('input', { type: 'number', min: 5, max: 1440, step: 1, className: 'st-input st-input--short', value: form.wakeMinutes, onChange: (event) => changeField('wakeMinutes', event.target.value) }),
+                h('span', { className: 'st-help' }, t('roleWakeEveryUnit')))
+            : h('span', { className: 'st-help' }, isPm ? t('roleWakePm') : t('roleWakeHelp'))
+          const wakeField = h('div', { className: 'st-field st-field--full' },
+            h('div', { className: 'st-check-row' },
+              h('label', { className: `st-check${isPm ? ' st-check--disabled' : ''}` },
+                h('input', { type: 'checkbox', checked: Boolean(form.assignable), disabled: isPm, onChange: (event) => changeField('assignable', event.target.checked) }),
+                h('span', {}, t('assignable'))),
+              h('label', { className: 'st-check' },
+                h('input', { type: 'checkbox', checked: Boolean(form.inherit), onChange: (event) => changeField('inherit', event.target.checked) }),
+                h('span', {}, t('inheritModel'))),
+              h('label', { className: `st-check${isPm ? ' st-check--disabled' : ''}` },
+                h('input', { type: 'checkbox', checked: Boolean(form.wakeEnabled), disabled: isPm, onChange: (event) => changeField('wakeEnabled', event.target.checked) }),
+                h('span', {}, t('roleWakeEnabled')))),
+            h('div', { className: 'st-wake-row' }, wakeRow))
+          return h('section', { key: 'role-form', className: 'st-form-card', 'aria-label': editingRole ? t('editRoleTitle') : t('newRoleTitle') },
+            h('div', { className: 'st-form-head' },
+              h('h3', { className: 'st-form-title' }, editingRole ? `${t('editRoleTitle')} · ${form.name || editingRole}` : t('newRoleTitle'))),
+            h('div', { className: 'st-form-grid' },
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('roleId')),
+                h('input', { ref: editingRole === null ? formFirstInputRef : undefined, type: 'text', className: 'st-input', value: form.role, disabled: editingRole !== null, onChange: (event) => changeField('role', event.target.value), placeholder: 'planner' }),
+                editingRole !== null ? h('span', { className: 'st-help' }, t('roleIdLocked')) : null),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('name')),
+                h('input', { ref: editingRole !== null ? formFirstInputRef : undefined, type: 'text', className: 'st-input', value: form.name, onChange: (event) => changeField('name', event.target.value) })),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('roleCodename')),
+                h('input', { type: 'text', className: 'st-input', value: form.codename, maxLength: 40, placeholder: t('roleCodenamePlaceholder'), onChange: (event) => changeField('codename', event.target.value) }),
+                h('span', { className: 'st-help' }, t('roleCodenameHelp'))),
+              h('label', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('charter')),
+                h('textarea', { className: 'st-input', value: form.charter, onChange: (event) => changeField('charter', event.target.value) })),
+              wakeField,
+              modelFields),
+            !form.inherit ? h('p', { className: 'st-help' }, t('saveHint')) : null,
+            formError ? h('div', { ref: formErrorRef, tabIndex: -1, className: 'st-alert', role: 'alert' },
+              h(Icon, { name: 'alert', size: 16 }),
+              h('span', {}, formError)) : null,
+            h('div', { className: 'st-form-actions' },
+              h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void saveRole() }, disabled: Boolean(busy) }, busy === 'saveRole' ? t('saving') : t('save')),
+              h('button', { type: 'button', className: 'st-btn st-btn--secondary', onClick: cancelEditing, disabled: Boolean(busy) }, t('cancel'))))
+        }
+
+        async function openRoleChat(roleOrId) {
+          const role = typeof roleOrId === 'string'
+            ? ((data?.roles ?? []).find((candidate) => candidate.role === roleOrId) ?? { role: roleOrId })
+            : roleOrId
+          if (!sessionId || busy || !role || role.role === 'pm') return
+          setBusy('roleChat')
+          setError('')
+          setNotice('')
+          try {
+            const outcome = await openRoleChatSession({ sessionId, role: role.role, t })
+            if (outcome.status === 'working') {
+              setRoleChatGate({ key: `${role.role}:${Date.now()}`, role: role.role, lookup: outcome.lookup })
+            }
+          } catch (err) {
+            if (currentSessionRef.current === sessionId) {
+              setError(`${t('roleChatOpenFailed')} ${err instanceof Error ? err.message : String(err)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === sessionId) setBusy('')
+          }
+        }
+
+        async function leaveRoleChatMessage(content) {
+          const gate = roleChatGate
+          if (!gate) return
+          await call('leaveRoleMessage', {
+            workspace_id: gate.lookup?.workspace_id,
+            role: gate.role,
+            content,
+          })
+        }
+
+        async function forceRoleChatMeeting() {
+          const gate = roleChatGate
+          if (!gate) return
+          await call('forceRoleMeeting', {
+            workspace_id: gate.lookup?.workspace_id,
+            role: gate.role,
+            confirm: true,
+          })
+          setRoleChatGate(null)
+          setNotice(t('roleForceStarted'))
+          await openRoleChat(gate.role)
+        }
+
+        function renderRoleRow(role) {
+          const activity = role.activity ?? {}
+          const memoryStat = roleMemoryStat(role.role)
+          const modelNode = role.model
+            ? h('span', { className: 'st-model-value' },
+                h('span', { className: 'st-code' }, role.model.provider),
+                ' / ',
+                h('span', { className: 'st-code' }, role.model.model),
+                role.model.reasoning_effort ? h(Badge, { tone: 'neutral' }, role.model.reasoning_effort) : null)
+            : h('span', { className: 'st-model-value st-model-value--muted' }, t('modelInherited'))
+          return h('div', { key: role.role, className: 'st-role-row' },
+            h('div', { className: `st-role-avatar${role.role === 'pm' ? ' st-role-avatar--lead' : ''}`, 'aria-hidden': true }, initialFor(role.codename || role.name, role.role)),
+            h('div', { className: 'st-role-main' },
+              h('div', { className: 'st-role-name' },
+                role.codename ? h('span', { className: 'st-codename' }, role.codename) : null,
+                h('span', { className: role.codename ? 'st-role-function' : undefined }, role.name),
+                h('span', { className: 'st-id' }, role.role)),
+              h('div', { className: 'st-role-meta' },
+                h(Badge, { tone: activityTone(activity), dot: true }, activityLabel(activity)),
+                h('span', {}, `${activity.open_task_count ?? 0} ${t('openTaskCount')}`),
+                h('span', { className: 'st-role-flag' },
+                  role.assignable ? h(Icon, { name: 'check', size: 12 }) : null,
+                  role.assignable ? t('assignableShort') : role.role === 'pm' ? t('pmRole') : t('nonAssignableShort')),
+                role.wake?.enabled ? h(Badge, { tone: 'accent' }, t('autonomousBadge')) : null,
+                memoryStat?.needs_compaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)),
+            h('div', { className: 'st-role-model' },
+              h('span', { className: 'st-mini-label' }, t('model')),
+              modelNode),
+            h('div', { className: 'st-role-actions' },
+              h('button', { ref: (node) => { roleDetailButtonRefs.current[role.role] = node }, type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', 'aria-label': `${t('viewDetails')}: ${roleDisplayName(role)}`, onClick: () => openRoleDetail(role), disabled: Boolean(busy) || editing }, t('viewDetails')),
+              role.role !== 'pm'
+                ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', 'aria-label': `${t('roleChat')}: ${roleDisplayName(role)}`, onClick: () => { void openRoleChat(role) }, disabled: Boolean(busy) || editing }, busy === 'roleChat' ? t('roleChatOpening') : t('roleChat'))
+                : null,
+              canWrite
+                ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', 'aria-label': `${t('edit')}: ${roleDisplayName(role)}`, onClick: () => beginEdit(role), disabled: Boolean(busy) || editing }, t('edit'))
+                : null))
+        }
+
+        function renderTeam() {
+          const children = []
+          if (!canWrite) {
+            children.push(banner('neutral', 'shield', readOnlyText(canAdopt, true), 'readonly'))
+          }
+          children.push(h('div', { key: 'head', className: 'st-section-head' },
+            h('div', {},
+              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'team', size: 16 }), t('roles')),
+              h('p', { className: 'st-section-desc' }, t('teamIntro'))),
+            canWrite
+              ? h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: beginNew, disabled: Boolean(busy) || editing },
+                  h(Icon, { name: 'plus', size: 14 }),
+                  t('addRole'))
+              : null))
+          if (defaultSteps.length > 0) {
+            children.push(h('div', { key: 'flow', className: 'st-flow' },
+              h('span', { className: 'st-flow-label' }, t('defaultFlow')),
+              ...defaultSteps.flatMap((step, index) => [
+                index > 0 ? h('span', { key: `arrow-${index}`, className: 'st-flow-arrow', 'aria-hidden': true }, '→') : null,
+                h('span', { key: `step-${index}-${step}`, className: 'st-flow-chip' }, displayName(step)),
+              ]).filter(Boolean)))
+          }
+          if (editing) children.push(renderRoleForm())
+          children.push(roles.length === 0
+            ? h('div', { key: 'empty-roles' }, emptyState({ icon: 'team', title: t('noRoles') }))
+            : h('div', { key: 'roles', className: 'st-role-list' }, ...roles.map(renderRoleRow)))
+          children.push(h('p', { key: 'save-hint', className: 'st-help' }, t('saveHint')))
+          return children
+        }
+
+        function renderWatch() {
+          const hasTick = Boolean(tick || live)
+          const canPause = Boolean(live && live.status !== 'paused')
+          const children = []
+          if (!canWrite) children.push(banner('neutral', 'shield', readOnlyText(canAdopt, true), 'readonly'))
+          children.push(h('section', { key: 'watch', className: 'st-card st-tick-card' },
+            h('div', { className: 'st-card-head' },
+              h('h3', { ref: tickTitleRef, tabIndex: -1, className: 'st-card-title' }, h(Icon, { name: 'clock', size: 16 }), t('tick')),
+              h(Badge, { tone: tickTone, dot: true }, tickLabel)),
+            hasTick
+              ? (tickSeconds || live?.next_occurrence || live?.title
+                  ? h('div', { className: 'st-meta-grid' },
+                      tickSeconds ? metaItem(t('tickInterval'), `${Math.round(tickSeconds / 60)} ${t('tickUnit')}`) : null,
+                      live?.next_occurrence ? metaItem(t('tickNext'), nextRunLabel(live.next_occurrence)) : null,
+                      live?.title ? metaItem(t('tickSchedule'), live.title) : null)
+                  : h('p', { className: 'st-muted' }, t('tickUnknown')))
+              : h('p', { className: 'st-muted' }, t('tickNone')),
+            h('p', { className: 'st-help st-tick-hint' }, t('tickHint')),
+            data.schedule_available === false
+              ? h('div', { className: 'st-banner st-banner--warn', role: 'status' },
+                  h(Icon, { name: 'alert', size: 15 }),
+                  h('span', {}, t('tickUnavailable')))
+              : data.tick_error
+                ? h('div', { className: 'st-banner st-banner--warn', role: 'status' },
+                    h(Icon, { name: 'alert', size: 15 }),
+                    h('span', {}, data.tick_error))
+                : null,
+            canWrite && data.schedule_available !== false
+              ? h('div', { className: 'st-tick-controls' },
+                  h('label', { className: 'st-tick-field' },
+                    h('span', { className: 'st-label' }, t('tickEvery')),
+                    h('span', { className: 'st-input-wrap' },
+                      h('input', { type: 'number', min: 1, max: 10080, className: 'st-input st-input--minutes', value: minutes, onChange: (event) => { setMinutes(event.target.value); setError('') } }),
+                      h('span', { className: 'st-input-suffix' }, t('tickUnit')))),
+                  h('div', { className: 'st-tick-actions' },
+                    h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void tickAction('ensure') }, disabled: Boolean(busy) }, busy === 'tick:ensure' ? t('applying') : tickPrimaryLabel),
+                    h('button', { type: 'button', className: 'st-btn st-btn--secondary', onClick: () => { void tickAction('pause') }, disabled: Boolean(busy) || !canPause }, busy === 'tick:pause' ? t('applying') : t('tickPause')),
+                    h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost', onClick: () => { void tickAction('disable') }, disabled: Boolean(busy) || !hasTick }, busy === 'tick:disable' ? t('removing') : t('tickDisable'))))
+              : null))
+          return children
+        }
+
+        function renderTasks() {
+          if (tasks.length === 0) {
+            return [h('div', { key: 'empty-tasks' }, emptyState({ icon: 'list', title: t('noTasks'), text: t('noTasksHint') }))]
+          }
+          const statusDefs = [
+            ['pending', t('pending'), ''],
+            ['active', t('active'), 'accent'],
+            ['delivering', t('delivering'), 'accent'],
+            ['ready_delivery', t('readyDelivery'), 'accent'],
+            ['needs_human', t('needsHuman'), 'warn'],
+            ['delivered', t('delivered'), 'success'],
+          ]
+          const query = taskQuery.trim().toLowerCase()
+          const filterActive = Boolean(query) || taskStatusFilter !== 'all'
+          const visibleTasks = tasks.slice()
+            .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || String(b.id ?? '').localeCompare(String(a.id ?? '')))
+            .filter((task) => (taskStatusFilter === 'all' || task.status === taskStatusFilter) && taskMatchesQuery(task, query))
+          const countLabel = filterActive
+            ? `${t('visibleTasks')} ${visibleTasks.length} / ${tasks.length}`
+            : `${t('taskCount')}: ${tasks.length}`
+          const toolbar = h('div', { key: 'toolbar', className: 'st-task-toolbar' },
+            h('label', { className: 'st-task-search' },
+              h('span', { className: 'st-sr-only' }, t('taskSearchLabel')),
+              h('input', { ref: taskSearchRef, type: 'search', className: 'st-input', value: taskQuery, onChange: (event) => setTaskQuery(event.target.value), placeholder: t('taskSearchPlaceholder') })),
+            h('label', { className: 'st-task-filter' },
+              h('span', { className: 'st-sr-only' }, t('taskStatusFilterLabel')),
+              h('select', { className: 'st-input st-select', value: taskStatusFilter, onChange: (event) => setTaskStatusFilter(event.target.value) },
+                h('option', { value: 'all' }, t('allStatuses')),
+                ...statusDefs.map(([key, label]) => h('option', { key, value: key }, label)))),
+            filterActive
+              ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: clearTaskFilters }, t('clearFilters'))
+              : null)
+          const list = visibleTasks.length === 0
+            ? h('div', { key: 'empty-filtered' }, emptyState({
+                icon: 'list',
+                title: t('noMatchingTasks'),
+                text: t('noMatchingTasksHint'),
+                action: h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: clearTaskFilters }, t('clearFilters')),
+              }))
+            : h('div', { key: 'task-scroll', className: 'st-task-scroll' },
+                h('div', { className: 'st-task-list' }, ...visibleTasks.map(renderTaskRow)))
+          return [
+            h('div', { key: 'stats', className: 'st-stat-grid' },
+              ...statusDefs.map(([key, label, tone]) => {
+                const value = summary[key] ?? 0
+                return statTile(label, value, Number(value) > 0 ? tone : '', key)
+              })),
+            h('div', { key: 'list-head', className: 'st-section-head' },
+              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'list', size: 16 }), t('taskQueue')),
+              h('span', { className: 'st-muted' }, countLabel)),
+            toolbar,
+            list,
+          ]
+        }
+
+        function renderDeleteZone() {
+          if (detailRoleId === 'pm') return banner('neutral', 'shield', t('deleteRolePmProtected'), 'pm-note')
+          if (!canWrite) return banner('neutral', 'shield', t('deleteRoleReadOnly'), 'readonly-delete')
+          if (!deleteConfirmRole) {
+            return h('div', { key: 'danger', className: 'st-danger-zone' },
+              h('h3', { className: 'st-danger-zone-title' }, t('dangerZone')),
+              h('button', { ref: deleteButtonRef, type: 'button', className: 'st-btn st-btn--danger st-btn--sm', onClick: () => setDeleteConfirmRole(detailRoleId), disabled: Boolean(busy) },
+                h(Icon, { name: 'trash', size: 14 }),
+                t('deleteRole')))
+          }
+          return h('div', { key: 'delete-confirm', className: 'st-confirm-card', role: 'group', 'aria-label': t('deleteRoleConfirm') },
+            h('h3', { className: 'st-confirm-title' }, t('deleteRoleConfirm')),
+            h('p', { className: 'st-confirm-text' }, t('deleteRoleWarning')),
+            h('p', { className: 'st-confirm-text' }, t('deleteRoleKeepHistory')),
+            deleteError ? h('div', { ref: deleteErrorRef, tabIndex: -1, className: 'st-alert', role: 'alert' },
+              h(Icon, { name: 'alert', size: 16 }),
+              h('span', {}, deleteError)) : null,
+            h('div', { className: 'st-confirm-actions' },
+              h('button', { type: 'button', className: 'st-btn st-btn--danger', onClick: () => { void deleteRole(detailRoleId) }, disabled: Boolean(busy) }, busy === 'deleteRole' ? t('deleting') : t('deleteRoleConfirmButton')),
+              h('button', { ref: deleteCancelRef, type: 'button', className: 'st-btn st-btn--secondary', onClick: () => { deleteReturnFocusRef.current = true; setDeleteConfirmRole(null) }, disabled: Boolean(busy) }, t('deleteRoleCancel'))))
+        }
+
+        function renderDetailOverview() {
           const activity = detailData?.activity ?? detailRole?.activity ?? {}
-          const records = detailData?.records ?? { items: [], total: 0, has_more: false }
-          const memory = detailData?.memory ?? { content: '', chars: 0, has_more: false }
+          const currentTasks = activity.current_tasks ?? []
           const activeTaskItems = [...(activity.current_tasks ?? []), ...(activity.recent_tasks ?? [])]
           const uniqueTasks = activeTaskItems.filter((task, index, all) => task?.id && all.findIndex((candidate) => candidate?.id === task.id) === index)
-          const currentTasks = activity.current_tasks ?? []
-           const detailTabIds = ['overview', 'records', 'memory']
-           function moveDetailTab(event, tabId) {
-             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-             event.preventDefault()
-             const currentIndex = detailTabIds.indexOf(tabId)
-             const nextIndex = event.key === 'Home'
-               ? 0
-               : event.key === 'End'
-                 ? detailTabIds.length - 1
-                 : (currentIndex + (event.key === 'ArrowRight' ? 1 : -1) + detailTabIds.length) % detailTabIds.length
-             const nextTab = detailTabIds[nextIndex]
-             tabFocusTargetRef.current = nextTab
-             setDetailTab(nextTab)
-           }
-           body.push(h('div', { style: styles.detailTabs, role: 'tablist', 'aria-label': detailRole?.name ?? detailRoleId },
-             ...[
-               ['overview', t('overview')],
-               ['records', t('records')],
-               ['memory', t('memory')],
-             ].map(([tabId, label]) => h('button', {
-               key: tabId,
-               type: 'button',
-               role: 'tab',
-               id: `superteam-${detailRoleId}-${tabId}-tab`,
-               ref: (node) => { tabRefs.current[tabId] = node },
-               tabIndex: detailTab === tabId ? 0 : -1,
-               'aria-selected': detailTab === tabId,
-               'aria-controls': `superteam-${detailRoleId}-${tabId}-panel`,
-               style: detailTab === tabId ? { ...styles.tab, ...styles.tabActive } : styles.tab,
-               onClick: () => { setDetailTab(tabId); setDetailError('') },
-               onKeyDown: (event) => moveDetailTab(event, tabId),
-             }, label))))
-          if (detailLoading) body.push(h('div', { style: styles.muted }, t('detailLoading')))
-          if (detailError) body.push(h('div', { style: styles.notice, role: 'alert' }, detailError))
-          if (!detailLoading && detailError && !detailData) body.push(h('div', { style: styles.detailFooter },
-            h('button', { type: 'button', style: styles.btnAccent, onClick: () => { const requestId = ++detailRequestRef.current; detailRoleRef.current = { roleId: detailRoleId, requestId }; void loadRoleDetail(detailRoleId, { requestId }) } }, t('refresh'))))
-
-          if (detailTab === 'overview' && detailData) {
-            const dotStyle = activity.status === 'working'
-              ? { ...styles.activityDot, ...styles.activityDotWorking }
-              : activity.status === 'waiting' ? { ...styles.activityDot, ...styles.activityDotWaiting } : styles.activityDot
-             const currentTaskViews = currentTasks.length === 0
-              ? h('div', { style: styles.muted }, t('noActivity'))
-              : currentTasks.map((task) => h('div', { key: task.id, style: styles.record },
-                h('div', { style: styles.recordTop },
-                  h('strong', { style: { fontSize: '12px', overflowWrap: 'anywhere' } }, `${task.id} · ${task.title}`),
-                  h('span', { style: styles.badge }, statusLabel(task.status))),
-                h('div', { style: styles.muted }, task.active_worker?.name ?? '')))
-            const recentTaskViews = uniqueTasks.length === 0
-              ? h('div', { style: styles.muted }, t('noActivity'))
-              : uniqueTasks.slice(0, 10).map((task) => h('div', { key: task.id, style: styles.record },
-                h('div', { style: styles.recordTop },
-                  h('strong', { style: { fontSize: '12px', overflowWrap: 'anywhere' } }, `${task.id} · ${task.title}`),
-                  h('span', { style: styles.badge }, statusLabel(task.status))),
-                h('div', { style: styles.muted }, `${dateLabel(task.updated_at)} · ${task.current_role ? displayName(task.current_role) : '-'}`)))
-             body.push(h('div', { id: `superteam-${detailRoleId}-overview-panel`, role: 'tabpanel', tabIndex: 0, 'aria-labelledby': `superteam-${detailRoleId}-overview-tab`, style: styles.detailBlock },
-               h('div', { style: styles.roleCardMeta }, h('span', { style: dotStyle }), h('span', { style: styles.badge }, activityLabel(activity)), detailRole?.assignable ? h('span', { style: styles.badge }, t('assignable')) : null),
-               h('div', { style: styles.statGrid },
-                 h('div', { style: styles.stat }, h('div', { style: styles.muted }, t('taskCount')), h('div', { style: styles.statValue }, String(activity.task_count ?? 0))),
-                 h('div', { style: styles.stat }, h('div', { style: styles.muted }, t('openTaskCount')), h('div', { style: styles.statValue }, String(activity.open_task_count ?? 0))),
-                 h('div', { style: styles.stat }, h('div', { style: styles.muted }, t('lastActivity')), h('div', { style: { ...styles.muted, marginTop: '4px', overflowWrap: 'anywhere' } }, dateLabel(activity.last_activity_at)))),
-               h('h3', { style: styles.h3 }, t('charter')),
-               h('div', { style: styles.pre }, detailRole?.charter ?? '-'),
-               h('h3', { style: { ...styles.h3, marginTop: '18px' } }, t('currentWork')),
-               currentTaskViews,
-               h('h3', { style: styles.h3 }, t('recentWork')),
-               recentTaskViews))
-          }
-
-          if (detailTab === 'records' && detailData) {
-              body.push(h('div', { id: `superteam-${detailRoleId}-records-panel`, role: 'tabpanel', tabIndex: 0, 'aria-labelledby': `superteam-${detailRoleId}-records-tab`, style: styles.detailBlock },
-              h('div', { style: styles.detailFooter }, h('h3', { style: { ...styles.h3, margin: 0 } }, `${t('records')} · ${records.total ?? records.items?.length ?? 0}`), h('span', { style: styles.muted, 'data-record-range': true }, `0–${Math.min(records.items?.length ?? 0, records.total ?? records.items?.length ?? 0)}`)),
-              records.items?.length ? records.items.map((record) => h('div', { key: `${record.id ?? record.task_id}-${record.at}-${record.step_index}`, style: styles.record },
-                h('div', { style: styles.recordTop }, h('strong', { style: { fontSize: '12px', overflowWrap: 'anywhere' } }, `${record.task_id ?? '-'} · ${record.task_title ?? ''}`), h('span', { style: styles.badge }, record.outcome ?? record.task_status ?? '-')),
-                h('div', { style: styles.muted }, `${dateLabel(record.at)} · ${record.role ?? detailRoleId}`),
-                record.summary ? h('div', { style: styles.pre }, record.summary) : null,
-                record.evidence ? h('div', { style: { ...styles.muted, marginTop: '4px', overflowWrap: 'anywhere' } }, `${t('evidence')}: ${record.evidence}`) : null,
-                record.risks ? h('div', { style: { ...styles.muted, marginTop: '4px', overflowWrap: 'anywhere' } }, `${t('risks')}: ${record.risks}`) : null)) : h('div', { style: styles.muted }, t('noRecords')),
-              records.has_more ? h('button', { type: 'button', style: styles.btn, onClick: () => { void loadRoleDetail(detailRoleId, { requestId: detailRoleRef.current?.requestId, appendRecords: true }) }, disabled: detailLoading || Boolean(detailLoadingMore) }, detailLoadingMore === 'records' ? t('loading') : t('loadMore')) : h('div', { style: styles.muted, marginTop: '8px' }, t('noMore'))))
-          }
-
-          if (detailTab === 'memory' && detailData) {
-            body.push(h('div', { id: `superteam-${detailRoleId}-memory-panel`, role: 'tabpanel', tabIndex: 0, 'aria-labelledby': `superteam-${detailRoleId}-memory-tab`, style: styles.detailBlock },
-              h('div', { style: styles.detailFooter }, h('h3', { style: { ...styles.h3, margin: 0 } }, t('memory')), h('span', { style: styles.muted }, `${t('memoryChars')}: ${memory.chars ?? 0}`)),
-              memory.content ? h('div', { style: styles.memoryContent }, memory.content) : h('div', { style: styles.muted }, t('noMemory')),
-              memory.has_more ? h('button', { type: 'button', style: { ...styles.btn, marginTop: '8px' }, onClick: () => { void loadRoleDetail(detailRoleId, { requestId: detailRoleRef.current?.requestId, appendMemory: true }) }, disabled: detailLoading || Boolean(detailLoadingMore) }, detailLoadingMore === 'memory' ? t('loading') : t('loadMore')) : h('div', { style: { ...styles.muted, marginTop: '8px' } }, t('noMore'))))
-          }
-
-          if (detailRoleId === 'pm') body.push(h('div', { style: styles.info }, t('deleteRolePmProtected')))
-          else if (!data?.can_write) body.push(h('div', { style: styles.info }, t('deleteRoleReadOnly')))
-            else body.push(h('div', { style: styles.detailFooter },
-              !deleteConfirmRole ? h('button', { type: 'button', style: styles.btnDanger, onClick: () => setDeleteConfirmRole(detailRoleId), disabled: Boolean(busy) }, t('deleteRole'))
-               : h('div', { style: styles.detailBlock },
-                 h('strong', {}, t('deleteRoleConfirm')),
-                 h('div', { style: styles.muted, marginTop: '5px' }, t('deleteRoleWarning')),
-                 h('div', { style: { ...styles.muted, marginTop: '5px' } }, t('deleteRoleKeepHistory')),
-                 deleteError ? h('div', { ref: deleteErrorRef, tabIndex: -1, style: styles.notice, role: 'alert' }, deleteError) : null,
-                 h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' } },
-                   h('button', { type: 'button', style: styles.btnDanger, onClick: () => { void deleteRole(detailRoleId) }, disabled: Boolean(busy) }, busy === 'deleteRole' ? t('saving') : t('deleteRoleConfirmButton')),
-                  h('button', { type: 'button', style: styles.btn, onClick: () => setDeleteConfirmRole(null), disabled: Boolean(busy) }, t('deleteRoleCancel'))))))
-        } else if (data && !data.initialized) {
-          body.push(h('div', { style: styles.section },
-            h('div', { style: styles.muted }, t('notInitialized')),
-            h('div', { style: { ...styles.muted, marginTop: '6px' } }, data.session_preset === 'superteam' ? t('initHintSuperteam') : t('initHintOther')),
-            data.can_bind ? h('div', { style: { marginTop: '10px' } },
-              h('button', { type: 'button', style: styles.btnAccent, onClick: () => { void bindSession() }, disabled: Boolean(busy) }, busy === 'bind' ? t('saving') : t('bind'))) : null))
-        } else if (data && data.initialized) {
-          const isPrimary = Boolean(data.office?.is_primary_pm)
-          const canWrite = Boolean(data.can_write)
-          body.push(h('div', { style: styles.info },
-            h('div', {}, isPrimary ? t('primary') : t('notPrimary')),
-            h('div', {}, `${t('primaryPm')}: ${data.office?.title ?? '-'} · ${data.office?.pm_session_id ?? '-'}`),
-            h('div', {}, `${t('currentSession')}: ${data.session_id ?? '-'} · ${t('preset')}: ${data.session_preset ?? '-'}`),
-            canWrite ? null : h('div', { style: { marginTop: '4px' } }, `${t('readOnly')}: ${t('readOnlyHint')}`)))
-
-          if (data.can_bind) {
-            body.push(h('div', { style: { margin: '6px 0' } },
-              h('button', { type: 'button', style: styles.btnAccent, onClick: () => { void bindSession() }, disabled: Boolean(busy) }, busy === 'bind' ? t('saving') : t('bind'))))
-          }
-          if (data.can_adopt) {
-            body.push(h('div', { style: styles.info },
-              h('div', {}, t('adoptHint')),
-              !adoptConfirm
-                ? h('button', { type: 'button', style: styles.btn, onClick: () => setAdoptConfirm(true), disabled: Boolean(busy) }, t('adopt'))
-                : h('div', { style: { display: 'flex', gap: '6px', marginTop: '6px' } },
-                  h('button', { type: 'button', style: styles.btnAccent, onClick: () => { void adoptSession() }, disabled: Boolean(busy) }, busy === 'adopt' ? t('saving') : t('adoptConfirm')),
-                  h('button', { type: 'button', style: styles.btn, onClick: () => setAdoptConfirm(false), disabled: Boolean(busy) }, t('adoptCancel')))))
-          }
-
-          const goals = data.project?.goal ? data.project.goal : t('noGoal')
-           body.push(h('div', { style: styles.section },
-             h('h3', { style: styles.h3, 'data-section-title': true }, `${t('project')} · ${data.project?.name ?? '-'}`),
-             h('div', { style: styles.kv, 'data-kv': true },
-              h('span', { style: styles.muted }, t('goal')),
-              h('span', {}, goals),
-              h('span', { style: styles.muted }, t('workspace')),
-              h('span', {}, data.workspace ?? '-'))))
-
-           body.push(h('div', { style: styles.section },
-             h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } },
-               h('h3', { style: styles.h3, 'data-section-title': true }, t('roles')),
-               canWrite ? h('button', { type: 'button', style: styles.btnAccent, onClick: beginNew, disabled: Boolean(busy) || editing }, t('addRole')) : null),
-            h('div', { style: styles.muted, marginBottom: '6px' }, t('saveHint')),
-            editing ? h('div', { style: { ...styles.info, background: C.surface } },
-              h('div', { style: styles.formGrid },
-                h('div', { style: styles.field },
-                  h('label', { style: styles.label }, t('roleId'),
-                    h('input', { ref: editingRole === null ? formFirstInputRef : undefined, type: 'text', style: styles.input, value: form.role, disabled: editingRole !== null, onChange: (event) => changeField('role', event.target.value), placeholder: 'planner' }))),
-                h('div', { style: styles.field },
-                  h('label', { style: styles.label }, t('name'),
-                    h('input', { ref: editingRole !== null ? formFirstInputRef : undefined, type: 'text', style: styles.input, value: form.name, onChange: (event) => changeField('name', event.target.value) }))),
-                h('div', { style: { ...styles.field, gridColumn: '1 / -1' } },
-                  h('label', { style: styles.label }, t('charter'),
-                    h('textarea', { style: { ...styles.input, minHeight: '58px', resize: 'vertical' }, value: form.charter, onChange: (event) => changeField('charter', event.target.value) }))),
-                h('div', { style: styles.field },
-                  h('label', { style: { ...styles.label, display: 'flex', alignItems: 'center', gap: '6px', color: C.text } },
-                    h('input', { type: 'checkbox', checked: Boolean(form.assignable), disabled: form.role.trim() === 'pm', onChange: (event) => changeField('assignable', event.target.checked) }),
-                    t('assignable'))),
-                h('div', { style: { ...styles.field, gridColumn: '1 / -1' } },
-                  h('label', { style: { ...styles.label, display: 'flex', alignItems: 'center', gap: '6px', color: C.text } },
-                    h('input', { type: 'checkbox', checked: Boolean(form.inherit), onChange: (event) => changeField('inherit', event.target.checked) }),
-                    t('inheritModel'))),
-                roleModelFields),
-              h('div', { style: { display: 'flex', gap: '6px', marginTop: '6px' } },
-                h('button', { type: 'button', style: styles.btnAccent, onClick: () => { void saveRole() }, disabled: Boolean(busy) }, busy === 'saveRole' ? t('saving') : t('save')),
-                 h('button', { type: 'button', style: styles.btn, onClick: cancelEditing, disabled: Boolean(busy) }, t('cancel')))) : null,
-            data.roles.length === 0 ? h('div', { style: styles.muted }, t('noRoles')) : null,
-             data.roles.length > 0 ? h('div', { style: styles.roleGrid, 'data-role-grid': true }, ...data.roles.map((role) => {
-              const activity = role.activity ?? {}
-              const dotStyle = activity.status === 'working'
-                ? { ...styles.activityDot, ...styles.activityDotWorking }
-                : activity.status === 'waiting' ? { ...styles.activityDot, ...styles.activityDotWaiting } : styles.activityDot
-              const actions = h('div', { style: styles.cardAction },
-                 h('button', { ref: (node) => { roleDetailButtonRefs.current[role.role] = node }, type: 'button', style: styles.btn, onClick: () => openRoleDetail(role), disabled: Boolean(busy) }, t('viewDetails')),
-                canWrite ? h('button', { type: 'button', style: styles.btn, disabled: Boolean(busy) || editing, onClick: () => beginEdit(role) }, t('edit')) : null)
-               const railColor = activity.status === 'working' ? C.success : activity.status === 'waiting' ? C.warn : C.sub
-               return h('div', { key: role.role, style: { ...styles.roleCard, borderLeftColor: railColor } },
-                 h('div', { style: styles.roleCardHeader },
-                   h('div', { style: styles.roleCardTitle }, role.name, ' ', h('span', { style: styles.badge }, role.role)),
-                   h('span', { style: styles.badge }, role.assignable ? t('assignable') : t('role'))),
-                h('div', { style: styles.roleCardMeta },
-                  h('span', { style: dotStyle }),
-                  h('span', { style: styles.muted }, activityLabel(activity)),
-                  h('span', { style: styles.badge }, `${activity.open_task_count ?? 0} ${t('openTaskCount')}`)),
-                 h('div', { style: styles.modelLine }, role.model ? `${role.model.provider} / ${role.model.model}${role.model.reasoning_effort ? ` · ${role.model.reasoning_effort}` : ''}` : t('modelInherited')),
-                 actions)
-            })) : null))
-
-          const tick = data.office?.tick
-          const live = data.tick_live
-          const tickLabel = live
-            ? (live.status === 'paused' ? t('tickPaused') : t('tickActive'))
-            : (tick ? t('tickUnknown') : t('tickNone'))
-          const tickSeconds = live?.every_seconds ?? tick?.everySeconds
-           body.push(h('div', { style: styles.section },
-             h('h3', { style: styles.h3, 'data-section-title': true }, t('tick')),
-             h('div', { style: styles.kv, 'data-kv': true },
-              h('span', { style: styles.muted }, t('tick')),
-              h('span', {}, tickLabel),
-              tickSeconds ? h('span', { style: styles.muted }, t('tickEvery')) : null,
-              tickSeconds ? h('span', {}, String(Math.round(tickSeconds / 60))) : null,
-              live?.next_occurrence ? h('span', { style: styles.muted }, t('tickNext')) : null,
-              live?.next_occurrence ? h('span', {}, nextRunLabel(live.next_occurrence)) : null),
-            h('div', { style: styles.muted, marginTop: '4px' }, t('tickHint')),
-            data.tick_error ? h('div', { style: styles.notice }, data.tick_error) : null,
-            data.schedule_available === false ? h('div', { style: styles.notice }, t('tickUnavailable')) : null,
-            canWrite && data.schedule_available !== false ? h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '8px' } },
-              h('label', { style: styles.label }, t('tickEvery'),
-                h('input', { type: 'number', min: 1, max: 10080, style: { ...styles.input, width: '90px' }, value: minutes, onChange: (event) => setMinutes(event.target.value) })),
-              h('button', { type: 'button', style: styles.btnAccent, onClick: () => { void tickAction('ensure') }, disabled: Boolean(busy) }, t('tickEnable')),
-              h('button', { type: 'button', style: styles.btn, onClick: () => { void tickAction('pause') }, disabled: Boolean(busy) }, t('tickPause')),
-              h('button', { type: 'button', style: styles.btn, onClick: () => { void tickAction('disable') }, disabled: Boolean(busy) }, t('tickDisable'))) : null))
-
-          const summary = data.summary ?? {}
-           body.push(h('div', { style: styles.section },
-             h('h3', { style: styles.h3, 'data-section-title': true }, t('tasks')),
-             h('div', { style: styles.summaryGrid },
-             ...['pending', 'active', 'delivering', 'ready_delivery', 'needs_human', 'delivered'].map((key) => h('div', { key, style: styles.summaryItem },
-               h('div', { style: styles.muted }, statusLabel(key)),
-               h('div', { style: { ...styles.summaryValue, color: key === 'active' ? C.accent : key === 'needs_human' ? C.warn : key === 'delivered' ? C.success : C.text } }, String(summary[key] ?? 0)))),
-            data.tasks.length === 0 ? h('div', { style: styles.muted }, t('noTasks')) : null,
-            ...data.tasks.slice().reverse().slice(0, 12).map((task) => h('div', { key: task.id, style: styles.row },
-              h('div', {},
-                h('div', { style: { fontSize: '12px' } }, `${task.id} · ${task.title}`),
-                h('div', { style: styles.muted }, `${statusLabel(task.status)} · ${t('taskCurrentRole')}: ${task.current_role ? displayName(task.current_role) : '-'}`)),
-               task.question ? h('div', { style: { ...styles.muted, maxWidth: '45%' } }, task.question) : null)))))
+          const currentIds = new Set(currentTasks.map((task) => task.id))
+          const recentTasks = uniqueTasks.filter((task) => !currentIds.has(task.id))
+          const memoryChars = detailData?.memory?.chars ?? 0
+          const detailMemoryNeedsCompaction = memoryNeedsCompaction(memoryChars)
+          return [
+            h('section', { key: 'activity', className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('activity')),
+                h(Badge, { tone: activityTone(activity), dot: true }, activityLabel(activity))),
+              h('div', { className: 'st-meta-grid' },
+                metaItem(t('taskCount'), String(activity.task_count ?? 0)),
+                metaItem(t('openTaskCount'), String(activity.open_task_count ?? 0)),
+                metaItem(t('lastActivity'), dateLabel(activity.last_activity_at)),
+                metaItem(t('memoryChars'), h(React.Fragment, null, String(memoryChars), detailMemoryNeedsCompaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)))),
+            h('section', { key: 'charter', className: 'st-card' },
+              h('h3', { className: 'st-card-title' }, t('charter')),
+              h('p', { className: 'st-record-summary st-charter-text' }, detailRole?.charter ?? '-')),
+            h('section', { key: 'current', className: 'st-card' },
+              h('div', { className: 'st-card-head' }, h('h3', { className: 'st-card-title' }, t('currentWork'))),
+              currentTasks.length === 0
+                ? h('p', { className: 'st-muted' }, t('noActivity'))
+                : h('div', { className: 'st-focus-list' }, ...currentTasks.map(renderTaskFocusItem))),
+            h('section', { key: 'recent', className: 'st-card' },
+              h('div', { className: 'st-card-head' }, h('h3', { className: 'st-card-title' }, t('recentWork'))),
+              recentTasks.length === 0
+                ? h('p', { className: 'st-muted' }, t('noActivity'))
+                : h('div', { className: 'st-focus-list' }, ...recentTasks.slice(0, 10).map(renderTaskFocusItem))),
+            renderDeleteZone(),
+          ]
         }
+
+        function renderRecordsTab() {
+          const records = detailData?.records ?? { items: [], total: 0, has_more: false }
+          const items = records.items ?? []
+          const total = records.total ?? items.length
+          const range = items.length ? `0–${Math.min(items.length, total)} / ${total}` : `0 / ${total}`
+          const loadingRecords = detailLoadingMore === 'records'
+          const moreBusy = detailLoading || Boolean(detailLoadingMore)
+          const children = [
+            h('div', { key: 'head', className: 'st-section-head' },
+              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'book', size: 16 }), t('records')),
+              h('span', { className: 'st-muted' }, range)),
+          ]
+          if (items.length === 0) {
+            children.push(h('div', { key: 'empty' }, emptyState({ icon: 'book', title: t('noRecords') })))
+            return children
+          }
+          children.push(h('div', { key: 'list', className: 'st-record-list' }, ...items.map(renderRecord)))
+          children.push(h('div', { key: 'more', className: 'st-load-more' },
+            records.has_more
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  'aria-disabled': moreBusy,
+                  'aria-busy': loadingRecords,
+                  onClick: () => {
+                    if (moreBusy) return
+                    focusAfterLoadMoreRef.current = 'records'
+                    void loadRoleDetail(detailRoleId, { requestId: detailRoleRef.current?.requestId, appendRecords: true })
+                  },
+                }, loadingRecords ? t('loadingMore') : t('loadMore'))
+              : h('span', { ref: recordsEndRef, tabIndex: -1, className: 'st-muted' }, t('noMore'))))
+          return children
+        }
+
+        function renderMemoryTab() {
+          const memory = detailData?.memory ?? { content: '', chars: 0, has_more: false }
+          const loadingMemory = detailLoadingMore === 'memory'
+          const moreBusy = detailLoading || Boolean(detailLoadingMore)
+          const memoryOver = memoryNeedsCompaction(memory.chars ?? 0)
+          const children = [
+            h('div', { key: 'head', className: 'st-section-head' },
+              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'memory', size: 16 }), t('memory')),
+              h('div', { className: 'st-memory-meta' },
+                h('span', { className: 'st-muted' }, `${t('memoryChars')}: ${memory.chars ?? 0}`),
+                memoryOver ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)),
+          ]
+          if (!memory.content) {
+            children.push(h('div', { key: 'empty' }, emptyState({ icon: 'memory', title: t('noMemory') })))
+            return children
+          }
+          children.push(h('div', { key: 'content', className: 'st-memory' }, memory.content))
+          children.push(h('div', { key: 'more', className: 'st-load-more' },
+            memory.has_more
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  'aria-disabled': moreBusy,
+                  'aria-busy': loadingMemory,
+                  onClick: () => {
+                    if (moreBusy) return
+                    focusAfterLoadMoreRef.current = 'memory'
+                    void loadRoleDetail(detailRoleId, { requestId: detailRoleRef.current?.requestId, appendMemory: true })
+                  },
+                }, loadingMemory ? t('loadingMore') : t('loadMore'))
+              : h('span', { ref: memoryEndRef, tabIndex: -1, className: 'st-muted' }, t('noMore'))))
+          return children
+        }
+
+        function resetTemplateInteraction() {
+          templatePreviewRequestRef.current += 1
+          setTemplatesError('')
+          setTemplatePreview(null)
+          setTemplatePreviewId(null)
+          setTemplatePreviewLoading(false)
+          setTemplatePreviewError('')
+          setTemplateDraft(null)
+          setTemplateDraftError('')
+          setTemplateRoleForm(null)
+          setTemplateRoleError('')
+          setTemplateDeleteConfirmId(null)
+          setTemplateNotice('')
+          setTemplateActionError('')
+          setShowTemplateBeforeInit(false)
+        }
+
+        function clearTemplatePreview() {
+          templatePreviewRequestRef.current += 1
+          setTemplatePreview(null)
+          setTemplatePreviewId(null)
+          setTemplatePreviewLoading(false)
+          setTemplatePreviewError('')
+        }
+
+        function clearTemplateDraft() {
+          setTemplateDraft(null)
+          setTemplateDraftError('')
+          setTemplateRoleForm(null)
+          setTemplateRoleError('')
+        }
+
+        async function loadTemplates() {
+          const requestId = ++templateLoadRequestRef.current
+          setTemplatesLoading(true)
+          setTemplatesError('')
+          try {
+            const result = await call('listTemplates', {})
+            if (requestId !== templateLoadRequestRef.current) return
+            setTemplates(Array.isArray(result?.templates) ? result.templates : [])
+            setTemplatesCustomError(result?.custom_error || '')
+          } catch (err) {
+            if (requestId === templateLoadRequestRef.current) {
+              setTemplatesError(err instanceof Error ? err.message : String(err))
+            }
+          } finally {
+            if (requestId === templateLoadRequestRef.current) setTemplatesLoading(false)
+          }
+        }
+
+        async function loadTemplatePreview(templateId) {
+          if (!templateId) return
+          if (!sessionId) {
+            setTemplatePreviewError(t('sessionMissing'))
+            return
+          }
+          const requestId = ++templatePreviewRequestRef.current
+          setTemplatePreviewId(templateId)
+          setTemplatePreview(null)
+          setTemplatePreviewLoading(true)
+          setTemplatePreviewError('')
+          setTemplateNotice('')
+          setTemplateActionError('')
+          setTemplateDeleteConfirmId(null)
+          try {
+            const result = await call('previewTemplate', { sessionId, template_id: templateId })
+            if (requestId !== templatePreviewRequestRef.current || currentSessionRef.current !== sessionId) return
+            setTemplatePreview(result)
+          } catch (err) {
+            if (requestId === templatePreviewRequestRef.current && currentSessionRef.current === sessionId) {
+              setTemplatePreviewError(err instanceof Error ? err.message : String(err))
+            }
+          } finally {
+            if (requestId === templatePreviewRequestRef.current) setTemplatePreviewLoading(false)
+          }
+        }
+
+        async function applyTemplateById(templateId) {
+          if (!templateId || !sessionId || busy) return
+          setBusy('applyTemplate')
+          setTemplatePreviewError('')
+          setTemplateActionError('')
+          setTemplateNotice('')
+          setError('')
+          setNotice('')
+          try {
+            const result = await call('applyTemplate', { sessionId, template_id: templateId })
+            if (currentSessionRef.current !== sessionId) return
+            setData(result.panel)
+            setShowTemplateBeforeInit(false)
+            clearTemplatePreview()
+            restoreEditFocusRef.current = false
+            setEditing(false)
+            setEditingRole(null)
+            setFormError('')
+            if (detailRoleId) closeRoleDetail()
+            setMainPanelHeight(null)
+            setDetailPanelHeight(null)
+            if (result.title && result.title.applied === false) setTemplateNotice(t('titleNotApplied'))
+            else setTemplateNotice(t('templateApplied'))
+          } catch (err) {
+            if (currentSessionRef.current === sessionId) {
+              setTemplateActionError(err instanceof Error ? err.message : String(err))
+            }
+          } finally {
+            if (currentSessionRef.current === sessionId) setBusy('')
+          }
+        }
+
+        async function deleteCustomTemplate(templateId) {
+          if (!templateId || !sessionId || busy) return
+          setBusy('deleteTemplate')
+          setTemplateActionError('')
+          setTemplateNotice('')
+          setError('')
+          try {
+            await call('deleteTemplate', { sessionId, template_id: templateId })
+            if (currentSessionRef.current !== sessionId) return
+            setTemplateDeleteConfirmId(null)
+            if (templatePreview?.template_id === templateId) clearTemplatePreview()
+            setTemplateNotice(t('templateDeleted'))
+            await loadTemplates()
+          } catch (err) {
+            if (currentSessionRef.current === sessionId) {
+              setTemplateActionError(err instanceof Error ? err.message : String(err))
+            }
+          } finally {
+            if (currentSessionRef.current === sessionId) setBusy('')
+          }
+        }
+
+        function startTemplateDraftFromTemplate(template, copy) {
+          const roles = Object.entries(template.roles ?? {}).map(([roleId, role]) => ({
+            role: roleId,
+            name: role.name,
+            assignable: role.assignable,
+            charter: role.charter,
+            model: role.model ? { ...role.model } : null,
+          }))
+          setTemplateDraft({
+            id: copy ? null : template.id,
+            name: copy ? `${template.name} ${t('templateCopySuffix')}` : template.name,
+            description: template.description || '',
+            roles,
+            default_steps: [...(template.default_steps ?? [])],
+          })
+          setTemplateDraftError('')
+          setTemplateRoleForm(null)
+          setTemplateRoleError('')
+          setTemplateNotice('')
+          setTemplateActionError('')
+          setTemplateDeleteConfirmId(null)
+          clearTemplatePreview()
+        }
+
+        function startTemplateDraftFromCurrentTeam() {
+          if (!data?.initialized || !canWrite) return
+          const roles = data.roles.map((role) => ({
+            role: role.role,
+            name: role.name,
+            assignable: role.assignable,
+            charter: role.charter,
+            model: role.model ? { ...role.model } : null,
+          }))
+          setTemplateDraft({
+            id: null,
+            name: `${data.project?.name || data.workspace_title || ''} ${t('templateCurrentTeamSuffix')}`.trim(),
+            description: '',
+            roles,
+            default_steps: [...(data.default_steps ?? [])],
+          })
+          setTemplateDraftError('')
+          setTemplateRoleForm(null)
+          setTemplateRoleError('')
+          setTemplateNotice('')
+          setTemplateActionError('')
+          setTemplateDeleteConfirmId(null)
+          clearTemplatePreview()
+        }
+
+        function cancelTemplateDraft() {
+          if (busy) return
+          clearTemplateDraft()
+          setTemplateActionError('')
+          setTemplateNotice('')
+        }
+
+        function updateTemplateDraftField(key, value) {
+          setTemplateDraft((previous) => previous ? { ...previous, [key]: value } : previous)
+          setTemplateDraftError('')
+        }
+
+        function openTemplateRoleForm(index) {
+          if (!templateDraft || busy || templateRoleForm) return
+          const source = index === null ? null : templateDraft.roles[index]
+          setTemplateRoleForm({
+            index: index === null ? null : index,
+            role: source?.role ?? '',
+            name: source?.name ?? '',
+            charter: source?.charter ?? '',
+            assignable: source ? Boolean(source.assignable) : true,
+            inherit: source ? !source.model : true,
+            provider: source?.model?.provider ?? '',
+            modelId: source?.model?.model ?? '',
+            effort: source?.model?.reasoning_effort ?? '',
+          })
+          setTemplateRoleError('')
+          setTemplateDraftError('')
+        }
+
+        function cancelTemplateRoleForm() {
+          setTemplateRoleForm(null)
+          setTemplateRoleError('')
+        }
+
+        function updateTemplateRoleFormField(key, value) {
+          setTemplateRoleForm((previous) => previous ? { ...previous, [key]: value } : previous)
+          setTemplateRoleError('')
+        }
+
+        function saveTemplateRoleToDraft() {
+          if (!templateDraft || !templateRoleForm || busy) return
+          const roleId = templateRoleForm.role.trim()
+          if (!/^[a-z][a-z0-9_-]{0,31}$/.test(roleId)) {
+            setTemplateRoleError(t('invalidRoleId'))
+            return
+          }
+          if (!templateRoleForm.name.trim() || !templateRoleForm.charter.trim()) {
+            setTemplateRoleError(t('requiredRole'))
+            return
+          }
+          if (templateRoleForm.index === null && templateDraft.roles.some((role) => role.role === roleId)) {
+            setTemplateRoleError(t('templateRoleDuplicate'))
+            return
+          }
+          let model = null
+          if (!templateRoleForm.inherit) {
+            const provider = templateRoleForm.provider.trim()
+            const modelId = templateRoleForm.modelId.trim()
+            if (!provider || !modelId) {
+              setTemplateRoleError(t('requiredModel'))
+              return
+            }
+            model = {
+              provider,
+              model: modelId,
+              ...(templateRoleForm.effort.trim() ? { reasoning_effort: templateRoleForm.effort.trim() } : {}),
+            }
+          }
+          const nextRole = {
+            role: roleId,
+            name: templateRoleForm.name.trim(),
+            charter: templateRoleForm.charter.trim(),
+            assignable: roleId === 'pm' ? false : Boolean(templateRoleForm.assignable),
+            model,
+          }
+          const nextRoles = templateRoleForm.index === null
+            ? [...templateDraft.roles, nextRole]
+            : templateDraft.roles.map((role, index) => index === templateRoleForm.index ? nextRole : role)
+          let nextSteps = templateDraft.default_steps.filter((step) => step !== roleId)
+          if (templateRoleForm.index === null && nextRole.assignable && !nextSteps.includes(roleId) && nextSteps.length < 16) {
+            nextSteps.push(roleId)
+          }
+          if (nextRole.assignable) {
+            const original = templateDraft.default_steps
+            nextSteps = original.filter((step) => step !== roleId)
+            if (templateRoleForm.index === null && nextSteps.length < 16) nextSteps.push(roleId)
+            else if (templateRoleForm.index !== null && original.includes(roleId)) {
+              const position = original.indexOf(roleId)
+              nextSteps.splice(position, 0, roleId)
+            }
+          } else {
+            nextSteps = templateDraft.default_steps.filter((step) => step !== roleId)
+          }
+          setTemplateDraft({
+            ...templateDraft,
+            roles: nextRoles,
+            default_steps: nextSteps,
+          })
+          setTemplateDraftError('')
+          setTemplateRoleForm(null)
+          setTemplateRoleError('')
+        }
+
+        function deleteTemplateRoleFromDraft(index) {
+          if (!templateDraft || busy || templateRoleForm) return
+          const role = templateDraft.roles[index]
+          if (!role) return
+          if (role.role === 'pm') {
+            setTemplateDraftError(t('deleteRolePmProtected'))
+            return
+          }
+          const remaining = templateDraft.roles.filter((_, roleIndex) => roleIndex !== index)
+          if (!remaining.some((candidate) => candidate.assignable)) {
+            setTemplateDraftError(t('templateLastAssignable'))
+            return
+          }
+          setTemplateDraft({
+            ...templateDraft,
+            roles: remaining,
+            default_steps: templateDraft.default_steps.filter((step) => step !== role.role),
+          })
+          setTemplateDraftError('')
+        }
+
+        function moveTemplateStep(index, delta) {
+          if (!templateDraft || busy) return
+          const nextIndex = index + delta
+          if (nextIndex < 0 || nextIndex >= templateDraft.default_steps.length) return
+          const steps = [...templateDraft.default_steps]
+          const [moved] = steps.splice(index, 1)
+          steps.splice(nextIndex, 0, moved)
+          setTemplateDraft({ ...templateDraft, default_steps: steps })
+        }
+
+        function removeTemplateStep(index) {
+          if (!templateDraft || busy) return
+          setTemplateDraft({
+            ...templateDraft,
+            default_steps: templateDraft.default_steps.filter((_, stepIndex) => stepIndex !== index),
+          })
+        }
+
+        function addTemplateStep(roleId) {
+          if (!templateDraft || busy || !roleId || templateDraft.default_steps.includes(roleId)) return
+          if (templateDraft.default_steps.length >= 16) return
+          setTemplateDraft({
+            ...templateDraft,
+            default_steps: [...templateDraft.default_steps, roleId],
+          })
+        }
+
+        async function saveTemplateDraft() {
+          if (!templateDraft || !sessionId || busy) return
+          if (!templateDraft.name.trim()) {
+            setTemplateDraftError(t('templateNameRequired'))
+            return
+          }
+          if (templateDraft.default_steps.length === 0) {
+            setTemplateDraftError(t('templateFlowRequired'))
+            return
+          }
+          const roles = {}
+          for (const role of templateDraft.roles) {
+            roles[role.role] = {
+              name: role.name,
+              assignable: role.role === 'pm' ? false : Boolean(role.assignable),
+              charter: role.charter,
+              model: role.model ?? null,
+            }
+          }
+          const payload = {
+            sessionId,
+            name: templateDraft.name.trim(),
+            description: (templateDraft.description || '').trim(),
+            roles,
+            default_steps: [...templateDraft.default_steps],
+            ...(templateDraft.id ? { template_id: templateDraft.id } : {}),
+          }
+          setBusy('saveTemplate')
+          setTemplateDraftError('')
+          setTemplateActionError('')
+          setTemplateNotice('')
+          try {
+            await call('saveTemplate', payload)
+            if (currentSessionRef.current !== sessionId) return
+            clearTemplateDraft()
+            setTemplateNotice(t('templateSaved'))
+            await loadTemplates()
+          } catch (err) {
+            if (currentSessionRef.current === sessionId) {
+              setTemplateDraftError(err instanceof Error ? err.message : String(err))
+            }
+          } finally {
+            if (currentSessionRef.current === sessionId) setBusy('')
+          }
+        }
+
+        function templateDraftRoleName(roleId) {
+          const role = templateDraft?.roles?.find((candidate) => candidate.role === roleId)
+          return role?.name ?? roleId
+        }
+
+        function templateCurrentRoleName(roleId) {
+          const role = (data?.roles ?? []).find((candidate) => candidate.role === roleId)
+          return role?.name ?? roleId
+        }
+
+        function templateFieldLabel(field) {
+          switch (field) {
+            case 'name': return t('name')
+            case 'charter': return t('charter')
+            case 'assignable': return t('assignable')
+            case 'model': return t('model')
+            default: return field
+          }
+        }
+
+        function renderTemplateDiffRow(key, label, values) {
+          if (!values || values.length === 0) return null
+          return h('div', { key, className: 'st-template-diff-row' },
+            h('span', { className: 'st-template-diff-label' }, label),
+            h('div', { className: 'st-template-diff-values' }, ...values))
+        }
+
+        function renderTemplatePreview() {
+          if (!templatePreviewId && !templatePreview && !templatePreviewLoading && !templatePreviewError) return null
+          if (templatePreviewLoading) {
+            return h('section', { key: 'template-preview', className: 'st-card' },
+              h('div', { className: 'st-loader', role: 'status' },
+                h('span', { className: 'st-spinner', 'aria-hidden': true }),
+                h('span', {}, t('templatePreviewLoading'))))
+          }
+          if (templatePreviewError) {
+            return h('section', { key: 'template-preview', className: 'st-card' },
+              alertNode(templatePreviewError, 'template-preview-error'),
+              h('div', { className: 'st-template-preview-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  onClick: () => { void loadTemplatePreview(templatePreviewId) },
+                  disabled: Boolean(busy),
+                }, h(Icon, { name: 'refresh', size: 14 }), t('refresh')),
+                h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--ghost st-btn--sm',
+                  onClick: clearTemplatePreview,
+                  disabled: Boolean(busy),
+                }, t('cancel'))))
+          }
+          if (!templatePreview) return null
+          const preview = templatePreview
+          const template = (templates ?? []).find((item) => item.id === preview.template_id)
+          const previewRoleName = (roleId) => template?.roles?.[roleId]?.name ?? templateCurrentRoleName(roleId)
+          const chip = (key, text, tone) => h('span', { key, className: `st-template-chip${tone ? ` st-template-chip--${tone}` : ''}` }, text)
+          const added = (preview.roles_added ?? []).map((roleId) => chip(`add-${roleId}`, `+ ${previewRoleName(roleId)} (${roleId})`, 'add'))
+          const removed = (preview.roles_removed ?? []).map((roleId) => chip(`remove-${roleId}`, `− ${templateCurrentRoleName(roleId)} (${roleId})`, 'remove'))
+          const kept = (preview.roles_kept ?? []).map((roleId) => chip(`keep-${roleId}`, templateCurrentRoleName(roleId) + ` (${roleId})`, null))
+          const changed = (preview.roles_updated ?? []).map((entry) => chip(
+            `update-${entry.role}`,
+            `${previewRoleName(entry.role)} (${entry.role}): ${(entry.fields ?? []).map(templateFieldLabel).join(' · ')}`,
+            null))
+          const beforeSteps = (preview.default_steps_before ?? []).map((roleId) => chip(`before-${roleId}`, templateCurrentRoleName(roleId), null))
+          const afterSteps = (preview.default_steps_after ?? []).map((roleId) => chip(`after-${roleId}`, previewRoleName(roleId), null))
+          const noDiff = added.length === 0 && removed.length === 0 && kept.length === 0 && changed.length === 0
+            && JSON.stringify(preview.default_steps_before ?? []) === JSON.stringify(preview.default_steps_after ?? [])
+          const diffRows = [
+            renderTemplateDiffRow('added', t('templateDiffAdd'), added),
+            renderTemplateDiffRow('updated', t('templateDiffUpdate'), changed),
+            renderTemplateDiffRow('removed', t('templateDiffRemove'), removed),
+            renderTemplateDiffRow('kept', t('templateDiffKeep'), kept),
+            renderTemplateDiffRow('steps-before', t('templateStepsBefore'), beforeSteps),
+            renderTemplateDiffRow('steps-after', t('templateStepsAfter'), afterSteps),
+          ].filter(Boolean)
+          return h('section', { key: 'template-preview', className: 'st-card st-template-preview', 'aria-label': t('templatePreviewTitle') },
+            h('div', { className: 'st-card-head' },
+              h('h3', { className: 'st-card-title' }, h(Icon, { name: 'team', size: 16 }), `${t('templatePreviewTitle')} · ${preview.template_name}`),
+              h(Badge, { tone: preview.mode === 'replace' ? 'warn' : 'accent' }, preview.mode === 'replace' ? t('templateModeReplace') : t('templateModeMerge'))),
+            h('p', { className: 'st-help' }, preview.mode === 'replace' ? t('templateReplaceHint') : t('templateMergeHint')),
+            noDiff
+              ? h('p', { className: 'st-muted' }, t('templateDiffNone'))
+              : h('div', { className: 'st-template-diff' }, ...diffRows),
+            (preview.model_fallbacks ?? []).length > 0
+              ? h('div', { className: 'st-banner st-banner--warn', role: 'status' },
+                  h(Icon, { name: 'alert', size: 15 }),
+                  h('span', {}, `${t('templateModelFallbacks')} ${preview.model_fallbacks.map((fallback) => `${previewRoleName(fallback.role)}: ${fallback.provider} / ${fallback.model}`).join(' · ')}`))
+              : null,
+            (preview.assignment_warnings ?? []).length > 0
+              ? h('div', { className: 'st-banner st-banner--warn', role: 'status' },
+                  h(Icon, { name: 'alert', size: 15 }),
+                  h('span', {}, `${t('templateAssignmentWarnings')} ${preview.assignment_warnings.map((warning) => `${previewRoleName(warning.role)}: ${(warning.task_ids ?? []).join(', ')}`).join(' · ')}`))
+              : null,
+            h('div', { className: 'st-template-preview-actions' },
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                onClick: clearTemplatePreview,
+                disabled: Boolean(busy),
+              }, t('cancel')),
+              canWrite
+                ? h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--primary',
+                    onClick: () => { void applyTemplateById(preview.template_id) },
+                    disabled: Boolean(busy) || templatePreviewLoading,
+                  }, busy === 'applyTemplate' ? t('applying') : t('templateConfirmApply'))
+                : h('span', { className: 'st-muted' }, t('readOnly'))))
+        }
+
+        function renderTemplateCard(template, actionsDisabled) {
+          const roles = Object.entries(template.roles ?? {})
+          const steps = template.default_steps ?? []
+          const isBuiltin = Boolean(template.builtin)
+          const confirmDelete = templateDeleteConfirmId === template.id
+          const roleChips = roles.map(([roleId, role], index) => h('span', {
+            key: `${roleId}-${index}`,
+            className: 'st-template-chip',
+          }, role.name))
+          const stepChips = steps.map((roleId, index) => h('span', {
+            key: `${roleId}-${index}`,
+            className: 'st-template-chip',
+          }, template.roles?.[roleId]?.name ?? roleId))
+          const cardActions = [
+            h('button', {
+              key: 'preview',
+              type: 'button',
+              className: canWrite ? 'st-btn st-btn--primary st-btn--sm' : 'st-btn st-btn--secondary st-btn--sm',
+              onClick: () => { void loadTemplatePreview(template.id) },
+              disabled: actionsDisabled,
+            }, canWrite ? t('templateReviewApply') : t('templatePreview')),
+          ]
+          if (canWrite) {
+            if (isBuiltin) {
+              cardActions.push(h('button', {
+                key: 'copy',
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                onClick: () => startTemplateDraftFromTemplate(template, true),
+                disabled: actionsDisabled,
+              }, t('templateDuplicate')))
+            } else {
+              cardActions.push(h('button', {
+                key: 'edit',
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                onClick: () => startTemplateDraftFromTemplate(template, false),
+                disabled: actionsDisabled,
+              }, t('edit')))
+              cardActions.push(h('button', {
+                key: 'delete',
+                type: 'button',
+                className: 'st-btn st-btn--danger-ghost st-btn--sm',
+                onClick: () => {
+                  setTemplateDeleteConfirmId(template.id)
+                  setTemplateActionError('')
+                  setTemplateNotice('')
+                },
+                disabled: actionsDisabled,
+              }, t('templateDelete')))
+            }
+          }
+          return h('article', { key: template.id, className: 'st-template-row', 'aria-label': template.name },
+            h('div', { className: 'st-template-head' },
+              h('div', { className: 'st-template-name' },
+                h('span', {}, template.name),
+                h(Badge, { tone: isBuiltin ? 'neutral' : 'accent' }, isBuiltin ? t('templateBuiltin') : t('templateCustom'))),
+              h('div', { className: 'st-template-actions' }, ...cardActions)),
+            template.description ? h('p', { className: 'st-template-desc' }, template.description) : null,
+            h('div', { className: 'st-template-meta' },
+              h('span', {}, `${roles.length} ${t('role')}`),
+              ...roleChips),
+            h('div', { className: 'st-template-meta' },
+              h('span', {}, `${t('defaultFlow')} ·`),
+              ...stepChips),
+            confirmDelete
+              ? h('div', { className: 'st-confirm-card', role: 'group', 'aria-label': t('templateDeleteConfirm') },
+                  h('h3', { className: 'st-confirm-title' }, t('templateDeleteConfirm')),
+                  h('p', { className: 'st-confirm-text' }, t('templateDeleteWarning')),
+                  h('div', { className: 'st-confirm-actions' },
+                    h('button', {
+                      type: 'button',
+                      className: 'st-btn st-btn--danger st-btn--sm',
+                      onClick: () => { void deleteCustomTemplate(template.id) },
+                      disabled: Boolean(busy),
+                    }, busy === 'deleteTemplate' ? t('deleting') : t('templateDeleteConfirmButton')),
+                    h('button', {
+                      type: 'button',
+                      className: 'st-btn st-btn--secondary st-btn--sm',
+                      onClick: () => setTemplateDeleteConfirmId(null),
+                      disabled: Boolean(busy),
+                    }, t('templateDeleteCancel'))))
+              : null)
+        }
+
+        function renderTemplateDraftRoleRow(role, index) {
+          const modelNode = role.model
+            ? h('span', { className: 'st-model-value' },
+                h('span', { className: 'st-code' }, role.model.provider),
+                ' / ',
+                h('span', { className: 'st-code' }, role.model.model),
+                role.model.reasoning_effort ? h(Badge, { tone: 'neutral' }, role.model.reasoning_effort) : null)
+            : h('span', { className: 'st-model-value st-model-value--muted' }, t('modelInherited'))
+          return h('div', { key: role.role, className: 'st-role-row' },
+            h('div', { className: `st-role-avatar${role.role === 'pm' ? ' st-role-avatar--lead' : ''}`, 'aria-hidden': true }, initialFor(role.codename || role.name, role.role)),
+            h('div', { className: 'st-role-main' },
+              h('div', { className: 'st-role-name' },
+                role.codename ? h('span', { className: 'st-codename' }, role.codename) : null,
+                h('span', { className: role.codename ? 'st-role-function' : undefined }, role.name),
+                h('span', { className: 'st-id' }, role.role)),
+              h('div', { className: 'st-role-meta' },
+                h('span', { className: 'st-role-flag' },
+                  role.assignable ? h(Icon, { name: 'check', size: 12 }) : null,
+                  role.assignable ? t('assignableShort') : role.role === 'pm' ? t('pmRole') : t('nonAssignableShort')))),
+            h('div', { className: 'st-role-model' },
+              h('span', { className: 'st-mini-label' }, t('model')),
+              modelNode),
+            h('div', { className: 'st-role-actions' },
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                'aria-label': `${t('edit')}: ${role.name}`,
+                onClick: () => openTemplateRoleForm(index),
+                disabled: Boolean(busy) || Boolean(templateRoleForm),
+              }, t('edit')),
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--ghost st-btn--sm',
+                'aria-label': `${t('deleteRole')}: ${role.name}`,
+                onClick: () => deleteTemplateRoleFromDraft(index),
+                disabled: Boolean(busy) || Boolean(templateRoleForm),
+              }, t('deleteRole'))))
+        }
+
+        function renderTemplateRoleForm() {
+          const roleForm = templateRoleForm
+          if (!roleForm) return null
+          const isPm = roleForm.role.trim() === 'pm'
+          const modelFields = roleForm.inherit
+            ? null
+            : renderModelFieldsFor(roleForm, (updater) => {
+                setTemplateRoleForm(updater)
+                setTemplateRoleError('')
+              }, `${uid}-template-role`)
+          return h('section', { key: 'template-role-form', className: 'st-form-card', 'aria-label': roleForm.index === null ? t('newRoleTitle') : t('editRoleTitle') },
+            h('div', { className: 'st-form-head' },
+              h('h3', { className: 'st-form-title' }, roleForm.index === null ? t('newRoleTitle') : `${t('editRoleTitle')} · ${roleForm.name || roleForm.role}`)),
+            h('div', { className: 'st-form-grid' },
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('roleId')),
+                h('input', {
+                  type: 'text',
+                  className: 'st-input',
+                  value: roleForm.role,
+                  disabled: roleForm.index !== null,
+                  onChange: (event) => updateTemplateRoleFormField('role', event.target.value),
+                  placeholder: 'artist',
+                }),
+                roleForm.index !== null ? h('span', { className: 'st-help' }, t('roleIdLocked')) : null),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('name')),
+                h('input', {
+                  type: 'text',
+                  className: 'st-input',
+                  value: roleForm.name,
+                  onChange: (event) => updateTemplateRoleFormField('name', event.target.value),
+                })),
+              h('label', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('charter')),
+                h('textarea', {
+                  className: 'st-input',
+                  value: roleForm.charter,
+                  onChange: (event) => updateTemplateRoleFormField('charter', event.target.value),
+                })),
+              h('div', { className: 'st-field st-field--full' },
+                h('div', { className: 'st-check-row' },
+                  h('label', { className: `st-check${isPm ? ' st-check--disabled' : ''}` },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: Boolean(roleForm.assignable),
+                      disabled: isPm,
+                      onChange: (event) => updateTemplateRoleFormField('assignable', event.target.checked),
+                    }),
+                    h('span', {}, t('assignable'))),
+                  h('label', { className: 'st-check' },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: Boolean(roleForm.inherit),
+                      onChange: (event) => updateTemplateRoleFormField('inherit', event.target.checked),
+                    }),
+                    h('span', {}, t('inheritModel'))))),
+              modelFields),
+            !roleForm.inherit ? h('p', { className: 'st-help' }, t('saveHint')) : null,
+            templateRoleError ? h('div', { className: 'st-alert', role: 'alert' },
+              h(Icon, { name: 'alert', size: 16 }),
+              h('span', {}, templateRoleError)) : null,
+            h('div', { className: 'st-form-actions' },
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--primary',
+                onClick: saveTemplateRoleToDraft,
+                disabled: Boolean(busy),
+              }, t('save')),
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--secondary',
+                onClick: cancelTemplateRoleForm,
+                disabled: Boolean(busy),
+              }, t('cancel'))))
+        }
+
+        function renderTemplateEditor() {
+          const draft = templateDraft
+          if (!draft) return null
+          const addableRoles = draft.roles.filter((role) => role.assignable && !draft.default_steps.includes(role.role))
+          const flowSteps = draft.default_steps.map((roleId, index) => {
+            const name = templateDraftRoleName(roleId)
+            return h('span', { key: `${roleId}-${index}`, className: 'st-flow-step' },
+              h('span', { className: 'st-flow-step-label' }, name),
+              h('button', {
+                type: 'button',
+                className: 'st-flow-step-btn',
+                onClick: () => moveTemplateStep(index, -1),
+                disabled: index === 0 || Boolean(busy),
+                'aria-label': `${t('templateMoveUp')}: ${name}`,
+                title: t('templateMoveUp'),
+              }, '↑'),
+              h('button', {
+                type: 'button',
+                className: 'st-flow-step-btn',
+                onClick: () => moveTemplateStep(index, 1),
+                disabled: index === draft.default_steps.length - 1 || Boolean(busy),
+                'aria-label': `${t('templateMoveDown')}: ${name}`,
+                title: t('templateMoveDown'),
+              }, '↓'),
+              h('button', {
+                type: 'button',
+                className: 'st-flow-step-btn',
+                onClick: () => removeTemplateStep(index),
+                disabled: Boolean(busy),
+                'aria-label': `${t('templateFlowRemove')}: ${name}`,
+                title: t('templateFlowRemove'),
+              }, '×'))
+          })
+          return [
+            h('div', { key: 'template-editor-head', className: 'st-template-editor-head' },
+              h('div', {},
+                h('h3', { className: 'st-section-title' }, h(Icon, { name: 'team', size: 16 }), draft.id ? t('templateEditorEditTitle') : t('templateEditorNewTitle')),
+                h('p', { className: 'st-section-desc' }, t('templateEditorIntro'))),
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                onClick: cancelTemplateDraft,
+                disabled: Boolean(busy),
+              }, h(Icon, { name: 'arrowLeft', size: 14 }), t('backToTemplates'))),
+            templateDraftError
+              ? h('div', { key: 'template-draft-error', className: 'st-alert', role: 'alert' },
+                  h(Icon, { name: 'alert', size: 16 }),
+                  h('span', {}, templateDraftError))
+              : null,
+            h('div', { key: 'template-editor-meta', className: 'st-template-editor-grid' },
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('templateName')),
+                h('input', {
+                  type: 'text',
+                  className: 'st-input',
+                  value: draft.name,
+                  onChange: (event) => updateTemplateDraftField('name', event.target.value),
+                })),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('templateDescription')),
+                h('textarea', {
+                  className: 'st-input',
+                  value: draft.description,
+                  onChange: (event) => updateTemplateDraftField('description', event.target.value),
+                }))),
+            h('div', { key: 'template-editor-roles-head', className: 'st-section-head' },
+              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'team', size: 16 }), t('roles')),
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--primary st-btn--sm',
+                onClick: () => openTemplateRoleForm(null),
+                disabled: Boolean(busy) || Boolean(templateRoleForm),
+              }, h(Icon, { name: 'plus', size: 14 }), t('addRole'))),
+            templateRoleForm ? renderTemplateRoleForm() : null,
+            h('div', { key: 'template-editor-roles', className: 'st-role-list' },
+              ...draft.roles.map(renderTemplateDraftRoleRow)),
+            h('div', { key: 'template-editor-flow', className: 'st-field st-field--full' },
+              h('span', { className: 'st-label' }, t('defaultFlow')),
+              flowSteps.length > 0
+                ? h('div', { className: 'st-flow' }, ...flowSteps)
+                : h('p', { className: 'st-help' }, t('templateFlowEmpty')),
+              addableRoles.length > 0
+                ? h('select', {
+                    className: 'st-input st-select',
+                    value: '',
+                    disabled: Boolean(busy) || Boolean(templateRoleForm),
+                    'aria-label': t('templateFlowAdd'),
+                    onChange: (event) => {
+                      if (event.target.value) addTemplateStep(event.target.value)
+                    },
+                  },
+                    h('option', { value: '' }, t('templateFlowAdd')),
+                    ...addableRoles.map((role) => h('option', { key: role.role, value: role.role }, role.name)))
+                : null),
+            h('div', { key: 'template-editor-actions', className: 'st-form-actions' },
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--primary',
+                onClick: () => { void saveTemplateDraft() },
+                disabled: Boolean(busy) || Boolean(templateRoleForm),
+              }, busy === 'saveTemplate' ? t('saving') : t('save')),
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--secondary',
+                onClick: cancelTemplateDraft,
+                disabled: Boolean(busy),
+              }, t('cancel'))),
+          ].filter(Boolean)
+        }
+
+        function renderTemplatesTab() {
+          if (templateDraft) return renderTemplateEditor()
+          const items = []
+          const actionsDisabled = Boolean(busy) || templatesLoading || Boolean(editing) || Boolean(adoptConfirm)
+          const headActions = []
+          if (showTemplateBeforeInit) {
+            headActions.push(h('button', {
+              key: 'back-to-bind',
+              type: 'button',
+              className: 'st-btn st-btn--secondary st-btn--sm',
+              onClick: () => {
+                setShowTemplateBeforeInit(false)
+                setActiveTab('overview')
+                clearTemplatePreview()
+                setTemplateNotice('')
+                setTemplateActionError('')
+              },
+              disabled: Boolean(busy),
+            }, h(Icon, { name: 'arrowLeft', size: 14 }), t('backToBind')))
+          }
+          if (canWrite && data?.initialized) {
+            headActions.push(h('button', {
+              key: 'from-current',
+              type: 'button',
+              className: 'st-btn st-btn--primary st-btn--sm',
+              onClick: startTemplateDraftFromCurrentTeam,
+              disabled: Boolean(busy) || Boolean(editing) || Boolean(adoptConfirm),
+            }, h(Icon, { name: 'plus', size: 14 }), t('templateSaveCurrent')))
+          }
+          headActions.push(h('button', {
+            key: 'refresh-templates',
+            type: 'button',
+            className: 'st-btn st-btn--secondary st-btn--sm',
+            onClick: () => { void loadTemplates() },
+            disabled: Boolean(busy) || templatesLoading,
+          }, h(Icon, { name: 'refresh', size: 14 }), templatesLoading ? t('refreshing') : t('templatesRefresh')))
+          items.push(h('div', { key: 'templates-head', className: 'st-section-head' },
+            h('div', {},
+              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'team', size: 16 }), t('templatesTitle')),
+              h('p', { className: 'st-section-desc' }, t('templatesIntro'))),
+            h('div', { className: 'st-template-actions' }, ...headActions)))
+          if (!canWrite && data?.initialized) {
+            items.push(banner('neutral', 'shield', readOnlyText(canAdopt, true), 'readonly-templates'))
+          }
+          if (templateActionError) items.push(alertNode(templateActionError, 'template-action-error'))
+          if (templateNotice) {
+            items.push(h('div', { key: 'template-notice', className: 'st-banner st-banner--success', role: 'status' },
+              h(Icon, { name: 'check', size: 15 }),
+              h('span', {}, templateNotice)))
+          }
+          if (templatesError) {
+            items.push(h('div', { key: 'templates-error-box', className: 'st-home-notice' },
+              alertNode(templatesError, 'templates-error'),
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                onClick: () => { void loadTemplates() },
+                disabled: templatesLoading,
+              }, h(Icon, { name: 'refresh', size: 14 }), t('refresh'))))
+          }
+          if (templatesCustomError) {
+            items.push(h('div', { key: 'templates-custom-error', className: 'st-banner st-banner--warn', role: 'status' },
+              h(Icon, { name: 'alert', size: 15 }),
+              h('span', {}, `${t('templatesCustomError')} ${templatesCustomError}`)))
+          }
+          const preview = renderTemplatePreview()
+          if (preview) items.push(preview)
+          if (!templates) {
+            if (templatesLoading || !templatesError) {
+              items.push(h('div', { key: 'templates-loading', className: 'st-loader', role: 'status' },
+                h('span', { className: 'st-spinner', 'aria-hidden': true }),
+                h('span', {}, t('templatesLoading'))))
+            }
+          } else if (templates.length === 0) {
+            items.push(h('div', { key: 'templates-empty' }, emptyState({ icon: 'team', title: t('templatesEmpty') })))
+          } else {
+            items.push(h('div', { key: 'template-list', className: 'st-template-list' },
+              ...templates.map((template) => renderTemplateCard(template, actionsDisabled))))
+          }
+          return items
+        }
+
+        function renderMainTabContent(tabId) {
+          if (tabId === 'overview') return renderOverview()
+          if (tabId === 'team') return renderTeam()
+          if (tabId === 'templates') return renderTemplatesTab()
+          if (tabId === 'watch') return renderWatch()
+          return renderTasks()
+        }
+
+        function renderDetailTabContent(tabId) {
+          if (tabId === 'records') return renderRecordsTab()
+          if (tabId === 'memory') return renderMemoryTab()
+          return renderDetailOverview()
+        }
+
+        function renderMainTabPanel(tabId, isActive) {
+          return h('div', {
+            key: tabId,
+            role: 'tabpanel',
+            id: `${uid}-panel-${tabId}`,
+            'aria-labelledby': `${uid}-tab-${tabId}`,
+            tabIndex: isActive ? 0 : -1,
+            'aria-hidden': isActive ? undefined : 'true',
+            className: `st-tab-panel${isActive ? '' : ' st-tab-panel--ghost'}`,
+          }, ...renderMainTabContent(tabId))
+        }
+
+        function renderDetailTabPanel(tabId, isActive) {
+          return h('div', {
+            key: tabId,
+            role: 'tabpanel',
+            id: `${uid}-detail-${detailRoleId}-${tabId}-panel`,
+            'aria-labelledby': `${uid}-detail-${detailRoleId}-${tabId}-tab`,
+            tabIndex: isActive ? 0 : -1,
+            'aria-hidden': isActive ? undefined : 'true',
+            className: `st-tab-panel${isActive ? '' : ' st-tab-panel--ghost'}`,
+          }, ...renderDetailTabContent(tabId))
+        }
+
+        function renderMainPanelStack() {
+          return h('div', { key: 'main-panel-stack', className: 'st-panel-stack' },
+            ...TOP_TAB_IDS.map((tabId) => renderMainTabPanel(tabId, tabId === activeTab)))
+        }
+
+        function renderDetailPanelStack() {
+          return h('div', { key: 'detail-panel-stack', className: 'st-panel-stack' },
+            ...DETAIL_TAB_IDS.map((tabId) => renderDetailTabPanel(tabId, tabId === detailTab)))
+        }
+
+        const trigger = h('button', {
+          ref: openButtonRef,
+          type: 'button',
+          className: 'st-trigger',
+          onClick: openPanel,
+          disabled: open,
+          'aria-haspopup': 'dialog',
+          'aria-expanded': open,
+          'aria-hidden': open ? 'true' : undefined,
+        }, h(Icon, { name: 'team', size: 14 }), h('span', {}, t('open')))
+
+        if (!open) {
+          return h(React.Fragment, null,
+            h('style', { key: 'superteam-panel-style' }, CSS),
+            trigger)
+        }
+
+        function refreshCurrent() {
+          if (refreshDisabled) return
+          if (detailRoleId) {
+            if (detailFetchRef.current) return
+            const requestId = ++detailRequestRef.current
+            detailRoleRef.current = { roleId: detailRoleId, requestId }
+            void loadRoleDetail(detailRoleId, { requestId })
+          } else {
+            if (activeTab === 'templates') {
+              clearTemplatePreview()
+              setTemplateNotice('')
+              setTemplateActionError('')
+            }
+            void load()
+          }
+        }
+
+        const refreshDisabled = detailRoleId
+          ? Boolean(busy) || detailLoading || Boolean(detailLoadingMore)
+          : Boolean(busy) || loading
+
+        const subtitle = data?.initialized && data.project?.name
+          ? `${t('panelSubtitle')} · ${data.project.name}`
+          : t('panelSubtitle')
+
+        const header = h('header', {
+          className: `st-header${dragging ? ' st-header--dragging' : ''}`,
+          onPointerDown: beginDrag,
+          onPointerMove: moveDrag,
+          onPointerUp: endDrag,
+          onPointerCancel: endDrag,
+          onLostPointerCapture: loseDragCapture,
+        },
+          detailRoleId
+            ? h(React.Fragment, null,
+                h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm st-back', onClick: closeRoleDetail, disabled: Boolean(busy), 'aria-label': t('back'), title: t('back') },
+                  h(Icon, { name: 'arrowLeft', size: 16 }),
+                  h('span', {}, t('backShort'))),
+                h('div', { className: 'st-detail-id' },
+                  h('div', { className: `st-role-avatar${detailRoleId === 'pm' ? ' st-role-avatar--lead' : ''}`, 'aria-hidden': true }, initialFor(detailRole?.name, detailRoleId)),
+                  h('div', { className: 'st-brand-text' },
+                    h('h2', { ref: detailTitleRef, id: `${uid}-title`, tabIndex: -1, className: 'st-detail-name' }, detailRole?.name ?? detailRoleId),
+                    h('div', { className: 'st-detail-sub' },
+                      h('span', { className: 'st-id' }, detailRoleId),
+                      detailRole
+                        ? h('span', { className: 'st-role-flag' },
+                            detailRole.assignable ? h(Icon, { name: 'check', size: 12 }) : null,
+                            detailRole.assignable ? t('assignableShort') : detailRole.role === 'pm' ? t('pmRole') : t('nonAssignableShort'))
+                        : null))))
+            : h('div', { className: 'st-brand' },
+                h('div', { className: 'st-brand-icon', 'aria-hidden': true }, h(Icon, { name: 'team', size: 18 })),
+                h('div', { className: 'st-brand-text' },
+                  h('h2', { ref: mainTitleRef, id: `${uid}-title`, tabIndex: -1, className: 'st-header-title' }, t('panelTitle')),
+                  h('div', { className: 'st-header-sub' }, subtitle))),
+          h('div', { className: 'st-header-actions' },
+            data?.initialized && !detailRoleId ? h(Badge, { tone: headerBadgeTone }, headerBadgeLabel) : null,
+            h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: refreshCurrent, 'aria-disabled': refreshDisabled, 'aria-busy': refreshDisabled, 'aria-label': t('refresh'), title: t('refresh') },
+              h(Icon, { name: 'refresh', size: 15 }),
+              h('span', { className: 'st-refresh-label' }, t('refresh'))),
+            h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--icon st-btn--sm', onClick: closePanel, disabled: Boolean(busy), 'aria-label': t('close'), title: t('close') },
+              h(Icon, { name: 'close', size: 16 }))))
+
+        const topTabs = [
+          ['overview', t('tabOverview'), null, null],
+          ['team', t('tabTeam'), roles.length, null],
+          ['templates', t('tabTemplates'), templates ? templates.length : null, null],
+          ['watch', t('tabWatch'), null, tickDotTone],
+          ['tasks', t('tabTasks'), tasks.length, null],
+        ]
+        const topTabStrip = data?.initialized
+          ? h('div', { className: 'st-tabs', role: 'tablist', 'aria-label': t('panelTitle') },
+              ...topTabs.map(([tabId, label, count, dotTone]) => h('button', {
+                key: tabId,
+                type: 'button',
+                role: 'tab',
+                id: `${uid}-tab-${tabId}`,
+                ref: (node) => { topTabRefs.current[tabId] = node },
+                tabIndex: activeTab === tabId ? 0 : -1,
+                'aria-selected': activeTab === tabId,
+                'aria-controls': activeTab === tabId ? `${uid}-panel-${tabId}` : undefined,
+                'aria-label': tabId === 'watch' ? `${t('tabWatch')} · ${tickLabel}` : undefined,
+                className: 'st-tab',
+                disabled: Boolean(busy) || editing || adoptConfirm,
+                onClick: () => switchTab(tabId),
+                onKeyDown: (event) => moveTopTab(event, tabId),
+              }, label,
+              dotTone ? h('span', { className: `st-tab-dot st-tab-dot--${dotTone}`, 'aria-hidden': true }) : null,
+              count !== null && count !== undefined ? h('span', { className: 'st-tab-count' }, String(count)) : null)))
+          : null
+
+        const detailTabDefs = [
+          ['overview', t('overview')],
+          ['records', t('records')],
+          ['memory', t('memory')],
+        ]
+        const detailTabStrip = detailRoleId
+          ? h('div', { className: 'st-tabs', role: 'tablist', 'aria-label': detailRole?.name ?? detailRoleId ?? t('title') },
+              ...detailTabDefs.map(([tabId, label]) => h('button', {
+                key: tabId,
+                type: 'button',
+                role: 'tab',
+                id: `${uid}-detail-${detailRoleId}-${tabId}-tab`,
+                ref: (node) => { tabRefs.current[tabId] = node },
+                tabIndex: detailTab === tabId ? 0 : -1,
+                'aria-selected': detailTab === tabId,
+                'aria-controls': detailTab === tabId ? `${uid}-detail-${detailRoleId}-${tabId}-panel` : undefined,
+                className: 'st-tab',
+                disabled: Boolean(busy) || Boolean(deleteConfirmRole),
+                onClick: () => { focusAfterLoadMoreRef.current = null; setDetailTab(tabId); setDetailError('') },
+                onKeyDown: (event) => moveDetailTab(event, tabId),
+              }, label)))
+          : null
+
+        const progressActive = Boolean((loading && data) || (detailRoleId && (detailLoading || detailLoadingMore)))
+        const progress = h('div', { className: `st-progress${progressActive ? ' is-active' : ''}`, 'aria-hidden': true },
+          h('div', { className: 'st-progress-bar' }))
+        const liveBusyText = loading && data
+          ? t('refreshing')
+          : detailRoleId && detailLoading && detailData
+            ? t('detailLoading')
+            : detailRoleId && detailLoadingMore
+              ? t('loadingMore')
+              : ''
+
+        const measuringMain = Boolean(!detailRoleId && data?.initialized && mainPanelHeight === null)
+        const measuringDetail = Boolean(detailRoleId && detailData && detailPanelHeight === null)
+        const fixedBodyHeight = detailRoleId
+          ? (detailData && detailPanelHeight ? detailPanelHeight : null)
+          : (data?.initialized && mainPanelHeight ? mainPanelHeight : null)
+        const bodyChildren = []
+        if (measuringMain) {
+          bodyChildren.push(renderMainPanelStack())
+        } else if (measuringDetail) {
+          bodyChildren.push(renderDetailPanelStack())
+        } else if (!data) {
+          if (error) {
+            bodyChildren.push(h('div', { key: 'error-state', className: 'st-state-fill', role: 'alert' },
+              emptyState({
+                icon: 'alert',
+                title: t('loadFailed'),
+                text: error,
+                action: h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => { panelRef.current?.focus?.(); void load() }, disabled: loading }, t('refresh')),
+              })))
+          } else {
+            bodyChildren.push(h('div', { key: 'loader', className: 'st-loader', role: 'status' },
+              h('div', { className: 'st-spinner', 'aria-hidden': true }),
+              h('span', {}, t('loading'))))
+          }
+        } else if (detailRoleId) {
+          if (detailError && detailData) {
+            bodyChildren.push(h('div', { key: 'detail-error', ref: detailErrorRef, tabIndex: -1, className: 'st-alert', role: 'alert' },
+              h(Icon, { name: 'alert', size: 16 }),
+              h('span', {}, detailError)))
+          }
+          if (detailLoading && !detailData) {
+            bodyChildren.push(h('div', { key: 'detail-loader', className: 'st-loader', role: 'status' },
+              h('div', { className: 'st-spinner', 'aria-hidden': true }),
+              h('span', {}, t('detailLoading'))))
+          } else if (detailError && !detailData) {
+            bodyChildren.push(h('div', { key: 'detail-error-state', className: 'st-state-fill', role: 'alert' },
+              emptyState({
+                icon: 'alert',
+                title: t('detailLoadFailed'),
+                text: detailError,
+                action: h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  onClick: () => {
+                    if (!detailRoleId) return
+                    if (detailFetchRef.current) return
+                    detailTitleRef.current?.focus?.()
+                    const requestId = ++detailRequestRef.current
+                    detailRoleRef.current = { roleId: detailRoleId, requestId }
+                    void loadRoleDetail(detailRoleId, { requestId })
+                  },
+                }, t('refresh')),
+              })))
+          } else if (detailData) {
+            bodyChildren.push(renderDetailTabPanel(detailTab, true))
+          }
+        } else {
+          if (error) {
+            bodyChildren.push(h('div', { key: 'error', ref: errorRef, tabIndex: -1, className: 'st-alert', role: 'alert' },
+              h(Icon, { name: 'alert', size: 16 }),
+              h('span', {}, error)))
+          }
+          if (refreshFailed) {
+            bodyChildren.push(h('div', { key: 'stale', className: 'st-banner st-banner--warn', role: 'status' },
+              h(Icon, { name: 'alert', size: 15 }),
+              h('span', {}, t('refreshFailedStale'))))
+          }
+          if (notice) {
+            bodyChildren.push(h('div', { key: 'notice', className: 'st-banner st-banner--success', role: 'status' },
+              h(Icon, { name: 'check', size: 15 }),
+              h('span', {}, notice)))
+          }
+          if (!data.initialized) {
+            if (showTemplateBeforeInit) {
+              bodyChildren.push(h('div', { key: 'preinit-templates', className: 'st-preinit-templates' },
+                ...renderTemplatesTab()))
+            } else {
+            const hint = data.session_preset === 'superteam' ? t('initHintSuperteam') : t('initHintOther')
+            const action = data.can_bind
+              ? h('div', { className: 'st-card-actions' },
+                  h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void bindSession() }, disabled: Boolean(busy) },
+                    h(Icon, { name: 'team', size: 15 }),
+                    busy === 'bind' ? t('binding') : t('bind')),
+                  data.session_preset === 'superteam'
+                    ? h('button', {
+                        type: 'button',
+                        className: 'st-btn st-btn--secondary',
+                        onClick: () => {
+                          setShowTemplateBeforeInit(true)
+                          setActiveTab('templates')
+                          setTemplateNotice('')
+                          setTemplateActionError('')
+                        },
+                        disabled: Boolean(busy),
+                      }, h(Icon, { name: 'list', size: 15 }), t('templateChooseFirst'))
+                    : null)
+              : null
+            bodyChildren.push(h('div', { key: 'uninitialized', className: 'st-state-fill' },
+              emptyState({
+                icon: 'team',
+                title: t('notInitialized'),
+                large: true,
+                text: h(React.Fragment, null,
+                  h('span', {}, hint),
+                  h('div', { className: 'st-empty-workspace' },
+                    h(Icon, { name: 'folder', size: 14 }),
+                    h('span', { className: 'st-mono' }, data.workspace ?? '-'))),
+                action,
+              })))
+            }
+          } else {
+            bodyChildren.push(renderMainTabPanel(activeTab, true))
+          }
+        }
+
+        const liveOffset = dragRef.current
+          ? { x: dragRef.current.currentX, y: dragRef.current.currentY }
+          : dragOffset
+        const compactDialog = data ? (!data.initialized && !showTemplateBeforeInit) : (lastInitializedRef.current !== true || Boolean(error))
         const dialog = h('div', {
-          style: styles.backdrop,
+          className: 'st-backdrop',
           onMouseDown: (event) => { if (event.target === event.currentTarget) closePanel() },
         }, h('div', {
           ref: panelRef,
           role: 'dialog',
           'aria-modal': true,
-          'aria-label': t('title'),
+          'aria-labelledby': `${uid}-title`,
           tabIndex: -1,
-             className: 'superteam-panel-dialog',
-             style: styles.dialog,
+          className: `st-dialog${compactDialog ? ' st-dialog--compact' : ''}`,
+          style: { transform: `translate(${liveOffset.x}px, ${liveOffset.y}px)` },
           onMouseDown: (event) => event.stopPropagation(),
-         }, h('style', { key: 'superteam-panel-local-style' }, localCss), ...body))
+        },
+          header,
+          detailRoleId ? detailTabStrip : topTabStrip,
+          progress,
+          h('span', { className: 'st-sr-only', role: 'status', 'aria-live': 'polite' }, liveBusyText),
+          h('div', { ref: bodyRef, className: 'st-body', style: fixedBodyHeight ? { height: `${fixedBodyHeight}px` } : undefined }, ...bodyChildren)))
 
-        return h(React.Fragment, null, trigger, ReactDOM.createPortal(dialog, document.body))
+        return h(React.Fragment, null,
+          h('style', { key: 'superteam-panel-style' }, CSS),
+          trigger,
+          ReactDOM.createPortal(dialog, document.body),
+          roleChatGate
+            ? h(RoleChatGate, {
+                key: roleChatGate.key,
+                gate: roleChatGate,
+                t,
+                onClose: () => setRoleChatGate(null),
+                onMessage: leaveRoleChatMessage,
+                onForce: forceRoleChatMeeting,
+              })
+            : null)
+      }
+
+      function TeamHome(props) {
+        const t = typeof props.t === 'function' ? props.t : fallbackText
+        const HOME_TAB_IDS = ['overview', 'team', 'watch', 'tasks']
+        const uidRef = React.useRef(null)
+        if (!uidRef.current) uidRef.current = `st-home-${Math.random().toString(36).slice(2, 10)}`
+        const uid = uidRef.current
+
+        const [teams, setTeams] = React.useState(null)
+        const [listErrors, setListErrors] = React.useState([])
+        const [loading, setLoading] = React.useState(true)
+        const [refreshing, setRefreshing] = React.useState(false)
+        const [pageError, setPageError] = React.useState('')
+        const [refreshFailed, setRefreshFailed] = React.useState(false)
+        const [selectedId, setSelectedId] = React.useState(null)
+        const [team, setTeam] = React.useState(null)
+        const [teamLoading, setTeamLoading] = React.useState(false)
+        const [teamError, setTeamError] = React.useState('')
+        const [actionError, setActionError] = React.useState('')
+        const [activeTab, setActiveTab] = React.useState('overview')
+        const [taskQuery, setTaskQuery] = React.useState('')
+        const [taskStatusFilter, setTaskStatusFilter] = React.useState('all')
+        const [roleId, setRoleId] = React.useState(null)
+        const [roleTab, setRoleTab] = React.useState('overview')
+        const [roleDetail, setRoleDetail] = React.useState(null)
+        const [roleLoading, setRoleLoading] = React.useState(false)
+        const [roleLoadingMore, setRoleLoadingMore] = React.useState('')
+        const [roleError, setRoleError] = React.useState('')
+        const [roleChatBusy, setRoleChatBusy] = React.useState(false)
+        const [roleChatError, setRoleChatError] = React.useState('')
+        const [roleChatGate, setRoleChatGate] = React.useState(null)
+
+        const aliveRef = React.useRef(true)
+        const teamsRef = React.useRef(null)
+        const selectedIdRef = React.useRef(null)
+        const teamRef = React.useRef(null)
+        const roleIdRef = React.useRef(null)
+        const roleDetailRef = React.useRef(null)
+        const listRequestRef = React.useRef(0)
+        const teamRequestRef = React.useRef(0)
+        const roleRequestRef = React.useRef(0)
+        const roleSeqRef = React.useRef(0)
+        const roleFetchInFlightRef = React.useRef(null)
+        const topTabRefs = React.useRef({})
+        const topTabFocusRef = React.useRef(null)
+        const roleTabRefs = React.useRef({})
+        const roleTabFocusRef = React.useRef(null)
+        const roleDetailButtonRefs = React.useRef({})
+        const lastRoleButtonRef = React.useRef(null)
+        const restoreRoleFocusRef = React.useRef(false)
+        const focusRoleOnOpenRef = React.useRef(false)
+        const roleBackRef = React.useRef(null)
+        const taskSearchRef = React.useRef(null)
+
+        teamsRef.current = teams
+        selectedIdRef.current = selectedId
+        teamRef.current = team
+        roleIdRef.current = roleId
+        roleDetailRef.current = roleDetail
+
+        function statusLabel(status) {
+          switch (status) {
+            case 'pending': return t('pending')
+            case 'active': return t('active')
+            case 'delivering': return t('delivering')
+            case 'ready_delivery': return t('readyDelivery')
+            case 'needs_human': return t('needsHuman')
+            case 'delivered': return t('delivered')
+            default: return status
+          }
+        }
+
+        function statusTone(status) {
+          switch (status) {
+            case 'active':
+            case 'delivering':
+            case 'ready_delivery': return 'accent'
+            case 'needs_human': return 'warn'
+            case 'delivered': return 'success'
+            default: return 'neutral'
+          }
+        }
+
+        function focusRank(task) {
+          switch (task.status) {
+            case 'needs_human': return 0
+            case 'active': return 1
+            case 'delivering': return 2
+            case 'ready_delivery': return 3
+            case 'pending': return 4
+            default: return 5
+          }
+        }
+
+        function activityLabel(activity) {
+          switch (activity?.status) {
+            case 'working': return t('activityWorking')
+            case 'waiting': return t('activityWaiting')
+            default: return t('activityIdle')
+          }
+        }
+
+        function activityTone(activity) {
+          switch (activity?.status) {
+            case 'working': return 'success'
+            case 'waiting': return 'warn'
+            default: return 'neutral'
+          }
+        }
+
+        function outcomeLabel(outcome) {
+          switch (outcome) {
+            case 'done': return t('outcomeDone')
+            case 'changes': return t('outcomeChanges')
+            case 'blocked': return t('outcomeBlocked')
+            case 'retry': return t('outcomeRetry')
+            case 'delivered': return t('outcomeDelivered')
+            default: return outcome ?? '-'
+          }
+        }
+
+        function outcomeTone(outcome) {
+          switch (outcome) {
+            case 'done':
+            case 'delivered': return 'success'
+            case 'changes':
+            case 'retry': return 'warn'
+            case 'blocked': return 'error'
+            default: return 'neutral'
+          }
+        }
+
+        function priorityLabel(priority) {
+          switch (priority) {
+            case 'high': return t('priorityHigh')
+            case 'low': return t('priorityLow')
+            default: return t('priorityNormal')
+          }
+        }
+
+        function dateLabel(value) {
+          if (!value) return '-'
+          try { return new Date(value).toLocaleString() } catch { return String(value) }
+        }
+
+        function displayName(id) {
+          const role = (team?.roles ?? []).find((candidate) => candidate.role === id)
+          return role ? roleDisplayName(role) : (id ?? '-')
+        }
+
+        function roleMemoryStat(id) {
+          return (team?.memory ?? []).find((item) => item.role === id) ?? null
+        }
+
+        function memoryNeedsCompaction(chars) {
+          const warn = team?.settings?.memoryWarnChars
+          return Number.isFinite(warn) && Number(chars) > warn
+        }
+
+        function initialFor(name, fallback) {
+          const text = String(name || fallback || '?').trim()
+          const chars = Array.from(text)
+          return (chars[0] || '?').toUpperCase()
+        }
+
+        function metaItem(label, value) {
+          return h('div', { className: 'st-meta-item' },
+            h('span', { className: 'st-meta-label' }, label),
+            h('span', { className: 'st-meta-value' }, value))
+        }
+
+        function statTile(label, value, tone, key) {
+          return h('div', { key, className: 'st-stat' },
+            h('span', { className: 'st-stat-label' }, label),
+            h('span', { className: `st-stat-value${tone ? ` st-text-${tone}` : ''}` }, String(value)))
+        }
+
+        function emptyState(options) {
+          const { icon, title, text, action, large } = options
+          return h('div', { className: `st-empty${large ? ' st-empty--large' : ''}` },
+            icon ? h('div', { className: 'st-empty-icon', 'aria-hidden': true }, h(Icon, { name: icon, size: large ? 22 : 18 })) : null,
+            h('h3', { className: 'st-empty-title' }, title),
+            text ? h('div', { className: 'st-empty-text' }, text) : null,
+            action || null)
+        }
+
+        function alertNode(text, key) {
+          return h('div', { key, className: 'st-alert', role: 'alert' },
+            h(Icon, { name: 'alert', size: 16 }),
+            h('span', {}, text))
+        }
+
+        function retryButton(onClick, key) {
+          return h('button', { key, type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick },
+            h(Icon, { name: 'refresh', size: 14 }), t('homeRetry'))
+        }
+
+        function taskMatchesQuery(task, query) {
+          if (!query) return true
+          const haystack = [
+            task.id,
+            task.title,
+            task.question,
+            statusLabel(task.status),
+            task.current_role ? displayName(task.current_role) : '',
+            task.priority ? priorityLabel(task.priority) : '',
+          ].map((value) => String(value ?? '')).join(' ').toLowerCase()
+          return haystack.includes(query)
+        }
+
+        function clearTaskFilters() {
+          setTaskQuery('')
+          setTaskStatusFilter('all')
+          taskSearchRef.current?.focus?.()
+        }
+
+        function renderTaskFocusItem(task) {
+          return h('div', { key: task.id, className: 'st-focus-item' },
+            h('div', { className: 'st-item-head' },
+              h('div', { className: 'st-item-title' },
+                h('span', { className: 'st-id' }, task.id ?? '-'),
+                h('span', {}, task.title || '-')),
+              h(Badge, { tone: statusTone(task.status), dot: true }, statusLabel(task.status))),
+            h('div', { className: 'st-item-meta' },
+              task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
+              task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
+              task.priority && task.priority !== 'normal' ? h('span', {}, priorityLabel(task.priority)) : null),
+            task.question ? h('div', { className: 'st-task-question' },
+              h(Icon, { name: 'alert', size: 14 }),
+              h('span', {}, task.question)) : null)
+        }
+
+        function renderTaskRow(task) {
+          return h('div', { key: task.id, className: 'st-task-row' },
+            h('div', { className: 'st-item-head' },
+              h('div', { className: 'st-item-title' },
+                h('span', { className: 'st-id' }, task.id ?? '-'),
+                h('span', {}, task.title || '-'),
+                task.priority === 'high'
+                  ? h(Badge, { tone: 'warn' }, t('priorityHigh'))
+                  : task.priority === 'low' ? h(Badge, { tone: 'neutral' }, t('priorityLow')) : null),
+              h(Badge, { tone: statusTone(task.status), dot: true }, statusLabel(task.status))),
+            h('div', { className: 'st-item-meta' },
+              task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
+              task.status === 'delivered'
+                ? h('span', {}, `${t('delivered')} · ${dateLabel(task.delivered_at ?? task.updated_at)}`)
+                : h('span', {}, dateLabel(task.updated_at)),
+              task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null),
+            task.question ? h('div', { className: 'st-task-question' },
+              h(Icon, { name: 'alert', size: 14 }),
+              h('span', {}, task.question)) : null)
+        }
+
+        function renderRecord(record, index) {
+          return h('div', { key: `${record.id ?? record.task_id}-${record.at}-${record.step_index}-${index}`, className: 'st-record' },
+            h('div', { className: 'st-record-head' },
+              h('div', { className: 'st-record-title' },
+                h('span', { className: 'st-id' }, record.task_id ?? '-'),
+                h('span', {}, record.task_title ?? '')),
+              h(Badge, { tone: outcomeTone(record.outcome ?? record.task_status) }, outcomeLabel(record.outcome ?? record.task_status ?? '-'))),
+            h('div', { className: 'st-record-meta' }, `${dateLabel(record.at)} · ${displayName(record.role ?? roleIdRef.current)}`),
+            record.summary ? h('p', { className: 'st-record-summary' }, record.summary) : null,
+            record.evidence ? h('div', { className: 'st-record-field' },
+              h('span', { className: 'st-record-field-label' }, t('evidence')),
+              h('p', { className: 'st-record-field-text' }, record.evidence)) : null,
+            record.risks ? h('div', { className: 'st-record-field' },
+              h('span', { className: 'st-record-field-label' }, t('risks')),
+              h('p', { className: 'st-record-field-text' }, record.risks)) : null)
+        }
+
+        function withOffsets(result) {
+          return {
+            ...result,
+            records: result.records ? {
+              ...result.records,
+              next_offset: (result.records.offset ?? 0) + (result.records.items?.length ?? 0),
+            } : result.records,
+            memory: result.memory ? {
+              ...result.memory,
+              next_offset: (result.memory.offset ?? 0) + (result.memory.content?.length ?? 0),
+            } : result.memory,
+          }
+        }
+
+        function resetRoleView() {
+          roleRequestRef.current += 1
+          roleSeqRef.current += 1
+          roleFetchInFlightRef.current = null
+          roleIdRef.current = null
+          roleDetailRef.current = null
+          setRoleId(null)
+          setRoleTab('overview')
+          setRoleDetail(null)
+          setRoleLoading(false)
+          setRoleLoadingMore('')
+          setRoleError('')
+          setRoleChatError('')
+          setRoleChatBusy(false)
+        }
+
+        async function loadRoleDetail(targetRoleId, options = {}) {
+          const workspaceId = selectedIdRef.current
+          if (!workspaceId || !targetRoleId) return
+          if (roleFetchInFlightRef.current) return
+          const requestId = options.requestId ?? roleRequestRef.current
+          const appendRecords = options.appendRecords === true
+          const appendMemory = options.appendMemory === true
+          const currentDetail = roleDetailRef.current
+          const recordsOffset = options.recordsOffset
+            ?? (appendRecords
+              ? currentDetail?.records?.next_offset ?? ((currentDetail?.records?.offset ?? 0) + (currentDetail?.records?.items?.length ?? 0))
+              : 0)
+          const memoryOffset = options.memoryOffset
+            ?? (appendMemory
+              ? currentDetail?.memory?.next_offset ?? ((currentDetail?.memory?.offset ?? 0) + (currentDetail?.memory?.content?.length ?? 0))
+              : 0)
+          const fetchId = ++roleSeqRef.current
+          const fetchToken = { roleId: targetRoleId, requestId, fetchId, workspaceId }
+          roleFetchInFlightRef.current = fetchToken
+          const isCurrent = () => aliveRef.current
+            && roleFetchInFlightRef.current === fetchToken
+            && requestId === roleRequestRef.current
+            && selectedIdRef.current === workspaceId
+            && roleIdRef.current === targetRoleId
+          if (!appendRecords && !appendMemory) {
+            if (!currentDetail) setRoleLoading(true)
+            setRoleError('')
+          } else {
+            setRoleLoadingMore(appendRecords ? 'records' : 'memory')
+            setRoleError('')
+          }
+          try {
+            const result = await call('getTeamRoleDetail', {
+              workspace_id: workspaceId,
+              role: targetRoleId,
+              records_offset: recordsOffset,
+              records_limit: 20,
+              memory_offset: memoryOffset,
+              memory_limit: 12000,
+            })
+            if (!isCurrent()) return
+            const normalizedResult = withOffsets(result)
+            let nextData
+            if (appendRecords && currentDetail) {
+              const seenRecordIds = new Set((currentDetail.records?.items ?? []).map((record) => record.id))
+              const appendedRecords = (normalizedResult.records?.items ?? []).filter((record) => !seenRecordIds.has(record.id))
+              nextData = {
+                ...normalizedResult,
+                records: {
+                  ...normalizedResult.records,
+                  items: [...(currentDetail.records?.items ?? []), ...appendedRecords],
+                  offset: currentDetail.records?.offset ?? 0,
+                  next_offset: normalizedResult.records?.next_offset ?? recordsOffset,
+                },
+                memory: currentDetail.memory,
+              }
+            } else if (appendMemory && currentDetail) {
+              nextData = {
+                ...currentDetail,
+                ...normalizedResult,
+                records: currentDetail.records,
+                memory: {
+                  ...normalizedResult.memory,
+                  content: `${currentDetail.memory?.content ?? ''}${normalizedResult.memory?.content ?? ''}`,
+                  offset: 0,
+                  next_offset: normalizedResult.memory?.next_offset ?? memoryOffset,
+                },
+              }
+            } else {
+              nextData = normalizedResult
+            }
+            roleDetailRef.current = nextData
+            setRoleDetail(nextData)
+          } catch (err) {
+            if (isCurrent()) setRoleError(err instanceof Error ? err.message : String(err))
+          } finally {
+            if (isCurrent()) {
+              if (!appendRecords && !appendMemory) setRoleLoading(false)
+              setRoleLoadingMore('')
+              roleFetchInFlightRef.current = null
+            }
+          }
+        }
+
+        function openRoleDetail(role) {
+          setActionError('')
+          setRoleChatError('')
+          roleRequestRef.current += 1
+          roleSeqRef.current += 1
+          roleFetchInFlightRef.current = null
+          const requestId = roleRequestRef.current
+          roleIdRef.current = role.role
+          roleDetailRef.current = null
+          lastRoleButtonRef.current = role.role
+          focusRoleOnOpenRef.current = true
+          restoreRoleFocusRef.current = false
+          setRoleId(role.role)
+          setRoleTab('overview')
+          setRoleDetail(null)
+          setRoleLoading(true)
+          setRoleLoadingMore('')
+          setRoleError('')
+          void loadRoleDetail(role.role, { requestId })
+        }
+
+        function closeRoleDetail() {
+          roleRequestRef.current += 1
+          roleSeqRef.current += 1
+          roleFetchInFlightRef.current = null
+          roleIdRef.current = null
+          roleDetailRef.current = null
+          restoreRoleFocusRef.current = true
+          focusRoleOnOpenRef.current = false
+          setRoleId(null)
+          setRoleTab('overview')
+          setRoleDetail(null)
+          setRoleLoading(false)
+          setRoleLoadingMore('')
+          setRoleError('')
+        }
+
+        function loadMoreRole(tab) {
+          if (roleLoading || roleLoadingMore) return
+          void loadRoleDetail(roleIdRef.current, {
+            requestId: roleRequestRef.current,
+            appendRecords: tab === 'records',
+            appendMemory: tab === 'memory',
+          })
+        }
+
+        async function loadTeam(workspaceId, options = {}) {
+          const requestId = ++teamRequestRef.current
+          const sameTeam = teamRef.current?.workspace_id === workspaceId
+          if (!sameTeam) {
+            setTeamLoading(true)
+            setTeam(null)
+            teamRef.current = null
+            setTeamError('')
+          }
+          try {
+            const result = await call('getTeam', { workspace_id: workspaceId })
+            if (!aliveRef.current || requestId !== teamRequestRef.current || selectedIdRef.current !== workspaceId) return
+            teamRef.current = result
+            setTeam(result)
+            setTeamError('')
+            if (options.reloadRole === true && roleIdRef.current) {
+              const stillExists = (result.roles ?? []).some((role) => role.role === roleIdRef.current)
+              if (stillExists) {
+                roleRequestRef.current += 1
+                roleSeqRef.current += 1
+                roleFetchInFlightRef.current = null
+                setRoleError('')
+                void loadRoleDetail(roleIdRef.current, { requestId: roleRequestRef.current })
+              } else {
+                resetRoleView()
+              }
+            }
+          } catch (err) {
+            if (aliveRef.current && requestId === teamRequestRef.current && selectedIdRef.current === workspaceId) {
+              if (options.reloadRole === true) setRefreshFailed(true)
+              setTeamError(err instanceof Error ? err.message : String(err))
+            }
+          } finally {
+            if (aliveRef.current && requestId === teamRequestRef.current && selectedIdRef.current === workspaceId) {
+              setTeamLoading(false)
+            }
+          }
+        }
+
+        async function loadTeams(options = {}) {
+          const isRefresh = options.refresh === true
+          const preferredId = options.preferredId ?? selectedIdRef.current
+          const requestId = ++listRequestRef.current
+          if (isRefresh) setRefreshing(true)
+          else setLoading(true)
+          setPageError('')
+          if (isRefresh) setRefreshFailed(false)
+          try {
+            const result = await call('listTeams', {})
+            if (!aliveRef.current || requestId !== listRequestRef.current) return
+            const nextTeams = Array.isArray(result?.teams) ? result.teams : []
+            const nextErrors = Array.isArray(result?.errors) ? result.errors : []
+            teamsRef.current = nextTeams
+            setTeams(nextTeams)
+            setListErrors(nextErrors)
+            const nextId = preferredId && nextTeams.some((item) => item.workspace_id === preferredId)
+              ? preferredId
+              : nextTeams[0]?.workspace_id ?? null
+            if (nextId !== selectedIdRef.current) {
+              resetRoleView()
+              setActionError('')
+              setTeamError('')
+              setActiveTab('overview')
+              setTaskQuery('')
+              setTaskStatusFilter('all')
+              setSelectedId(nextId)
+              selectedIdRef.current = nextId
+              setTeam(null)
+              teamRef.current = null
+            }
+            if (nextId) {
+              await loadTeam(nextId, { reloadRole: isRefresh })
+            } else {
+              teamRequestRef.current += 1
+              setTeam(null)
+              teamRef.current = null
+              setTeamLoading(false)
+              setTeamError('')
+              resetRoleView()
+            }
+          } catch (err) {
+            if (!aliveRef.current || requestId !== listRequestRef.current) return
+            setPageError(err instanceof Error ? err.message : String(err))
+            if (isRefresh || (teamsRef.current?.length ?? 0) > 0) setRefreshFailed(true)
+          } finally {
+            if (aliveRef.current && requestId === listRequestRef.current) {
+              setLoading(false)
+              setRefreshing(false)
+            }
+          }
+        }
+
+        function selectTeam(workspaceId) {
+          if (!aliveRef.current || !workspaceId || workspaceId === selectedIdRef.current) return
+          setActionError('')
+          teamRequestRef.current += 1
+          setSelectedId(workspaceId)
+          selectedIdRef.current = workspaceId
+          setTeam(null)
+          teamRef.current = null
+          setTeamError('')
+          setTeamLoading(true)
+          setActiveTab('overview')
+          setTaskQuery('')
+          setTaskStatusFilter('all')
+          resetRoleView()
+          void loadTeam(workspaceId)
+        }
+
+        function refreshPage() {
+          if (loading || refreshing || teamLoading) return
+          setActionError('')
+          setTeamError('')
+          void loadTeams({ refresh: true, preferredId: selectedIdRef.current })
+        }
+
+        function retryTeam() {
+          const workspaceId = selectedIdRef.current
+          if (!workspaceId || teamLoading) return
+          setTeamError('')
+          setActionError('')
+          void loadTeam(workspaceId)
+        }
+
+        function openPrimaryPm() {
+          const pmSessionId = teamRef.current?.office?.pm_session_id
+          if (!pmSessionId) return
+          setActionError('')
+          const workspaceUi = ctx.get('uiWorkspace')
+          if (!workspaceUi || typeof workspaceUi.openSession !== 'function') {
+            setActionError(t('homeOpenPmFailed'))
+            return
+          }
+          try {
+            workspaceUi.openSession(pmSessionId)
+          } catch {
+            setActionError(t('homeOpenPmFailed'))
+          }
+        }
+
+        function switchTab(tabId) {
+          if (!HOME_TAB_IDS.includes(tabId) || tabId === activeTab) return
+          setActiveTab(tabId)
+        }
+
+        function moveTopTab(event, tabId) {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+          event.preventDefault()
+          const currentIndex = HOME_TAB_IDS.indexOf(tabId)
+          const nextIndex = event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? HOME_TAB_IDS.length - 1
+              : (currentIndex + (event.key === 'ArrowRight' ? 1 : -1) + HOME_TAB_IDS.length) % HOME_TAB_IDS.length
+          const nextTab = HOME_TAB_IDS[nextIndex]
+          topTabFocusRef.current = nextTab
+          setActiveTab(nextTab)
+        }
+
+        function moveRoleTab(event, tabId) {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+          event.preventDefault()
+          const currentIndex = DETAIL_TAB_IDS.indexOf(tabId)
+          const nextIndex = event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? DETAIL_TAB_IDS.length - 1
+              : (currentIndex + (event.key === 'ArrowRight' ? 1 : -1) + DETAIL_TAB_IDS.length) % DETAIL_TAB_IDS.length
+          const nextTab = DETAIL_TAB_IDS[nextIndex]
+          roleTabFocusRef.current = nextTab
+          setRoleTab(nextTab)
+          setRoleError('')
+        }
+
+        React.useEffect(() => {
+          aliveRef.current = true
+          void loadTeams()
+          return () => {
+            aliveRef.current = false
+            listRequestRef.current += 1
+            teamRequestRef.current += 1
+            roleRequestRef.current += 1
+            roleFetchInFlightRef.current = null
+          }
+        }, [])
+
+        React.useEffect(() => {
+          if (topTabFocusRef.current) {
+            const target = topTabFocusRef.current
+            topTabFocusRef.current = null
+            topTabRefs.current[target]?.focus?.()
+          }
+        }, [activeTab])
+
+        React.useEffect(() => {
+          if (roleTabFocusRef.current) {
+            const target = roleTabFocusRef.current
+            roleTabFocusRef.current = null
+            roleTabRefs.current[target]?.focus?.()
+          }
+        }, [roleTab, roleId])
+
+        React.useEffect(() => {
+          if (roleId) {
+            if (focusRoleOnOpenRef.current) {
+              focusRoleOnOpenRef.current = false
+              roleBackRef.current?.focus?.()
+            }
+          } else if (restoreRoleFocusRef.current) {
+            restoreRoleFocusRef.current = false
+            const previous = lastRoleButtonRef.current
+            roleDetailButtonRefs.current[previous]?.focus?.()
+          }
+        }, [roleId])
+
+        function renderProjectCard(item) {
+          const isActive = selectedId === item.workspace_id
+          const pmId = item.office?.pm_session_id ?? null
+          const pmLabel = pmId ? (item.pm_live ? t('homePmLive') : t('homePmNotLive')) : t('homePmMissing')
+          const pmTone = pmId ? (item.pm_live ? 'success' : 'neutral') : 'neutral'
+          const tick = item.office?.tick ?? null
+          const live = item.tick_live ?? null
+          const tickLabel = live
+            ? (live.status === 'paused' ? t('tickPaused') : t('tickActive'))
+            : (tick ? t('tickUnknown') : t('tickNone'))
+          const tickTone = live ? (live.status === 'paused' ? 'warn' : 'success') : 'neutral'
+          const needsHuman = item.summary?.needs_human ?? 0
+          const disabled = loading || refreshing || Boolean(teamLoading)
+          return h('button', {
+            key: item.workspace_id,
+            type: 'button',
+            className: 'st-home-project',
+            'aria-current': isActive ? 'true' : undefined,
+            disabled,
+            onClick: () => selectTeam(item.workspace_id),
+          },
+            h('span', { className: 'st-home-project-name' },
+              h('span', {}, item.project?.name || item.workspace_title || item.workspace || '-'),
+              isActive ? h(Badge, { tone: 'accent' }, t('homeSelected')) : null),
+            h('span', { className: 'st-home-project-path' },
+              h(Icon, { name: 'folder', size: 12 }),
+              h('span', { className: 'st-mono' }, item.workspace ?? item.workspace_title ?? '-')),
+            h('span', { className: 'st-home-project-meta' },
+              h(Badge, { tone: pmTone, dot: Boolean(pmId) }, pmLabel),
+              h(Badge, { tone: tickTone, dot: Boolean(tick || live) }, tickLabel),
+              needsHuman > 0 ? h(Badge, { tone: 'warn' }, `${t('needsHuman')} ${needsHuman}`) : null),
+            h('span', { className: 'st-home-project-counts' },
+              `${t('taskCount')} ${item.summary?.total ?? 0}`,
+              item.roles_count !== undefined ? ` · ${t('roles')} ${item.roles_count}` : ''))
+        }
+
+        async function openRoleChatFromHome(targetRoleId) {
+          const workspaceId = selectedIdRef.current
+          if (!aliveRef.current || !workspaceId || roleChatBusy || !targetRoleId || targetRoleId === 'pm') return
+          setRoleChatBusy(true)
+          setRoleChatError('')
+          try {
+            const outcome = await openRoleChatSession({ workspaceId, role: targetRoleId, t })
+            if (aliveRef.current && outcome.status === 'working') {
+              setRoleChatGate({ key: `${targetRoleId}:${Date.now()}`, role: targetRoleId, lookup: outcome.lookup })
+            }
+          } catch (err) {
+            if (aliveRef.current) {
+              setRoleChatError(`${t('roleChatOpenFailed')} ${err instanceof Error ? err.message : String(err)}`)
+            }
+          } finally {
+            if (aliveRef.current) setRoleChatBusy(false)
+          }
+        }
+
+        async function leaveRoleChatMessageFromHome(content) {
+          const gate = roleChatGate
+          if (!gate) return
+          await call('leaveRoleMessage', {
+            workspace_id: gate.lookup?.workspace_id,
+            role: gate.role,
+            content,
+          })
+        }
+
+        async function forceRoleChatMeetingFromHome() {
+          const gate = roleChatGate
+          if (!gate) return
+          await call('forceRoleMeeting', {
+            workspace_id: gate.lookup?.workspace_id,
+            role: gate.role,
+            confirm: true,
+          })
+          setRoleChatGate(null)
+          setRoleChatError('')
+          await openRoleChatFromHome(gate.role)
+        }
+
+        function renderRoleRow(role) {
+          const roleActivity = role.activity ?? {}
+          const memoryStat = roleMemoryStat(role.role)
+          const modelNode = role.model
+            ? h('span', { className: 'st-model-value' },
+                h('span', { className: 'st-code' }, role.model.provider),
+                ' / ',
+                h('span', { className: 'st-code' }, role.model.model),
+                role.model.reasoning_effort ? h(Badge, { tone: 'neutral' }, role.model.reasoning_effort) : null)
+            : h('span', { className: 'st-model-value st-model-value--muted' }, t('modelInherited'))
+          return h('div', { key: role.role, className: 'st-role-row' },
+            h('div', { className: `st-role-avatar${role.role === 'pm' ? ' st-role-avatar--lead' : ''}`, 'aria-hidden': true }, initialFor(role.name, role.role)),
+            h('div', { className: 'st-role-main' },
+              h('div', { className: 'st-role-name' },
+                h('span', {}, role.name),
+                h('span', { className: 'st-id' }, role.role)),
+              h('div', { className: 'st-role-meta' },
+                h(Badge, { tone: activityTone(roleActivity), dot: true }, activityLabel(roleActivity)),
+                h('span', {}, `${roleActivity.open_task_count ?? 0} ${t('openTaskCount')}`),
+                h('span', { className: 'st-role-flag' },
+                  role.assignable ? h(Icon, { name: 'check', size: 12 }) : null,
+                  role.assignable ? t('assignableShort') : role.role === 'pm' ? t('pmRole') : t('nonAssignableShort')),
+                role.wake?.enabled ? h(Badge, { tone: 'accent' }, t('autonomousBadge')) : null,
+                memoryStat?.needs_compaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)),
+            h('div', { className: 'st-role-model' },
+              h('span', { className: 'st-mini-label' }, t('model')),
+              modelNode),
+            h('div', { className: 'st-role-actions' },
+              h('button', {
+                ref: (node) => { roleDetailButtonRefs.current[role.role] = node },
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                'aria-label': `${t('viewDetails')}: ${roleDisplayName(role)}`,
+                onClick: () => openRoleDetail(role),
+              }, t('viewDetails')),
+              role.role !== 'pm'
+                ? h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--secondary st-btn--sm',
+                    'aria-label': `${t('roleChat')}: ${roleDisplayName(role)}`,
+                    onClick: () => { void openRoleChatFromHome(role.role) },
+                    disabled: roleChatBusy,
+                  }, roleChatBusy ? t('roleChatOpening') : t('roleChat'))
+                : null))
+        }
+
+        function renderOverviewTab() {
+          const summary = team.summary ?? {}
+          const tasks = team.tasks ?? []
+          const overviewStats = [
+            [t('pending'), summary.pending ?? 0, ''],
+            [t('active'), (summary.active ?? 0) + (summary.delivering ?? 0), 'accent'],
+            [t('readyDelivery'), summary.ready_delivery ?? 0, ''],
+            [t('needsHuman'), summary.needs_human ?? 0, 'warn'],
+            [t('delivered'), summary.delivered ?? 0, 'success'],
+          ]
+          const focusPool = tasks.filter((task) => task.status !== 'delivered' && task.status !== 'pending')
+          const focusSource = focusPool.length > 0 ? focusPool : tasks.filter((task) => task.status === 'pending')
+          const focusTasks = focusSource.slice()
+            .sort((a, b) => focusRank(a) - focusRank(b) || String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')))
+            .slice(0, 3)
+          return [
+            h('div', { key: 'stats', className: 'st-stat-grid' },
+              ...overviewStats.map(([label, value, tone]) => statTile(label, value, Number(value) > 0 ? tone : '', label))),
+            h('section', { key: 'focus', className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('focus'))),
+              focusTasks.length === 0
+                ? h('p', { className: 'st-muted' }, t('noFocus'))
+                : h('div', { className: 'st-focus-list' }, ...focusTasks.map(renderTaskFocusItem))),
+          ]
+        }
+
+        function renderTeamTab() {
+          const roles = team.roles ?? []
+          const defaultSteps = team.default_steps ?? []
+          const children = [
+            h('div', { key: 'head', className: 'st-section-head' },
+              h('div', {},
+                h('h3', { className: 'st-section-title' }, h(Icon, { name: 'team', size: 16 }), t('roles')),
+                h('p', { className: 'st-section-desc' }, t('homeRolesIntro')))),
+          ]
+          if (defaultSteps.length > 0) {
+            children.push(h('div', { key: 'flow', className: 'st-flow' },
+              h('span', { className: 'st-flow-label' }, t('defaultFlow')),
+              ...defaultSteps.flatMap((step, index) => [
+                index > 0 ? h('span', { key: `arrow-${index}`, className: 'st-flow-arrow', 'aria-hidden': true }, '→') : null,
+                h('span', { key: `step-${index}-${step}`, className: 'st-flow-chip' }, displayName(step)),
+              ]).filter(Boolean)))
+          }
+          children.push(roles.length === 0
+            ? h('div', { key: 'empty-roles' }, emptyState({ icon: 'team', title: t('noRoles') }))
+            : h('div', { key: 'roles', className: 'st-role-list' }, ...roles.map(renderRoleRow)))
+          return children
+        }
+
+        function renderWatchTab() {
+          const tick = team.office?.tick ?? null
+          const live = team.tick_live ?? null
+          const hasTick = Boolean(tick || live)
+          const tickSeconds = live?.every_seconds ?? tick?.everySeconds ?? null
+          const tickLabel = live
+            ? (live.status === 'paused' ? t('tickPaused') : t('tickActive'))
+            : (tick ? t('tickUnknown') : t('tickNone'))
+          const tickTone = live ? (live.status === 'paused' ? 'warn' : 'success') : 'neutral'
+          return [
+            h('section', { key: 'watch', className: 'st-card st-tick-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'clock', size: 16 }), t('tick')),
+                h(Badge, { tone: tickTone, dot: true }, tickLabel)),
+              hasTick
+                ? (tickSeconds || live?.next_occurrence || live?.title
+                    ? h('div', { className: 'st-meta-grid' },
+                        tickSeconds ? metaItem(t('tickInterval'), `${Math.round(tickSeconds / 60)} ${t('tickUnit')}`) : null,
+                        live?.next_occurrence ? metaItem(t('tickNext'), dateLabel(live.next_occurrence)) : null,
+                        live?.title ? metaItem(t('tickSchedule'), live.title) : null)
+                    : h('p', { className: 'st-muted' }, t('tickUnknown')))
+                : h('p', { className: 'st-muted' }, t('tickNone')),
+              h('p', { className: 'st-help st-tick-hint' }, t('tickHint')),
+              team.schedule_available === false
+                ? h('div', { className: 'st-banner st-banner--warn', role: 'status' },
+                    h(Icon, { name: 'alert', size: 15 }),
+                    h('span', {}, t('tickUnavailable')))
+                : team.tick_error
+                  ? h('div', { className: 'st-banner st-banner--warn', role: 'status' },
+                      h(Icon, { name: 'alert', size: 15 }),
+                      h('span', {}, team.tick_error))
+                  : null),
+          ]
+        }
+
+        function renderTasksTab() {
+          const tasks = team.tasks ?? []
+          if (tasks.length === 0) {
+            return [h('div', { key: 'empty-tasks' }, emptyState({ icon: 'list', title: t('noTasks'), text: t('noTasksHint') }))]
+          }
+          const summary = team.summary ?? {}
+          const statusDefs = [
+            ['pending', t('pending'), ''],
+            ['active', t('active'), 'accent'],
+            ['delivering', t('delivering'), 'accent'],
+            ['ready_delivery', t('readyDelivery'), 'accent'],
+            ['needs_human', t('needsHuman'), 'warn'],
+            ['delivered', t('delivered'), 'success'],
+          ]
+          const query = taskQuery.trim().toLowerCase()
+          const filterActive = Boolean(query) || taskStatusFilter !== 'all'
+          const visibleTasks = tasks.slice()
+            .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || String(b.id ?? '').localeCompare(String(a.id ?? '')))
+            .filter((task) => (taskStatusFilter === 'all' || task.status === taskStatusFilter) && taskMatchesQuery(task, query))
+          const countLabel = filterActive
+            ? `${t('visibleTasks')} ${visibleTasks.length} / ${tasks.length}`
+            : `${t('taskCount')}: ${tasks.length}`
+          const toolbar = h('div', { key: 'toolbar', className: 'st-task-toolbar' },
+            h('label', { className: 'st-task-search' },
+              h('span', { className: 'st-sr-only' }, t('taskSearchLabel')),
+              h('input', {
+                ref: taskSearchRef,
+                type: 'search',
+                className: 'st-input',
+                value: taskQuery,
+                onChange: (event) => setTaskQuery(event.target.value),
+                placeholder: t('taskSearchPlaceholder'),
+              })),
+            h('label', { className: 'st-task-filter' },
+              h('span', { className: 'st-sr-only' }, t('taskStatusFilterLabel')),
+              h('select', { className: 'st-input st-select', value: taskStatusFilter, onChange: (event) => setTaskStatusFilter(event.target.value) },
+                h('option', { value: 'all' }, t('allStatuses')),
+                ...statusDefs.map(([key, label]) => h('option', { key, value: key }, label)))),
+            filterActive
+              ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: clearTaskFilters }, t('clearFilters'))
+              : null)
+          const list = visibleTasks.length === 0
+            ? h('div', { key: 'empty-filtered' }, emptyState({
+                icon: 'list',
+                title: t('noMatchingTasks'),
+                text: t('noMatchingTasksHint'),
+                action: h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: clearTaskFilters }, t('clearFilters')),
+              }))
+            : h('div', { key: 'task-list', className: 'st-task-list' }, ...visibleTasks.map(renderTaskRow))
+          return [
+            h('div', { key: 'stats', className: 'st-stat-grid' },
+              ...statusDefs.map(([key, label, tone]) => {
+                const value = summary[key] ?? 0
+                return statTile(label, value, Number(value) > 0 ? tone : '', key)
+              })),
+            h('div', { key: 'list-head', className: 'st-section-head' },
+              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'list', size: 16 }), t('taskQueue')),
+              h('span', { className: 'st-muted' }, countLabel)),
+            toolbar,
+            list,
+          ]
+        }
+
+        function renderTeamTabContent() {
+          if (activeTab === 'overview') return renderOverviewTab()
+          if (activeTab === 'team') return renderTeamTab()
+          if (activeTab === 'watch') return renderWatchTab()
+          return renderTasksTab()
+        }
+
+        function renderMainTabs() {
+          const summary = team.summary ?? {}
+          const topTabs = [
+            ['overview', t('tabOverview'), null, null],
+            ['team', t('tabTeam'), (team.roles ?? []).length, null],
+            ['watch', t('tabWatch'), null,
+              team.tick_live ? (team.tick_live.status === 'paused' ? 'warn' : 'success') : (team.office?.tick ? 'idle' : null)],
+            ['tasks', t('tabTasks'), (team.tasks ?? []).length, (summary.needs_human ?? 0) > 0 ? 'warn' : null],
+          ]
+          return h('div', { className: 'st-tabs', role: 'tablist', 'aria-label': t('homeTitle') },
+            ...topTabs.map(([tabId, label, count, dotTone]) => h('button', {
+              key: tabId,
+              type: 'button',
+              role: 'tab',
+              id: `${uid}-home-tab-${tabId}`,
+              ref: (node) => { topTabRefs.current[tabId] = node },
+              tabIndex: activeTab === tabId ? 0 : -1,
+              'aria-selected': activeTab === tabId,
+              'aria-controls': `${uid}-home-panel`,
+              className: 'st-tab',
+              onClick: () => switchTab(tabId),
+              onKeyDown: (event) => moveTopTab(event, tabId),
+            },
+              dotTone ? h('span', { className: `st-tab-dot st-tab-dot--${dotTone}`, 'aria-hidden': true }) : null,
+              h('span', {}, label),
+              count !== null && count !== undefined ? h('span', { className: 'st-tab-count' }, String(count)) : null)))
+        }
+
+        function renderTeamView() {
+          const roles = team.roles ?? []
+          const tasks = team.tasks ?? []
+          const summary = team.summary ?? {}
+          const pmId = team.office?.pm_session_id ?? null
+          const pmTitle = team.office?.title ?? `PM · ${team.project?.name ?? team.workspace_title ?? ''}`
+          const pmLabel = pmId ? (team.pm_live ? t('homePmLive') : t('homePmNotLive')) : t('homePmMissing')
+          const pmTone = pmId ? (team.pm_live ? 'success' : 'neutral') : 'neutral'
+          const header = h('div', { key: 'team-head', className: 'st-home-team-head' },
+            h('div', { className: 'st-home-team-top' },
+              h('div', { className: 'st-home-team-copy' },
+                h('h3', { className: 'st-home-team-title' }, team.project?.name || team.workspace_title || '-'),
+                h('p', { className: `st-home-team-goal${team.project?.goal ? '' : ' st-home-team-goal--empty'}` }, team.project?.goal || t('noGoal'))),
+              h(Badge, { tone: 'neutral' }, t('readOnly'))),
+            h('div', { className: 'st-home-team-workspace' },
+              h(Icon, { name: 'folder', size: 14 }),
+              h('span', { className: 'st-mono' }, team.workspace ?? '-')),
+            h('div', { className: 'st-home-pm' },
+              h('div', { className: 'st-home-pm-info' },
+                h(Icon, { name: 'shield', size: 14 }),
+                h('span', {}, t('primaryPm')),
+                h('span', { className: 'st-code' }, pmTitle),
+                pmId ? h('span', { className: 'st-code' }, pmId) : null,
+                h(Badge, { tone: pmTone, dot: Boolean(pmId) }, pmLabel)),
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                onClick: openPrimaryPm,
+                disabled: !pmId,
+              }, h(Icon, { name: 'team', size: 14 }), t('homeOpenPm'))))
+          const children = [header]
+          if (actionError) children.push(h('div', { key: 'action-error', className: 'st-home-inline-alert' }, alertNode(actionError, 'action-alert')))
+          if (teamError) children.push(h('div', { key: 'team-error', className: 'st-home-inline-alert' }, alertNode(teamError, 'team-alert')))
+          children.push(renderMainTabs())
+          children.push(h('div', {
+            key: 'home-panel',
+            role: 'tabpanel',
+            id: `${uid}-home-panel`,
+            'aria-labelledby': `${uid}-home-tab-${activeTab}`,
+            tabIndex: 0,
+            className: 'st-home-detail-body',
+          }, ...renderTeamTabContent()))
+          return h(React.Fragment, null, ...children)
+        }
+
+        function renderRoleOverviewTab() {
+          const role = roleDetail?.role ?? (team.roles ?? []).find((candidate) => candidate.role === roleId)
+          const roleActivity = roleDetail?.activity ?? role?.activity ?? {}
+          const currentTasks = roleActivity.current_tasks ?? []
+          const activeTaskItems = [...(roleActivity.current_tasks ?? []), ...(roleActivity.recent_tasks ?? [])]
+          const uniqueTasks = activeTaskItems.filter((task, index, all) => task?.id && all.findIndex((candidate) => candidate?.id === task.id) === index)
+          const currentIds = new Set(currentTasks.map((task) => task.id))
+          const recentTasks = uniqueTasks.filter((task) => !currentIds.has(task.id))
+          const memoryChars = roleDetail?.memory?.chars ?? 0
+          return [
+            h('section', { key: 'activity', className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('activity')),
+                h(Badge, { tone: activityTone(roleActivity), dot: true }, activityLabel(roleActivity))),
+              h('div', { className: 'st-meta-grid' },
+                metaItem(t('taskCount'), String(roleActivity.task_count ?? 0)),
+                metaItem(t('openTaskCount'), String(roleActivity.open_task_count ?? 0)),
+                metaItem(t('lastActivity'), dateLabel(roleActivity.last_activity_at)),
+                metaItem(t('memoryChars'), h(React.Fragment, null, String(memoryChars),
+                  memoryNeedsCompaction(memoryChars) ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)))),
+            h('section', { key: 'charter', className: 'st-card' },
+              h('h3', { className: 'st-card-title' }, t('charter')),
+              h('p', { className: 'st-record-summary st-charter-text' }, role?.charter ?? '-')),
+            h('section', { key: 'current', className: 'st-card' },
+              h('div', { className: 'st-card-head' }, h('h3', { className: 'st-card-title' }, t('currentWork'))),
+              currentTasks.length === 0
+                ? h('p', { className: 'st-muted' }, t('noActivity'))
+                : h('div', { className: 'st-focus-list' }, ...currentTasks.map(renderTaskFocusItem))),
+            h('section', { key: 'recent', className: 'st-card' },
+              h('div', { className: 'st-card-head' }, h('h3', { className: 'st-card-title' }, t('recentWork'))),
+              recentTasks.length === 0
+                ? h('p', { className: 'st-muted' }, t('noActivity'))
+                : h('div', { className: 'st-focus-list' }, ...recentTasks.slice(0, 10).map(renderTaskFocusItem))),
+          ]
+        }
+
+        function renderRoleRecordsTab() {
+          const records = roleDetail?.records ?? { items: [], total: 0, has_more: false }
+          const items = records.items ?? []
+          const total = records.total ?? items.length
+          const range = items.length ? `0–${Math.min(items.length, total)} / ${total}` : `0 / ${total}`
+          const loadingRecords = roleLoadingMore === 'records'
+          const moreBusy = roleLoading || Boolean(roleLoadingMore)
+          const children = [
+            h('div', { key: 'head', className: 'st-section-head' },
+              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'book', size: 16 }), t('records')),
+              h('span', { className: 'st-muted' }, range)),
+          ]
+          if (items.length === 0) {
+            children.push(h('div', { key: 'empty' }, emptyState({ icon: 'book', title: t('noRecords') })))
+            return children
+          }
+          children.push(h('div', { key: 'list', className: 'st-record-list' }, ...items.map(renderRecord)))
+          children.push(h('div', { key: 'more', className: 'st-load-more' },
+            records.has_more
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  'aria-disabled': moreBusy,
+                  'aria-busy': loadingRecords,
+                  onClick: () => loadMoreRole('records'),
+                }, loadingRecords ? t('loadingMore') : t('loadMore'))
+              : h('span', { className: 'st-muted' }, t('noMore'))))
+          return children
+        }
+
+        function renderRoleMemoryTab() {
+          const memory = roleDetail?.memory ?? { content: '', chars: 0, has_more: false }
+          const loadingMemory = roleLoadingMore === 'memory'
+          const moreBusy = roleLoading || Boolean(roleLoadingMore)
+          const memoryOver = memoryNeedsCompaction(memory.chars ?? 0)
+          const children = [
+            h('div', { key: 'head', className: 'st-section-head' },
+              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'memory', size: 16 }), t('memory')),
+              h('div', { className: 'st-memory-meta' },
+                h('span', { className: 'st-muted' }, `${t('memoryChars')}: ${memory.chars ?? 0}`),
+                memoryOver ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)),
+          ]
+          if (!memory.content) {
+            children.push(h('div', { key: 'empty' }, emptyState({ icon: 'memory', title: t('noMemory') })))
+            return children
+          }
+          children.push(h('div', { key: 'content', className: 'st-memory' }, memory.content))
+          children.push(h('div', { key: 'more', className: 'st-load-more' },
+            memory.has_more
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  'aria-disabled': moreBusy,
+                  'aria-busy': loadingMemory,
+                  onClick: () => loadMoreRole('memory'),
+                }, loadingMemory ? t('loadingMore') : t('loadMore'))
+              : h('span', { className: 'st-muted' }, t('noMore'))))
+          return children
+        }
+
+        function renderRoleTabContent() {
+          if (roleTab === 'records') return renderRoleRecordsTab()
+          if (roleTab === 'memory') return renderRoleMemoryTab()
+          return renderRoleOverviewTab()
+        }
+
+        function renderRoleTabs() {
+          const defs = [
+            ['overview', t('tabOverview')],
+            ['records', t('records')],
+            ['memory', t('memory')],
+          ]
+          return h('div', { className: 'st-tabs', role: 'tablist', 'aria-label': roleDetail?.role?.name ?? roleId ?? t('role') },
+            ...defs.map(([tabId, label]) => h('button', {
+              key: tabId,
+              type: 'button',
+              role: 'tab',
+              id: `${uid}-role-tab-${tabId}`,
+              ref: (node) => { roleTabRefs.current[tabId] = node },
+              tabIndex: roleTab === tabId ? 0 : -1,
+              'aria-selected': roleTab === tabId,
+              'aria-controls': `${uid}-role-panel`,
+              className: 'st-tab',
+              onClick: () => { setRoleTab(tabId); setRoleError('') },
+              onKeyDown: (event) => moveRoleTab(event, tabId),
+            }, label)))
+        }
+
+        function renderRoleView() {
+          const role = roleDetail?.role ?? (team.roles ?? []).find((candidate) => candidate.role === roleId)
+          const roleActivity = roleDetail?.activity ?? role?.activity ?? {}
+          const header = h('div', { key: 'role-head', className: 'st-home-role-head' },
+            h('button', {
+              ref: roleBackRef,
+              type: 'button',
+              className: 'st-btn st-btn--secondary st-btn--sm st-back',
+              onClick: closeRoleDetail,
+            }, h(Icon, { name: 'arrowLeft', size: 14 }), t('back')),
+            h('div', { className: 'st-home-role-copy' },
+            h('h3', { className: 'st-home-role-title' }, role ? roleDisplayName(role) : (roleId ?? '-')),
+              h('div', { className: 'st-home-role-meta' },
+              h('span', { className: 'st-id' }, roleId ?? '-'),
+              h(Badge, { tone: activityTone(roleActivity), dot: true }, activityLabel(roleActivity)),
+              role && role.assignable !== undefined
+                ? h('span', {}, role.assignable ? t('assignableShort') : role.role === 'pm' ? t('pmRole') : t('nonAssignableShort'))
+                : null)),
+            roleId && roleId !== 'pm'
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  onClick: () => { void openRoleChatFromHome(roleId) },
+                  disabled: roleChatBusy,
+                }, roleChatBusy ? t('roleChatOpening') : t('roleChat'))
+              : null)
+          let bodyChildren
+          if (roleLoading && !roleDetail) {
+            bodyChildren = [h('div', { key: 'loading', className: 'st-loader' },
+              h('span', { className: 'st-spinner', 'aria-hidden': true }),
+              h('span', {}, t('detailLoading')))]
+          } else if (roleError && !roleDetail) {
+            bodyChildren = [
+              alertNode(roleError, 'role-error'),
+              retryButton(() => {
+                void loadRoleDetail(roleIdRef.current, { requestId: roleRequestRef.current })
+              }, 'role-retry'),
+            ]
+          } else {
+            bodyChildren = []
+            if (roleError) bodyChildren.push(alertNode(roleError, 'role-error'))
+            bodyChildren.push(renderRoleTabs())
+            bodyChildren.push(h('div', {
+              key: 'role-panel',
+              role: 'tabpanel',
+              id: `${uid}-role-panel`,
+              'aria-labelledby': `${uid}-role-tab-${roleTab}`,
+              tabIndex: 0,
+              className: 'st-home-detail-body',
+            }, ...renderRoleTabContent()))
+          }
+          const roleChildren = []
+          if (roleChatError) {
+            roleChildren.push(h('div', { key: 'role-chat-error', className: 'st-home-inline-alert' },
+              alertNode(roleChatError, 'role-chat-alert')))
+          }
+          if (teamError) {
+            roleChildren.push(h('div', { key: 'role-team-error', className: 'st-home-inline-alert' },
+              alertNode(teamError, 'role-team-alert')))
+          }
+          roleChildren.push(header, ...bodyChildren)
+          return h(React.Fragment, null, ...roleChildren)
+        }
+
+        const statusText = loading && !teams
+          ? t('homeLoading')
+          : refreshing
+            ? t('refreshing')
+            : teamLoading
+              ? t('homeTeamLoading')
+              : roleLoading
+                ? t('detailLoading')
+                : roleLoadingMore
+                  ? t('loadingMore')
+                  : ''
+        const header = h('header', { key: 'home-header', className: 'st-home-head' },
+          h('div', { className: 'st-home-brand' },
+            h('div', { className: 'st-brand-icon', 'aria-hidden': true }, h(Icon, { name: 'team', size: 18 })),
+            h('div', { className: 'st-home-heading' },
+              h('h2', { className: 'st-home-title' }, t('homeTitle')),
+              h('p', { className: 'st-home-sub' }, t('homeSubtitle')))),
+          h('div', { className: 'st-home-actions' },
+            h('button', {
+              type: 'button',
+              className: 'st-btn st-btn--secondary st-refresh-label-button',
+              onClick: refreshPage,
+              disabled: loading || refreshing || teamLoading,
+              'aria-label': t('refresh'),
+            },
+              h(Icon, { name: 'refresh', size: 15 }),
+              h('span', { className: 'st-refresh-label' }, refreshing ? t('refreshing') : t('refresh')))))
+        const shellChildren = [header]
+        shellChildren.push(h('span', { key: 'status', className: 'st-sr-only', role: 'status', 'aria-live': 'polite' }, statusText))
+
+        if (loading && !teams) {
+          shellChildren.push(h('div', { key: 'loading', className: 'st-loader' },
+            h('span', { className: 'st-spinner', 'aria-hidden': true }),
+            h('span', {}, t('homeLoading'))))
+          return h('div', { className: 'st-home' }, h('style', { key: 'superteam-home-style' }, CSS), h('div', { className: 'st-home-inner' }, ...shellChildren))
+        }
+
+        if (pageError) {
+          shellChildren.push(h('div', { key: 'page-error', className: 'st-home-notice' },
+            alertNode(pageError, 'page-alert'),
+            retryButton(() => { void loadTeams({ refresh: Boolean(teamsRef.current?.length) }) }, 'page-retry')))
+        }
+        if (refreshFailed) {
+          shellChildren.push(h('div', { key: 'refresh-failed', className: 'st-banner st-banner--warn', role: 'status' },
+            h(Icon, { name: 'alert', size: 15 }),
+            h('span', {}, t('homeRefreshFailed'))))
+        }
+        if (listErrors.length > 0 && !(teams && teams.length === 0)) {
+          shellChildren.push(h('div', { key: 'partial-errors', className: 'st-banner st-banner--warn', role: 'status' },
+            h(Icon, { name: 'alert', size: 15 }),
+            h('span', { className: 'st-home-partial' },
+              h('span', { className: 'st-banner-line' }, t('homePartialErrors')),
+              ...listErrors.map((item, index) => h('span', { key: index, className: 'st-banner-line' },
+                `${item.workspace_title || item.workspace || item.workspace_id || '?'}: ${item.message || ''}`)))))
+        }
+
+        if (!teams) {
+          if (!pageError) {
+            shellChildren.push(h('div', { key: 'no-teams-data', className: 'st-loader' },
+              h('span', { className: 'st-spinner', 'aria-hidden': true }),
+              h('span', {}, t('homeLoading'))))
+          }
+        } else if (teams.length === 0) {
+          if (listErrors.length > 0) {
+            shellChildren.push(h('div', { key: 'unavailable-home', className: 'st-home-state' },
+              emptyState({
+                icon: 'alert',
+                title: t('homeUnavailableTitle'),
+                text: `${t('homePartialErrors')}\n${listErrors.map((item) => `${item.workspace_title || item.workspace || item.workspace_id || '?'}: ${item.message || ''}`).join('\n')}`,
+                action: retryButton(() => { void loadTeams({ refresh: false }) }, 'unavailable-retry'),
+                large: true,
+              })))
+          } else {
+            shellChildren.push(h('div', { key: 'empty-home', className: 'st-home-state' },
+              emptyState({ icon: 'team', title: t('homeNoTeams'), text: t('homeNoTeamsText'), large: true })))
+          }
+        } else {
+          shellChildren.push(h('div', { key: 'readonly-note', className: 'st-banner st-banner--neutral' },
+            h(Icon, { name: 'shield', size: 15 }),
+            h('span', {}, t('homeReadOnlyNote'))))
+          const currentTeam = team && team.workspace_id === selectedId ? team : null
+          let detail
+          if (!selectedId) {
+            detail = h('section', { className: 'st-home-detail' }, h('div', { className: 'st-home-state' },
+              emptyState({ icon: 'folder', title: t('homeProjects'), text: t('homeReadOnlyNote') })))
+          } else if (currentTeam) {
+            detail = h('section', { className: 'st-home-detail', 'aria-label': currentTeam.project?.name ?? currentTeam.workspace_title ?? t('homeTitle') },
+              roleId ? renderRoleView() : renderTeamView())
+          } else {
+            const detailChildren = []
+            if (teamError) {
+              detailChildren.push(h('div', { key: 'team-error', className: 'st-home-state st-home-state--top' },
+                h('div', { className: 'st-home-notice' },
+                  alertNode(teamError, 'team-alert'),
+                  retryButton(retryTeam, 'team-retry'))))
+            } else {
+              detailChildren.push(h('div', { key: 'team-loading', className: 'st-loader' },
+                h('span', { className: 'st-spinner', 'aria-hidden': true }),
+                h('span', {}, t('homeTeamLoading'))))
+            }
+            detail = h('section', { className: 'st-home-detail' }, ...detailChildren)
+          }
+          shellChildren.push(h('div', { key: 'home-layout', className: 'st-home-layout' },
+            h('aside', { key: 'projects', className: 'st-home-projects' },
+              h('div', { className: 'st-home-projects-head' },
+                h('h3', { className: 'st-section-title' }, h(Icon, { name: 'folder', size: 16 }), t('homeProjects')),
+                h('span', { className: 'st-muted' }, String(teams.length))),
+              h('div', { className: 'st-home-project-list' }, ...teams.map(renderProjectCard))),
+            h('div', { key: 'detail', className: 'st-home-detail-wrap' }, detail)))
+        }
+
+        return h(React.Fragment, null,
+          h('div', { className: 'st-home' },
+            h('style', { key: 'superteam-home-style' }, CSS),
+            h('div', { className: 'st-home-inner' }, ...shellChildren)),
+          roleChatGate
+            ? h(RoleChatGate, {
+                key: roleChatGate.key,
+                gate: roleChatGate,
+                t,
+                onClose: () => setRoleChatGate(null),
+                onMessage: leaveRoleChatMessageFromHome,
+                onForce: forceRoleChatMeetingFromHome,
+              })
+            : null)
+      }
+
+      function SuperteamNavIcon({ size = 18 }) {
+        return h(Icon, { name: 'team', size })
       }
 
       ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'superteam-panel.locale')
+      ctx.slots.inject('sidebar.panellist', () => {
+        const t = ctx.locale.bind ? ctx.locale.bind(NS) : fallbackText
+        return ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: 'superteam',
+          order: 60,
+          label: () => t('navTitle'),
+          locale: NS,
+        }, SuperteamNavIcon)
+      })
+      ctx.slots.inject('main', () => ctx.slots.register({
+        name: 'main',
+        key: 'superteam',
+        locale: NS,
+      }, TeamHome))
       ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
         name: 'conversation.composer.dock', id: 'superteam-panel', order: 30, locale: NS,
       }, PanelDock))

@@ -4,7 +4,7 @@
 
 **核心用法：一个项目 = 一个长期 PM 指挥台会话。** 第一次建好这个会话后，以后所有派活、追问、调整都在同一个会话里完成，不需要为每个小需求重新开会话。PM 会长期记得这个项目的任务、岗位记忆和交付记录，并可在后台定时醒来检查待办、主动推进。
 
-> 当前工作版本：`0.4.0`，目标运行环境为 DSH `0.4.0-rc.1`。长期 PM、定时值班和岗位模型路由有真实模型验证；配置面板入口已在当前 Desktop 界面出现。隔离 Web 中已通过真实 Host RPC 验证数据读取、绑定、岗位模型保存、值班控制、只读拒绝和接管流程。浏览器 DOM 点击、主题与窄窗口布局尚未完成视觉验收。
+> 当前工作版本：`0.4.0`，目标运行环境为 DSH `0.4.0-rc.1`；v0.4 的新界面已在 DSH `0.4.0-rc.2` 上验证。长期 PM、定时值班和岗位模型路由有真实模型验证；配置面板入口和左侧全局「超级团队」页已在当前 Desktop 界面出现并完成 UI 自动化点击验证。隔离 Web 中已通过真实 Host RPC 验证数据读取、绑定、岗位模型保存、值班控制、只读拒绝和接管流程。截图视觉比对、明暗主题与窄窗口布局尚未完成验收。
 > 仓库：<https://github.com/yuyuaqwq/dsh-super-agent-team>
 
 ---
@@ -24,6 +24,12 @@
 - **单任务写入互斥**：同一项目同一时间只允许一个任务处于执行中，避免多个 Agent 同时改同一个仓库。
 - **PM 是你唯一的接口**：只有三种消息会作为正式结果出现——需要你决定、真实阻塞、最终交付。后台检查和工作过程默认保持极简。
 - **内置配置面板**：从会话输入框下方打开，可查看项目、主 PM、岗位和模型、值班状态与任务队列；主 PM 会话可编辑岗位、绑定/接管指挥台和管理值班，其他会话只读。
+- **左侧全局「超级团队」页**：从左侧栏进入，自动列出当前 DSH profile 中已初始化 `.super-team/` 的工作区；只读查看每个项目的概况、岗位、值班、任务，以及岗位的工作记录和长期记忆，并可一键跳到主 PM 会话。所有修改仍回到主 PM 会话完成。
+- **团队模板，不增加 DSH 预设**：内置通用、软件研发、游戏开发、美术、快速修复、研究六套编制；快速修复保留独立测试岗，研究模板是单岗流程。支持复制为自定义模板、从当前团队另存、编辑岗位职责和默认流程。DSH 预设列表始终只有原本的「超级团队」与执行角色两个。
+- **岗位直聊窗口**：每个项目岗位可以有一个独立的长期对话窗口，直接找该岗位说话，不经过 PM、不消耗 PM 上下文；窗口读取该岗位自己的长期记忆、工作记录和验收证据，不新增 DSH 预设。岗位空闲时才能直聊；工作中可以留言或经确认强制拉会，默认不打断、不实时塞话。
+- **可选姓名/代号**：每个岗位可有项目内唯一的代号（如「青禾」），用于直聊标题和界面展示；创建时未指定会自动随机生成，不改稳定 role id 和职能名。
+- **每岗位自主唤醒**：岗位可单独开启自主唤醒；Host 只在轮到该岗位、席位空闲且确有可执行步骤时唤醒它，由它自己 claim/complete 本岗位步骤，不创建任务、不改步骤或交付。定时间隔只做冷却/补漏，空闲不调用模型。默认关闭，开启前需要该岗位已有直聊席位。
+- **可选并行安全**：默认仍是单 active。用户明确要求后可用 `superteam_team_settings` 开启 2–8 个 active；每个任务独立 git worktree/分支，写范围与测试/审计资源加锁，任务完成时串行合并并跑配置的回归命令，失败自动打回或停下来等你决定。非 git、主工作区不干净或未配置回归命令时自动回退单 active。
 
 ---
 
@@ -53,11 +59,90 @@ dsh plugin --profile <你的profile名> add github:yuyuaqwq/dsh-super-agent-team
 > Desktop 的 `desktop` profile 由 Electron 独占管理；在 Plugins 页面安装，不要强行用 CLI 改它。
 > 安装或更新后，新会话预设与浏览器面板代码在 DSH 重启后加载。若新会话预设列表还没出现「超级团队」，退出并重新打开一次 DSH。
 
-### 配置面板
+### 左侧全局「超级团队」页
 
-在会话输入框下方选择「超级团队配置」。面板展示岗位活动卡片、项目目标、模型路由、长期值班和最近任务。选择员工的「查看详情」进入二级页面，可查看当前执行、包含失败重试的工作记录和长期记忆；记录与记忆可继续分页读取。面板直接读取项目文件，查看操作无需调用模型。
+左侧导航「超级团队」位于「记忆宫殿」下方，折叠侧栏后同样保留图标入口，也支持 DSH 自带的取消固定 / 更多菜单。它打开的是一个不依赖当前会话的全局面板：
+
+- **项目列表**：根据 DSH 工作区注册表，自动列出已初始化团队账本（`.super-team/config.json`）的工作区，不另外维护项目名单。每张项目卡显示项目名、工作区路径、主 PM 在线状态、值班状态、任务总数和岗位数。
+- **项目详情**：选中项目后按「概况 / 岗位 / 值班 / 任务」四个分区只读展示。岗位列表可进入详情，查看岗位的工作记录（分页读取）和长期记忆（分页读取）；任务支持搜索和按状态筛选。
+- **打开主 PM 会话**：项目的主 PM 已绑定时，可从项目头部直接切换到那条 PM 会话。主 PM 未绑定或未在线时按钮会显示对应状态。
+
+这个全局页**只读**：不提供绑定、接管、岗位编辑/删除或值班开关，避免绕过「一个项目只有一个主 PM 会话」的写入校验。需要修改时请回到对应项目的主 PM 会话，在下面的会话内配置面板中完成。
+
+### 会话内配置面板
+
+在会话输入框下方选择「超级团队配置」。面板顶部固定显示项目名称和当前指挥台状态，下面按「概况 / 岗位 / 模板 / 值班 / 任务」五个分区组织：
+
+- **概况**：项目目标、主 PM 指挥台和当前焦点任务。
+- **岗位**：岗位列表展示活动状态、模型路由和默认流程；可新增、编辑岗位，或进入员工详情查看当前工作、包含失败重试的工作记录和长期记忆。记录与记忆支持继续分页读取。岗位记忆超过阈值时会显示「记忆需压缩」提醒。指定模型时直接从下拉框选择 DSH 当前已配置的模型路由（按提供方分组），再选择该模型支持的推理强度，不需要手填 provider / model id；模型目录读取失败时可刷新或继承 PM 模型。
+- **模板**：查看内置与自定义团队模板；预览套用到当前项目的差异（替换编制还是合并补充、要新增/更新/移除/保留哪些岗位、默认流程前后变化、模型回退与任务引用提醒），确认后套用；支持从当前团队另存为模板、复制内置模板、编辑自定义模板的岗位和默认流程、删除自定义模板。内置模板只读。
+- **值班**：查看值班状态、检查间隔和下次触发，启用、暂停或取消长期值班。
+- **任务**：查看各状态任务数量和任务队列；支持搜索、按状态筛选、按最近更新排序，任务列表在面板内部滚动；需要你决定的任务会直接显示问题。
+
+面板打开时会按各分区内容的最大高度固定一次，切换分区不会上下跳动；按住顶部标题栏可以拖动面板。面板直接读取项目文件，查看操作无需调用模型。
 
 使用「超级团队」预设的项目主 PM 会话可以绑定或接管指挥台、增加或编辑岗位及模型、删除岗位，并启用、暂停或取消值班。删除入口位于员工详情，确认后移除岗位配置并清理默认流程，已保存的记忆与历史文件会保留。PM、最后一个可执行岗位，以及被未交付任务引用的岗位受到保护，错误提示会列出相关任务。普通会话和副 PM 会话可查看详情。指定模型必须已在 DSH Models 中配置。
+
+### 团队模板（不新增 DSH 预设）
+
+「团队模板」页签把“团队种类”和“DSH 预设”分开：DSH 里只有 `superteam`（PM）和 `superteam-worker`（执行岗）两个预设；美术、游戏、软件等团队种类只是插件内的模板数据，套用时写进项目的 `.super-team/config.json`。模板只定义岗位编制、职责、岗位的可执行标记与默认流程，不会给执行岗增加工具能力。
+
+- **内置模板**（只读）：通用团队、软件研发团队、游戏开发团队、美术团队、快速修复团队（开发 → 独立测试）、研究/规划团队（单岗研究）。它们都不绑定模型，默认继承 PM 模型。
+- **自定义模板**：可以点内置模板的「复制为自定义」后编辑，或点「从当前团队新建模板」把当前岗位编制另存；可改名称、说明、岗位名称/职责/是否可执行/模型偏好，增删岗位，调整默认流程顺序。自定义模板存在插件用户级模板库（默认 `~/.dsh/superteam-templates.json`；Host 进程有 `DSH_PROFILE_DIR` 时存在该 profile 目录）。内置模板不可改不可删。
+- **预览与套用**：点模板的「预览并套用」先看差异，再点「确认套用模板」。**没有任何任务的新项目**（包括还没初始化的项目）按模板完整替换初始岗位编制和默认流程，旧岗位记忆与历史文件保留；**已有任务的项目**只新增模板里的新岗位、更新同名岗位的名称/职责/可执行性并设置默认流程，不删除旧岗位、不改已创建任务的 `steps`，已有同名岗位的模型保持不变。仍被未交付任务引用的岗位即使模板标为不可执行，也会保留为可执行并在预览中警告。套用后项目配置独立演化，之后修改或删除模板不会回写已套用的项目。
+- **权限**：普通会话和副 PM 会话可以查看、预览模板；套用模板、从当前团队另存、复制内置模板保存、编辑或删除自定义模板都要求当前是项目主 PM 会话（超级团队预设），Host 对模板库写操作同样执行主 PM 权限检查。
+- **模型偏好**：模板可带模型偏好（例如从当前团队另存时），套用前会核对当前 DSH 模型目录；不可用的偏好自动回退为继承 PM 模型，并在预览里列出，不会把无效路由写进项目。
+- **PM 对话入口**：PM 可用 `superteam_team_template` 的 `list` / `preview` / `apply` / `save_current` 查看、预览、按用户明确要求套用，或把当前团队另存为模板；编辑和删除完整模板库仍在配置面板。PM 未经用户要求或确认不得套用或保存模板。
+
+### 岗位直聊窗口
+
+「岗位直聊」让用户直接找某个岗位（如测试、开发）说话，不经过 PM。它仍然只使用现有的「超级团队执行角色」预设作为运行壳，不增加新的 DSH 预设；会话通过 `.super-team/roles/<role>/chat.json` 绑定到项目里的一个岗位。
+
+- **入口**：配置面板「岗位」页签与左侧全局页岗位详情里的「找 TA 聊聊」。每个 `项目 × 岗位` 有一个长期窗口，标题如 `青禾（测试 / 验收） · mygame`，作为普通会话出现在 DSH 侧栏，可置顶。第一次点击会在项目工作区里创建/复用一条执行角色会话并绑定；之后点击直接打开同一个窗口。PM 岗位不走直聊，它本身是主 PM 指挥台。
+- **它知道什么**：直聊会话与 PM 派出的临时 worker 不是同一个实时进程，但共享**同一个岗位席位**的持久资料：岗位职责、自己的长期记忆、参与过的任务工作记录与验收证据。绑定后 Host 会给该会话注入岗位直聊上下文；回答前岗位先用 `superteam_role_chat(action="read")` 读取最新记录。子代理干完活，结果与证据已经落在账本里，所以直聊仍能复盘“自己当时测了什么、漏了什么”；它读不到 PM 私有记忆、其他岗位私有记忆或 claim token，也不会假装看过 worker 未落盘的实时想法。
+- **岗位空闲时**：直接打开或创建该岗位的长期直聊窗口。回答前岗位会 `read` 岗位职责、自己的长期记忆、工作记录、验收证据和未读留言。
+- **岗位正在工作时**：点击「找 TA 聊聊」不会打开聊天，而是弹出「对方正在工作」并提供两个操作：
+  - **留言**：内容写入 `.super-team/roles/<role>/inbox.json`，不打断运行中的 worker，也不会自动唤醒模型或写入岗位记忆。运行中的 worker 看不到留言；岗位收工后打开直聊，第一次 `superteam_role_chat(action="read")` 会读到未读留言（随后标记为已读）并需要在对话里逐条回应、复盘。自主执行轮的 `read` 使用 `include_messages=false`，不会提前消费留言。
+  - **强制拉他开会**：会先要求确认，然后把账本里的当前 active 步骤正式中断为 `needs_human`（清空 active，记录中断原因和反馈），取消正在跑的子代理或岗位席位，之后才打开直聊。会后可在 PM 指挥台用 `superteam_resume` 选择重试当前步骤。**这是硬中断，不是文件回滚**：未完成的文件改动不会自动撤销。串行模式下可能留下半截文件；开启并行后任务在独立 worktree 中，半截改动留在任务分支，主工作区不受影响，但也不会被自动丢弃。
+- **权限边界**：直聊本身不能领取、完成、交付或修改任务，不能修改岗位、值班或指挥台；只有用户明确要求“记住这次教训”时，才允许通过 `superteam_role_chat(action="remember")` 追加一条到这个岗位自己的长期记忆，且只追加不替换。默认只读；记教训不改 `state.json`。想返工，回 PM 创建/推进任务。
+- **会话丢失**：岗位记忆、工作记录和 `chat.json` 仍在项目；直聊窗口本身是 DSH 会话，若手动删除，需重新建立。PM 看到的仍是同一份任务账本和岗位记录，两个入口不会各自维护两套任务状态。
+
+### 岗位姓名 / 代号
+
+岗位有一个稳定的 role id（如 `tester`）和职能名（如「测试 / 验收」），另加一个可选的 `codename`（如「青禾」）：
+
+- 创建或编辑岗位时在「姓名 / 代号（可选）」里填写；留空会自动从代号池随机生成一个，并避开本项目其他岗位已占用的代号。手动填写重复代号会被拒绝（`CODENAME_IN_USE`）。
+- 代号用于直聊会话标题、岗位列表/详情和辅助标签；不改变 role id、职能名、任务 steps、历史记录归属和记忆文件路径。
+- 旧项目没有 `codename` 时回退显示岗位职能名；首次编辑该岗位时会生成并保存。默认新建项目会给每个岗位生成代号。
+- 直聊标题使用 `<代号>（<职能名>） · <项目名>`；修改代号后会同步更新已绑定直聊窗口的标题（实时会话标题在下次打开或 Host 标题服务可用时更新）。
+
+### 每岗位自主唤醒
+
+每个岗位可以单独配置是否自主工作。默认全部关闭；开启前必须先打开过一次该岗位直聊（有 `chat.json` 席位绑定），否则拒绝并提示 `ROLE_CHAT_REQUIRED`。
+
+- **领取范围**：自主岗位的席位在收到【岗位自主唤醒】后调用 `superteam_role_work(action="claim")`，只能领取属于自己 role id 的当前步骤；不会越权或领取别人的步骤。默认单 active 时遵守全局队列顺序；开启并行后可在容量和写范围/资源锁允许时领取属于自己的可执行步骤。一次唤醒只做一个步骤，完成后用 `superteam_role_work(action="complete")` 提交真实 summary/evidence/risks。它不能创建任务、改步骤/优先级/岗位/值班，也不能替 PM 交付。
+- **PM 与新步骤**：开启自主唤醒后，PM 的 `superteam_claim` 会拒绝该岗位的步骤（`AUTONOMOUS_ROLE`），必须让岗位席位自己执行；PM 仍负责建任务、处理 `needs_human`、最终交付和其他非自主岗位。
+- **唤醒与费用**：Host 每 15 秒扫描已启用自主唤醒的项目（只看本地配置/状态，不调用模型），只在**有属于该岗位且可执行（并行时通过容量、写范围和资源锁检查）的步骤、且该岗位席位在线且空闲**时注入一条【岗位自主唤醒】消息。事件变化（步骤轮到它、席位从忙变闲）立即唤醒；`every_minutes`（5–1440，默认 30）只作为重复唤醒的冷却和补漏，不影响正常事件唤醒。空闲岗位不烧模型。
+- **当前边界**：Host 只能唤醒**已在线**的岗位直聊席位；DSH 重启后某个岗位席位若没有被恢复/打开，它不会在后台自动上线，需要先打开该直聊窗口一次（或等待后续接入 DSH 调度/恢复）。默认单 active；开启并行后，岗位席位可与其他岗位/PM worker 同时在不同任务 worktree 中工作，但不能同时领取同一个席位的两个步骤。
+
+### 并行安全：worktree、多 active、资源锁与串行集成
+
+并行能力默认关闭（`maxParallelWorkers=1`，保持原来的单 active 共享工作区流程）。用户在 PM 会话里明确要求并行时，用 `superteam_team_settings(action="set", max_parallel_workers=2..8, integration_command="...")` 开启；设置也可以直接写 `.super-team/config.json` 的 `settings`。
+
+- **启用条件**：`maxParallelWorkers > 1` 时必须配置 `integrationCommand`（否则拒绝/回退），项目根目录必须是 git 仓库根目录，且主工作区除 `.super-team` 账本外没有未提交改动。项目不是 git 仓库、主工作区脏、或仍有共享工作区的 active/delivering 任务时，新 claim 自动回退单 active 串行，不会硬开多 worker。
+- **任务隔离**：每个进入并行模式的任务在首次 claim 时从当前主线 HEAD 创建独立分支和 worktree（`.super-team/worktrees/<taskId>`，本地 `.git/info/exclude` 忽略该目录），同一任务后续步骤复用同一个 worktree/分支。PM worker 的 `subagent` 工具自动把子代理 cwd 设为该 worktree；自主岗位席位 claim 后由 worker 工具切换工作目录，完成后切回主工作区。任务步骤只在 worktree 改文件，主工作区在集成前保持干净。
+- **多 active**：`settings.maxParallelWorkers` 控制同时 active/delivering 的任务数（1–8，默认 1）；`settings.roleConcurrency` 可按岗位再收紧配额（如 `{"developer":2,"planner":1}`，未写岗位用全局上限）。PM 的 `superteam_claim` 在容量内可领取多个任务；`superteam_status` 的 `parallel` 给出 `effective_max` 和 `running_count`，`ready[].can_claim` 反映当前是否能领取（含依赖/配额/锁检查）。autonomous 岗位席位也走同一容量，且同一个席位不能同时领取两个步骤。
+- **任务依赖**：`superteam_task_create` 可传 `depends_on`（现有任务 id 列表）；依赖任务全部 delivered 前不能 claim。新任务只能依赖已有任务，因此依赖图天然无环；`superteam_status` 的 `ready[]` 带 `depends_on` 与 `dependencies_ready`。
+- **写范围锁**：`superteam_task_create` 的 `write_scopes` 现在是硬锁而不是建议。两个未集成任务的写范围重叠时不能同时 active；没有写范围视为锁整个项目，含通配符/绝对路径/`..` 也保守地视为整项目锁。任务完成后写范围在成功集成后释放；等待重做或待交付的任务继续持有，避免后续任务和它冲突。
+- **资源锁**：`settings.serialRoles`（默认 `tester`、`auditor`）的步骤一次只允许一个 active，避免构建/测试/审计资源并发。任务最后一步完成时若还有另一个 serial 步骤在跑，集成回归会返回 `RESOURCE_LOCKED`，PM 必须保留结果、等它结束后重试 `superteam_complete`。集成回归命令在 Host 串行集成流程中执行；任务自身的普通写步骤可在不同 worktree 并行。
+- **串行集成与回归**：任务最后一步 `done` 时，Host 自动提交该任务 worktree（`git add -A` + commit），在临时集成 worktree 中把任务分支合并到当前主线，再运行 `integrationCommand`（可写完整测试+审计链，超时 `integrationTimeoutMs`，默认 5 分钟）。只有回归通过且主线仍干净时才 fast-forward 主工作区，之后任务才进入 `ready_delivery`；交付流程不变。成功结果写入任务的 `integration`（命令、输出、base_commit、merge_commit）；任务 worktree 记录 `baseCommit`/`finalCommit`，每次步骤历史记录 base commit、claim/dispatch/finish 时间和耗时、实际 model。
+- **失败处理**：回归失败会把主线保持原样、把主线同步进任务分支（若可干净合并），任务自动回到最近 developer 步骤（`status=pending`，同一 worktree/branch）重做；达到 `maxFailures` 后进入 `needs_human`。合并冲突、主工作区变脏/被移动、集成环境错误会进入 `needs_human` 并保留任务分支，不污染主线。PM 不得绕过集成直接交付或手改主分支。
+- **权限**：`superteam_team_settings` 只在主 PM 会话可用；只有用户明确要求并行时才开启。Host 的自动集成和强制拉会中断仍然只由用户/PM 状态机触发，普通直聊和岗位工具不能改配置或合并分支。
+- **Worker 控制与模型路由**：`superteam_worker_control` 可对运行中的 worker 执行 `status`、`heartbeat`（续租）、`steer`（发收束指令，不取消）、`stop`（中断并转 `needs_human`，保留 worktree/分支）和 `retry`（中断后重新排队同一步骤，计一次失败）。停止/重试会释放 active 容量和 serial 资源；未集成的任务写范围仍由该任务分支持有，避免别的任务写同一区域后产生冲突。任务可用 `model_overrides` 按 role id 或 `step:<index>` 指定更快模型/更低 reasoning；claim、dispatch 和 history 记录实际路由。
+- **资源租约与超时回收**：每次 active claim 写入 `leaseExpiresAt`（`lockLeaseMinutes`，默认 60 分钟）；PM 可用 `superteam_worker_control(action="heartbeat")` 续租。Host 每 15 秒扫描一次；租约过期会由 Host 将任务转 `needs_human`、取消仍存活的 worker/seat、释放 active 容量和 serial 资源，并保留任务分支/工作区现场（未集成的写范围仍由分支持有）。仍存活但卡住的 worker 不会被自动租约回收，PM 用 `stop`/`retry` 处理。
+- **Worker 预算与收束**：`superteam_task_create` 可传 `budget`：`max_steps`（1–200，软约束）、`soft_minutes`（1–1440，软时间预算）、`max_output_chars`（200–20000，报告目标长度）。工作包增加 `Worker budget` 段；超过 `soft_minutes` 或 session 模型 step 达到 `max_steps` 时 Host 自动给运行中的 worker/seat 发一次【预算收束】steer，要求停止扩展、用当前真实证据交付或明确 blocked/retry。`max_steps` 和输出长度目前是软约束，未做硬性截断；稳定规则已尽量依赖 worker persona 共享前缀，工作包只保留任务特定规则和预算。
+- **Worker 会话指标**：Host 每 15 秒从运行中的 DSH session 读取事件，汇总模型 step 数、工具调用数、输入/输出/缓存读取/缓存写入 token，并写入 `active.metrics`；`superteam_status`、`superteam_worker_control(status)` 和步骤历史可看到这些指标（累计值，按当前会话事件快照）。这属于 P1.7 的可观测性数据，不改变 worker 行为。
+- **记忆按任务筛选**：`superteam_task_create` 可传 `memory_filter`（关键词数组，最多 10 个）；工作包只注入命中关键词的岗位记忆行（无命中会明确提示），完整岗位记忆仍在只读 handoff 文件中，不会丢失。
 
 ---
 
@@ -157,7 +242,10 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 - `.super-team/office.json`：长期 PM 指挥台会话绑定和值班调度信息；
 - `.super-team/events.jsonl`：只追加的事件日志；
 - `.super-team/state.json`：完整任务状态与每步结果；
-- `.super-team/roles/<角色>/memory.md`：各岗位的长期记忆。
+- `.super-team/roles/<角色>/memory.md`：各岗位的长期记忆；
+- `.super-team/roles/<角色>/chat.json`：该岗位直聊会话的绑定（角色、DSH 会话 id、标题）。
+- `.super-team/roles/<角色>/inbox.json`：岗位正在工作时用户留下的留言队列（未读/已读时间和内容）；`superteam_role_chat(action="read")` 读取并标记已读。
+- `.super-team/worktrees/<任务>/`：开启并行后该任务的独立 git worktree（主仓库 `.git/info/exclude` 会忽略此目录）；任务分支成功集成后 worktree 保留供审计，分支/提交进入主线。
 
 ---
 
@@ -223,6 +311,7 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 - `defaultSteps` 决定 PM 不传 `steps` 时的默认流程；不认识的岗位会被忽略。
 - `maxFailures` 是同一任务连续失败多少次后升级给你，默认 3。
 - `memoryWarnChars` 超过后，PM 的团队状态会提醒压缩记忆；`memoryExcerptChars` 和 `pmMemoryExcerptChars` 分别控制岗位工作包和按需返回的 PM 记忆 excerpt，默认 1600/1200 字符。岗位 excerpt 配置上限为 5000 字符，PM excerpt 上限为 12000 字符。目标、验收、约束和岗位职责完整保留，工作包长度随这些要求增长；辅助摘录共享 10000 字符预算，全文保存在本次派发的 handoff 文件中，供执行前按需读取。
+- `maxParallelWorkers` 默认 1（单 active）；设为 2–8 才启用并行任务 worktree。`integrationCommand` 是并行任务最后一步后必须串行执行的回归/审计命令（如 `npm test && python audit.py`），未配置时不能启用并行；`integrationTimeoutMs` 默认 300000，范围 1000–3600000。`serialRoles` 默认 `["tester","auditor"]`，这些岗位的步骤互斥执行。`roleConcurrency` 可按岗位设置 active 配额（如 `{"developer":2,"planner":1}`），未写岗位使用全局上限。`lockLeaseMinutes` 默认 60，控制 active worker 的租约时长。
 
 **不要手改 `.super-team/state.json` 和 `BOARD.md`**：状态变化要经过 `superteam_*` 工具。迁移长期指挥台会话属于特殊情况，见下面的 `superteam_adopt_session`。
 
@@ -234,18 +323,23 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 
 | 工具 | 作用 |
 |---|---|
-| `superteam_status` | 读取团队状态（首次调用会绑定当前会话为项目主 PM 并初始化账本） |
-| `superteam_task_create` | 把用户新派的需求加入任务队列 |
-| `superteam_claim` | 领取一个工作步骤，得到 token 和完整工作包；或领取待交付任务 |
+| `superteam_status` | 读取团队状态（首次调用会绑定当前会话为项目主 PM 并初始化账本）；含多个 active、`parallel` 就绪信息、任务 `write_scopes/worktree/integration` 与 `ready[].can_claim` |
+| `superteam_task_create` | 把用户新派的需求加入任务队列；可传 `write_scopes`、`depends_on`、`model_overrides`（role id 或 `step:<index>` 指定更快模型/推理档） |
+| `superteam_claim` | 领取一个工作步骤，得到 token、完整工作包以及并行时的 `worktree_path/branch`；或领取待交付任务。并行受 `maxParallelWorkers`、写范围锁、串行资源锁限制 |
 | `subagent` | 按 worker 名启动当前 active claim 的员工，自动读取保存的完整工作包并套用岗位模型，防止重复启动 |
-| `superteam_complete` | 回报步骤结果：`done`、`changes`、`retry`、`blocked`，并保存证据与角色记忆 |
+| `superteam_worker_control` | 查看/控制一个 active worker：`status`、`steer` 收束指令、`stop` 中断并转 `needs_human`、`retry` 中断后重排队；保留 worktree/分支现场 |
+| `superteam_complete` | 回报步骤结果：`done`、`changes`、`retry`、`blocked`，并保存证据与角色记忆；最后一步 `done` 时自动提交/合并 worktree 并跑 `integrationCommand`，失败会返回自动打回或 `needs_human` |
 | `superteam_deliver` | 保存最终交付报告并标记任务完成；可同时写一条 PM 长期记忆 |
 | `superteam_escalate` | 将任务标记为需要你决定，记录问题与选项 |
 | `superteam_resume` | 记录你的回答并让任务继续 |
 | `superteam_memory` | 有界读取、关键词查询、追加或压缩某个岗位的长期记忆 |
 | `superteam_role_config` | 查看/新增/修改岗位及其模型（`list` / `set`） |
+| `superteam_team_settings` | 查看/修改并行与集成设置（`get` / `set`：`max_parallel_workers`、`integration_command`、`integration_timeout_ms`、`serial_roles`）；仅用户明确要求并行时开启 |
+| `superteam_team_template` | 查看、预览、套用团队模板（`list` / `preview` / `apply`），或在明确要求下把当前团队另存为模板（`save_current`） |
 | `superteam_tick` | 管理这个项目的后台值班：`ensure` 创建/更新/恢复、`status` 查看、`pause` 暂停、`disable` 取消 |
 | `superteam_adopt_session` | 仅在你明确确认后，把项目长期指挥台迁移到当前新会话（有活跃任务时拒绝） |
+
+执行岗位另有 `superteam_role_chat`（`read` / `remember`）与 `superteam_role_work`（`claim` / `complete`）：只在该会话已被绑定为某岗位直聊席位时可用。`read` 返回该岗位自己的职责、长期记忆、工作记录、活动与未读留言（读取即标记已读）；`remember` 只在本岗位长期记忆末尾追加一条用户明确要求记录的教训。`superteam_role_work` 只在岗位开启自主唤醒且收到【岗位自主唤醒】后使用：`claim` 只领取属于该岗位的下一步，`complete` 提交该步骤的真实结果；它不能创建任务、改步骤/优先级或交付。普通任务 worker 没有直聊绑定时调用两个工具都会被拒绝；在运行中的任务 worker 不会被直聊消息打断或重定向。强制拉会由 Host 的用户 RPC 走 `needs_human` 状态机，不通过直聊工具授予打断权限。
 
 `superteam_tick` 只在 DSH 定时任务服务可用时注册。
 
@@ -268,19 +362,21 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 
 - 自动创建 `.super-team/`，把主 PM 会话记录在 `office.json`，并在首次绑定时将 DSH 会话标题设为 `PM · 项目名`；
 - 拒绝在非主 PM 会话里修改团队账本；只有明确确认后才允许迁移指挥台；
-- 任务状态机、证据、失败预算、单活跃任务约束；
+- 任务状态机、证据、失败预算、默认单活跃约束；并行开启后每任务独立 worktree/分支、写范围锁、串行检查资源和串行集成回归；
 - `superteam_tick` 只操作绑定到当前主 PM 会话的那一条值班调度；
 - 执行岗位没有 `superteam_*`、定时任务和子代理派生工具；
-- PM 的步骤限制为当前项目账本和一个活跃任务；
+- PM 的步骤限制为当前项目账本、主 PM 会话、`maxParallelWorkers` 容量和任务写范围/资源锁；
 - 所有结果和反馈落盘在任务状态里。
 
 **当前版本不会强制做的事**
 
 - 这不是操作系统级沙箱。岗位“只读”或“只改某目录”目前依赖工作包约束和预设工具限制，不能阻止误入歧途的子代理用 Shell 越权；权限最终继承会话本身的沙箱/审批策略。
-- 插件限制了同一项目只有一个活跃任务和主 PM 会话，但无法阻止你在别的会话或外部工具中同时改同一个仓库。
-- 插件不会替你做 Git commit/push、部署、发消息、删除生产数据、付费或改密钥；按 PM 规则，这些需要你明确确认。
+- 插件限制了同一项目的主 PM 会话和 active 上限，但无法阻止你在别的会话或外部工具中同时改同一个仓库；并行模式下主工作区必须在开始前保持干净，外部并发修改会导致集成失败而不是被自动覆盖。
+- 并行任务完成时插件会自动提交该任务 worktree 并本地合并到主线（并运行配置的回归命令）；它不会 push、部署、发布、发消息、删除生产数据、付费或改密钥；按 PM 规则，这些需要你明确确认。
+- 仍未实现：`max_steps` 硬性截断和风险分级流程模板。这些在 mygame 的优化需求单中属于后续 P1/P2。
 - 后台值班依赖 DSH 进程运行；DSH 不在运行时不会触发。
-- 没有独立的 Web 仪表盘；配置面板是会话内的入口，看板仍是 `.super-team/BOARD.md`。
+- 没有独立的 Web 仪表盘：左侧全局「超级团队」页是跨项目的只读总览，所有写操作仍只在项目主 PM 会话的配置面板里完成；看板仍是 `.super-team/BOARD.md`。
+- 团队模板只定义岗位编制与流程，不会给岗位新增工具能力；美术模板仍依赖执行岗当前可用的技能/工具（例如出图能力）。自定义模板保存在用户级模板库而非项目账本：手动删除模板库文件会丢失自定义模板，但已经套用的项目配置、岗位记忆与任务历史不受影响。
 - 岗位模型可以独立配置，但插件不会代你配置 DSH 的提供商或 API 密钥；某个 `provider/model` 不可用、无权限或额度不足时，worker 启动或模型请求会失败，需要先在 DSH Models 设置中修好路由。
 
 ---
@@ -318,11 +414,13 @@ PM 会对应调用 `superteam_tick` 的 `ensure` / `pause` / `ensure` / `disable
 https://github.com/yuyuaqwq/dsh-super-agent-team
 ```
 
-发布前运行测试。当前共 **30 项测试**，覆盖账本与状态机（19 项）、Host RPC 与面板操作（6 项）、长期值班（5 项）：
+发布前运行检查。当前共 **103 项测试**，覆盖账本与状态机（32 项）、Host RPC 与面板操作（19 项，含直聊忙碌拦截/留言、代号/唤醒/强制拉会、PM 子代理中断测试）、长期值班（5 项）、实际派发入口（3 项，含 PM worker 控制与收束）、客户端静态检查（11 项，含代号/自主唤醒/直聊忙碌弹窗）、模板库 / 套用计划 / PM 模板工具（10 项）、岗位直聊存储 / worker 工具 / 预设注册（3 项）、代号/留言/岗位席位/Host 条件唤醒/worker 工具边界与 session 指标聚合（6 项），以及真实 git 仓库上的并行 worktree、容量、角色配额、任务依赖、写范围锁、资源锁、串行集成回归、冲突处理、自主席位并行、任务/步骤模型覆盖、worker 控制、租约续期/过期、worker 预算、任务记忆筛选、基线证据绑定和 PM subagent cwd 检查（14 项）：
 
 ```bash
-node --test test/*.test.mjs
+npm run check
 ```
+
+`npm run check` 会先做语法检查，再运行 `node --test test/*.test.mjs`。仓库的 `.github/workflows/check.yml` 会在 push / pull request 时执行同一命令。
 
 然后：
 
@@ -338,11 +436,20 @@ git push
 
 ## 验证记录
 
-稳定能力在 Windows + DSH `0.4.0-rc.1` 上验证过；v0.4 面板的当前验证状态如下：
+稳定能力在 Windows + DSH `0.4.0-rc.1` 上验证过；v0.4 面板与全局页已在 Windows + DSH `0.4.0-rc.2` 上验证：
 
-- 当前 30 项测试逐文件运行全过；Host RPC 覆盖未初始化读取、绑定、岗位模型保存、副会话拒绝写入、错误预设拒绝绑定、接管确认与迁移、值班启用/暂停/恢复/取消；
+- 当前 103 项测试逐文件运行全过（含 11 项客户端静态检查）；Host RPC 覆盖未初始化读取、绑定、岗位模型保存、副会话拒绝写入、错误预设拒绝绑定、接管确认与迁移、值班启用/暂停/恢复/取消，以及按工作区列出团队、读取团队快照与岗位详情、损坏账本隔离和只读边界；模板测试覆盖六个内置模板（含快速修复两岗与研究单岗）、自定义模板库增删改查/坏文件隔离、无任务替换/有任务合并、模型保留/回退、任务引用保护、模板 RPC 权限边界与 PM 模板工具；岗位直聊测试覆盖绑定持久化/PM 角色保护/同会话冲突、worker 直聊工具读取共享记录与活动 worker、只写自己记忆不改任务状态、未绑定 worker 拒绝，以及 DSH 预设数量仍为两个；新增测试覆盖：代号自动生成/显式唯一/标题同步/旧值回退、自主唤醒必须先有直聊席位、工作中禁止新建直聊与留言队列的读取消费、PM 无法代领/代完成自主步骤、worker 仅能为绑定席位 claim/complete、Host 只对可执行步骤唤醒且空转不唤醒、强制拉会确认/账本转 `needs_human`/取消 seat 或 PM worker 子代理/迟到完成被拒/会后 resume 重试；并行测试使用真实临时 git 仓库，覆盖独立 worktree/分支、容量上限、未集成任务对主线不可见、写范围锁、tester 资源锁、回归失败不改主线并自动回到同一分支重做、修复后集成成功、合并冲突保留任务分支并进入 `needs_human`、集成回归等待另一个 serial 步骤完成（`RESOURCE_LOCKED`）、两个自主席位并行领取/完成、非 git 回退串行、缺少回归命令拒绝开启并行，以及 PM `subagent` 启动参数把 cwd 设为任务 worktree；本轮新增覆盖角色配额 `ROLE_CAPACITY`、任务依赖 `DEPENDENCIES_PENDING`、步骤/角色模型覆盖在 claim/dispatch/status 中生效、worker 控制 `status/heartbeat/steer/stop/retry` 与主 PM 权限、证据 `base_commit` 绑定到历史/角色记录/集成结果、租约续期/过期回收、任务预算写入工作包并触发一次性 Host 收束告警、任务 `memory_filter` 只筛工作包摘录而 handoff 保留完整岗位记忆、DSH session 模型 step/工具调用/token 指标聚合；
 - 当前 Desktop 界面中已观察到「超级团队配置」输入框入口，`conversation.composer.dock` 的实时 slot occupant 为 `superteam-panel`；
-- 隔离 Web 的真实 Host RPC 已覆盖读取、绑定、岗位模型保存、值班启用/暂停/恢复/取消、副会话只读拒绝和接管；由于当前 CUA 不提供浏览器能力，DOM 点击、面板视觉呈现、明暗主题和窄窗口布局尚未验证；
+- 当前 Desktop 实时 slot 中 `sidebar.panellist / superteam / order 60` 与 `main / superteam` 均为 active occupant；已通过 UI 自动化实际点击打开全局页，验证了「mygame」项目的数据读取、四个主分区、岗位详情的记录/记忆页签、任务搜索/清除筛选以及刷新，并在验证后切回当前会话；
+- 当前 Desktop 中实际打开「mygame」主 PM 会话的超级团队配置面板并进入「策划 / 架构」编辑表单：模型下拉从 DSH 模型目录列出已配置路由并按提供方分组，当前模型正常选中；改选另一模型后，推理强度下拉更新为该模型的 Off / Low / High / Max 选项。随后取消编辑并关闭面板，没有保存或修改配置；
+- 当前 Desktop 中实际打开 `PM · mygame` 的「模板」页签：当时显示 4 个内置模板；美术团队预览在已有任务的 `mygame` 上正确显示“合并补充”和新增岗位；复制为自定义进入草稿编辑器，岗位编辑表单的模型下拉正常显示；保存副本后列表变为 5 个并出现「模板已保存」，删除副本后回到 4 个并出现「模板已删除」；随后关闭面板并把主区恢复到验证前的全局「超级团队」页。后续新增快速修复/研究模板后，模板库测试覆盖 6 个内置模板；没有在 `mygame` 上重新点开模板页，也没有实际套用模板，套用写入语义由 Host/Store 测试覆盖；
+- 当前 Desktop 中打开 `PM · mygame` 配置面板的「岗位」页，确认策划 / 架构、数值 / 平衡、开发、测试 / 验收、审计 / 评审每个非 PM 岗位都出现「找 TA 聊聊」按钮，PM 岗位不出现；本次未点击创建直聊会话（避免把测试绑定写进用户项目），直聊绑定、注入、worker 工具与权限由 Host/Store/worker 测试覆盖，随后关闭面板并切回用户当前会话；
+- 当前 Desktop 中实际进入 `PM · mygame` 的「测试 / 验收」编辑表单，确认出现「姓名 / 代号（可选）」输入框与「允许自主唤醒 / 领活」开关；勾选开关后出现「检查间隔（分钟）」数值框（默认 30，说明 5–1440 与事件优先/冷却补漏），随后点「取消」且把面板恢复为验证前的「任务」页签；没有保存任何岗位修改，也没有在 `mygame` 点击留言/强制拉会或创建直聊绑定。忙碌弹窗、留言与强制拉会走 Host/Store/客户端静态与集成测试；
+- 并行改造后再次实际打开 `PM · mygame` 的超级团队配置面板并点击「刷新」：概况/岗位/任务页签正常加载，未出现读取失败或错误提示；随后关闭面板恢复原会话。没有在 `mygame` 上开启并行或写入测试 worktree；并行行为由真实临时 git 仓库上的自动测试覆盖；
+- 当前运行中的 profile 已热加载模板 Host 接口、岗位直聊 Host 接口、并行/集成 Host 逻辑和客户端面板；模板、岗位直聊与并行依赖的 PM / 执行岗预设改动（`superteam_team_template`、`superteam_team_settings`、`superteam_worker_control`、`superteam_task_create` 的依赖/模型覆盖参数、worker 的直聊/自主执行模式与 `superteam_role_chat` / `superteam_role_work`、worktree cwd 切换、persona 更新）因运行中的 preset 属于 unmanaged 模块，插件管理器报告 `restart-required`，需要重启 DSH 后由新 PM/岗位直聊会话加载；重启前不要依赖新 worker 工具或自动集成实际派发；
+- 「打开主 PM 会话」按钮已验证出现在页面上；为避免把当前对话切走或改动其他会话的未读状态，未在正式 profile 里实际点击跳到另一条 PM 会话，跳转逻辑由代码审查与自动化注册测试覆盖；
+- 多项目切换在当前 profile 只有「mygame」一个有团队账本的项目，无法在正式 profile 里做第二项目实点；多项目发现、去重、损坏隔离由 Host 测试覆盖；隔离 Web 的真实 Host RPC 另已覆盖读取、绑定、岗位模型保存、值班启用/暂停/恢复/取消、副会话只读拒绝和接管；
+- 当前模型不支持图片输入，CUA 截图不可用，因此全局页的像素级视觉、明暗主题和窄窗口布局尚未完成截图验收（已通过 UI 自动化读屏验收到结构与交互）；
 - 隔离的 DSH 测试 profile 安装本包后，预设列表显示 `superteam` 与 `superteam-worker` 且无损坏诊断；
 - 真实模型端到端（v0.1）：PM 创建任务 → 派出 `dev-...` 子代理写入文件 → worker 完成后 PM 自动被唤醒 → 派出 `qa-...` 独立验收 → PM 保存交付文件并交付；
 - 真实模型端到端（v0.1）：单独使用 `developer` 步骤，PM 交付并写入 PM 自己的长期记忆；
