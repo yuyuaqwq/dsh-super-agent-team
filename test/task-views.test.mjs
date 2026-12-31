@@ -164,3 +164,131 @@ test('reading an uninitialized workspace does not create a ledger for task views
   assert.equal('task_views' in panel, false)
   await assert.rejects(() => fs.access(path.join(root, '.super-team')))
 })
+
+test('saved task views persist typed custom field filters and validate them', async (t) => {
+  const { root, store } = await makeStore(t)
+  const fields = [
+    { key: 'tier', label: '客户层级', type: 'select', options: ['A', 'B'] },
+    { key: 'flagged', label: '需跟进', type: 'checkbox' },
+    { key: 'score', label: '评分', type: 'number' },
+    { key: 'due', label: '交付日期', type: 'date' },
+    { key: 'note', label: '备注', type: 'text' },
+  ]
+  for (const field of fields) await store.saveTicketField({ sessionId: 'pm-session', ...field })
+
+  const saved = await store.saveTaskView({
+    sessionId: 'pm-session',
+    name: 'Focused bugs',
+    layout: 'board',
+    filters: {
+      status: 'needs_human',
+      type: 'bug',
+      label: 'ui',
+      query: 'crash',
+      custom_fields: { tier: 'A', flagged: true, score: 7.5, due: '2027-03-20', note: '  重点  ' },
+    },
+  })
+  assert.deepEqual(saved.view.filters, {
+    status: 'needs_human',
+    type: 'bug',
+    label: 'ui',
+    query: 'crash',
+    custom_fields: { tier: 'A', flagged: true, score: 7.5, due: '2027-03-20', note: '重点' },
+  })
+  const raw = JSON.parse(await fs.readFile(path.join(root, '.super-team', 'task-views.json'), 'utf8'))
+  assert.deepEqual(raw.views[0].filters.custom_fields, { tier: 'A', flagged: true, score: 7.5, due: '2027-03-20', note: '重点' })
+
+  const cleared = await store.saveTaskView({
+    sessionId: 'pm-session',
+    name: 'Focused bugs',
+    layout: 'board',
+    filters: { status: 'needs_human' },
+  })
+  assert.deepEqual(cleared.view.filters, { status: 'needs_human', type: 'all', label: 'all', query: '' })
+  assert.equal('custom_fields' in cleared.view.filters, false)
+
+  const ignored = await store.saveTaskView({
+    sessionId: 'pm-session',
+    name: 'Cleared conditions',
+    filters: { custom_fields: { tier: null, flagged: '', note: '' } },
+  })
+  assert.equal('custom_fields' in ignored.view.filters, false)
+
+  const invalidArgs = (error) => error instanceof TeamError && error.code === 'INVALID_ARGS'
+  const invalid = [
+    { custom_fields: [] },
+    { custom_fields: 'tier:A' },
+    { custom_fields: { missing: 'x' } },
+    { custom_fields: { tier: 'C' } },
+    { custom_fields: { flagged: 'true' } },
+    { custom_fields: { score: '7' } },
+    { custom_fields: { score: Number.NaN } },
+    { custom_fields: { due: '2027-02-30' } },
+    { custom_fields: { note: 42 } },
+    { custom_fields: { note: '   ' } },
+  ]
+  for (const filters of invalid) {
+    await assert.rejects(
+      () => store.saveTaskView({ sessionId: 'pm-session', name: 'Bad field filter', filters }),
+      invalidArgs,
+    )
+  }
+  const panel = await store.panelSnapshot({ sessionId: 'pm-session' })
+  assert.deepEqual(panel.task_views.map(view => [view.id, view.name]), [['W0001', 'Focused bugs'], ['W0002', 'Cleared conditions']])
+  assert.equal('custom_fields' in panel.task_views[1].filters, false)
+})
+
+test('saved-view custom field filters protect definitions and stale conditions are ignored on read', async (t) => {
+  const { root, store } = await makeStore(t)
+  await store.saveTicketField({ sessionId: 'pm-session', key: 'channel', label: '渠道', type: 'select', options: ['web', 'email'] })
+  await store.saveTicketField({ sessionId: 'pm-session', key: 'tier', label: '层级', type: 'select', options: ['A', 'B'] })
+  await store.saveTicketField({ sessionId: 'pm-session', key: 'note', label: '备注', type: 'text' })
+  const saved = await store.saveTaskView({
+    sessionId: 'pm-session',
+    name: 'Web only',
+    filters: { custom_fields: { channel: 'web' } },
+  })
+  assert.deepEqual(saved.view.filters.custom_fields, { channel: 'web' })
+
+  const incompatible = (error) => error instanceof TeamError && error.code === 'TICKET_FIELD_INCOMPATIBLE'
+  const inUse = (error) => error instanceof TeamError && error.code === 'TICKET_FIELD_IN_USE'
+  await assert.rejects(
+    () => store.saveTicketField({ sessionId: 'pm-session', key: 'channel', label: '渠道', type: 'select', options: ['email'] }),
+    (error) => incompatible(error) && /saved view W0001/.test(error.message),
+  )
+  await assert.rejects(
+    () => store.deleteTicketField({ sessionId: 'pm-session', key: 'channel' }),
+    (error) => inUse(error) && /saved view filters W0001/.test(error.message),
+  )
+  assert.deepEqual((await store.listTicketFields()).fields.find(field => field.key === 'channel').options, ['web', 'email'])
+
+  const cleared = await store.saveTaskView({ sessionId: 'pm-session', name: 'Web only', filters: {} })
+  assert.equal('custom_fields' in cleared.view.filters, false)
+  const removed = await store.deleteTicketField({ sessionId: 'pm-session', key: 'channel' })
+  assert.equal(removed.deleted, 'channel')
+
+  await fs.writeFile(
+    path.join(root, '.super-team', 'task-views.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      views: [{
+        id: 'W0002',
+        name: 'Stale',
+        layout: 'list',
+        filters: {
+          status: 'all',
+          type: 'all',
+          label: 'all',
+          query: '',
+          custom_fields: { tier: 'A', gone: 'x', invalidTier: 'Z', flagged: 'yes', note: '保留' },
+        },
+      }],
+    }),
+    'utf8',
+  )
+  const panel = await store.panelSnapshot({ sessionId: 'pm-session' })
+  const stale = panel.task_views.find(view => view.id === 'W0002')
+  assert.deepEqual(stale.filters.custom_fields, { tier: 'A', note: '保留' })
+  const raw = JSON.parse(await fs.readFile(path.join(root, '.super-team', 'task-views.json'), 'utf8'))
+  assert.deepEqual(raw.views[0].filters.custom_fields, { tier: 'A', gone: 'x', invalidTier: 'Z', flagged: 'yes', note: '保留' })
+})

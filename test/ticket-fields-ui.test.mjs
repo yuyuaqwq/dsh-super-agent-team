@@ -45,6 +45,10 @@ const t = (key) => dict[key] ?? key
 
 const ticketFieldValueText = vm.runInNewContext(`(${extractFunction('ticketFieldValueText')})`, {})
 const ticketFieldTypeText = vm.runInNewContext(`(${extractFunction('ticketFieldTypeText')})`, {})
+const ticketFieldFilterStateFromView = vm.runInNewContext(`(${extractFunction('ticketFieldFilterStateFromView')})`, {})
+const ticketFieldFiltersForSave = vm.runInNewContext(`(${extractFunction('ticketFieldFiltersForSave')})`, {})
+const ticketFieldFilterCount = vm.runInNewContext(`(${extractFunction('ticketFieldFilterCount')})`, { ticketFieldFiltersForSave })
+const taskMatchesCustomFieldFilters = vm.runInNewContext(`(${extractFunction('taskMatchesCustomFieldFilters')})`, { ticketFieldFiltersForSave })
 
 test('custom field values render consistently for every supported type', () => {
   assert.equal(ticketFieldValueText({ type: 'text' }, '客户备注', t), '客户备注')
@@ -107,4 +111,80 @@ test('client wires custom field definitions, editing, value submission and searc
   has(/onFieldValuesSaved: \(\) => \{ void load\(\) \}/, 'panel refresh after saving field values')
   assert.equal((source.match(/ticketFields: '/g) ?? []).length >= 2, true, 'both locale dictionaries define custom field labels')
   has(/st-field-manager/, 'field manager styles')
+})
+
+test('custom field filters convert between view data, controls and typed save payloads', () => {
+  const plain = (value) => JSON.parse(JSON.stringify(value))
+  const fields = [
+    { key: 'tier', type: 'select', options: ['A', 'B'] },
+    { key: 'flagged', type: 'checkbox', options: [] },
+    { key: 'score', type: 'number', options: [] },
+    { key: 'due', type: 'date', options: [] },
+    { key: 'note', type: 'text', options: [] },
+  ]
+  const state = ticketFieldFilterStateFromView({
+    tier: 'A',
+    flagged: false,
+    score: 7.5,
+    due: '2027-03-20',
+    note: '重点',
+    removed: 'ignored',
+  }, fields)
+  assert.deepEqual(plain(state), { tier: 'A', flagged: 'false', score: '7.5', due: '2027-03-20', note: '重点' })
+
+  const saved = ticketFieldFiltersForSave({
+    tier: 'A',
+    flagged: 'false',
+    score: '7.5',
+    due: '2027-03-20',
+    note: '  重点  ',
+    hidden: 'ignored',
+    bad_number: 'x',
+  }, fields)
+  assert.deepEqual(plain(saved), { tier: 'A', flagged: false, score: 7.5, due: '2027-03-20', note: '重点' })
+  assert.equal(ticketFieldFilterCount({ tier: 'A', flagged: '', note: '   ', bad_number: 'x' }, fields), 1)
+  assert.deepEqual(plain(ticketFieldFiltersForSave({ note: '   ', score: 'abc', flagged: 'maybe', tier: '' }, fields)), {})
+  assert.deepEqual(plain(ticketFieldFiltersForSave({ flagged: 'true', note: 'A' }, fields)), { flagged: true, note: 'A' })
+})
+
+test('custom field filters match every type and combine with AND', () => {
+  const fields = [
+    { key: 'tier', type: 'select', options: ['A', 'B'] },
+    { key: 'flagged', type: 'checkbox', options: [] },
+    { key: 'score', type: 'number', options: [] },
+    { key: 'due', type: 'date', options: [] },
+    { key: 'note', type: 'text', options: [] },
+  ]
+  const task = {
+    custom_fields: { tier: 'A', flagged: false, score: 7, due: '2027-03-20', note: 'Customer A 重点跟进' },
+  }
+  assert.equal(taskMatchesCustomFieldFilters(task, {}, fields), true)
+  assert.equal(taskMatchesCustomFieldFilters(task, { tier: 'A' }, fields), true)
+  assert.equal(taskMatchesCustomFieldFilters(task, { tier: 'B' }, fields), false)
+  assert.equal(taskMatchesCustomFieldFilters(task, { flagged: 'false' }, fields), true)
+  assert.equal(taskMatchesCustomFieldFilters(task, { flagged: 'true' }, fields), false)
+  assert.equal(taskMatchesCustomFieldFilters(task, { score: '7' }, fields), true)
+  assert.equal(taskMatchesCustomFieldFilters(task, { score: '7.5' }, fields), false)
+  assert.equal(taskMatchesCustomFieldFilters(task, { due: '2027-03-20' }, fields), true)
+  assert.equal(taskMatchesCustomFieldFilters(task, { due: '2027-03-21' }, fields), false)
+  assert.equal(taskMatchesCustomFieldFilters(task, { note: 'customer a' }, fields), true)
+  assert.equal(taskMatchesCustomFieldFilters(task, { note: '不存在的词' }, fields), false)
+  assert.equal(taskMatchesCustomFieldFilters(task, { tier: 'A', flagged: 'false', score: '7', note: '重点' }, fields), true)
+  assert.equal(taskMatchesCustomFieldFilters(task, { tier: 'A', note: '不存在' }, fields), false)
+  assert.equal(taskMatchesCustomFieldFilters({ custom_fields: {} }, { tier: 'A' }, fields), false)
+  assert.equal(taskMatchesCustomFieldFilters({}, { note: '重点' }, fields), false)
+  assert.equal(taskMatchesCustomFieldFilters(task, { hidden: 'x' }, fields), true)
+})
+
+test('client wires custom field filters into both task views and saved views', () => {
+  const hasCount = (pattern, expected, label) => {
+    const count = (source.match(pattern) ?? []).length
+    assert.equal(count, expected, `${label} should appear ${expected} time(s)`)
+  }
+  hasCount(/const fieldFilterPanel = ticketFieldFilterPanel\(\{/g, 2, 'field filter panel in the panel and global page')
+  hasCount(/taskMatchesCustomFieldFilters\(task, taskFieldFilters, ticketFieldDefinitions\)/g, 2, 'field filter predicate in both task views')
+  hasCount(/ticketFieldFilterStateFromView\(filters\.custom_fields, fieldDefs\)/g, 2, 'saved-view field filter restore in both views')
+  assert.ok(/custom_fields: ticketFieldFiltersForSave\(taskFieldFilters, data\?\.ticket_fields \?\? \[\]\)/.test(source))
+  assert.ok(/fieldFilterPanel,/.test(source))
+  assert.ok(/st-field-filters/.test(source))
 })

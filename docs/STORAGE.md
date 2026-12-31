@@ -45,7 +45,14 @@
   archive/legacy-v1-<timestamp>/ 迁移前的旧 state.json / events.jsonl
 ```
 
-`task-views.json`（schemaVersion 1）保存主 PM 保存的任务视图：名称、布局（`list` / `board`）以及状态、类型、标签、关键词筛选。数组顺序就是下拉顺序，主 PM 可以通过 `moveTaskView` 上移/下移。读取时会跳过无效条目；文件结构损坏或版本未知会返回 `TASK_VIEWS_INVALID`，不会静默重建。全局页只读展示并应用视图，只有主 PM 可以保存（同名覆盖更新）、排序或删除视图。
+`task-views.json`（schemaVersion 1）保存主 PM 保存的任务视图：名称、布局（`list` / `board`）以及状态、类型、标签、关键词筛选。`filters.custom_fields` 是可选的自定义字段筛选对象（键为字段键，值为该字段类型下的筛选值）；只在至少一个条件时写入，旧视图没有该键时照常兼容。数组顺序就是下拉顺序，主 PM 可以通过 `moveTaskView` 上移/下移。读取时会跳过无效条目；文件结构损坏或版本未知会返回 `TASK_VIEWS_INVALID`，不会静默重建。全局页只读展示并应用视图，只有主 PM 可以保存（同名覆盖更新）、排序或删除视图。
+
+自定义字段筛选的保存与读取规则：
+
+- 保存视图时按当前 `ticket-fields.json` 严格校验：字段键必须存在，值必须通过该字段的类型校验（`text` 非空字符串、`number` 有限数字、`date` 合法 `YYYY-MM-DD`、`checkbox` 布尔、`select` 在选项内）；`null` 或空字符串的条件会被忽略。错误返回 `INVALID_ARGS`。
+- 读取视图时按当前字段定义清理条件：指向已删除字段、类型不再匹配或选项已失效的条件会被忽略，其余条件保留，避免一个过期条件把所有任务都隐藏；读取不会改写磁盘上的视图文件，下一次保存/重排/删除该视图时才会写回归一化结果。
+- 读取后，`text` 以不区分大小写的包含匹配筛选；`select` / `date` / `number` 精确相等；`checkbox` 只用 `true` / `false` 匹配（任务未设置该字段时不匹配）。多个字段条件按 AND 组合，与状态/类型/标签/关键词筛选一起生效。
+- 旧视图的 `filters` 没有 `custom_fields` 时等价于没有自定义字段条件。
 
 `ticket-fields.json`（schemaVersion 1）保存项目共享的工单自定义字段定义，数组顺序就是面板和工具中的展示顺序：
 
@@ -61,7 +68,7 @@
 
 - 字段键 `key` 必须匹配 `^[a-z][a-z0-9_]{0,31}$`，创建后不可修改；`label` 为 1–60 字符，`description` 可为空、最多 200 字符。
 - `type` 取 `text` / `number` / `date` / `checkbox` / `select`。`select` 必须有 1–50 个唯一、非空的 `options`；其他类型的 `options` 归一化为空数组。最多 30 个字段。
-- 只有主 PM 可以通过 `saveTicketField` / `deleteTicketField` RPC 或 `superteam_ticket_fields` 工具修改定义。更新类型或收窄选项时，会检查所有任务已有值，若会使任一值失效则拒绝（`TICKET_FIELD_INCOMPATIBLE`）；字段仍被任何任务存储时拒绝删除（`TICKET_FIELD_IN_USE`）。
+- 只有主 PM 可以通过 `saveTicketField` / `deleteTicketField` RPC 或 `superteam_ticket_fields` 工具修改定义。更新类型或收窄选项时，会检查所有任务已有值与保存视图中的筛选条件，若会使任一值失效则拒绝（`TICKET_FIELD_INCOMPATIBLE`）；字段仍被任何任务存储或被任何保存视图筛选引用时拒绝删除（`TICKET_FIELD_IN_USE`，错误消息会列出任务和视图 id）。
 - 读取是 fail-closed 的：文件结构损坏、版本未知、字段不合法或键重复都会返回 `TICKET_FIELDS_INVALID`，不会静默跳过或重建。
 - 任务值保存在各自 `task.json` 的 `custom_fields` 对象中，键必须在定义中存在；缺省或空值不存储。写入时按类型校验：`text` 非空字符串最多 2000 字符（去首尾空白）、`number` 有限数字、`date` 合法的 `YYYY-MM-DD`（年份 ≥ 1900）、`checkbox` 布尔值、`select` 必须在选项内。非法值返回 `TICKET_FIELD_VALUE_INVALID`，未定义键返回 `TICKET_FIELD_UNKNOWN`。
 - `superteam_task_update` 对 `custom_fields` 做按键局部更新，`null` 清除该键；`superteam_task_create` 只保留非空值。字段值变化会通过 `_saveState` 让任务 `revision` 递增；界面编辑使用 `updateTicketFields`（`requireWritable` + 任务 revision CAS，仅待开始/待你决定的普通任务可写），版本任务保持原锁定规则。

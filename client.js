@@ -296,6 +296,9 @@ window.__ModuleLoader__.load({
       ticketFieldSavingValues: '保存中…',
       ticketFieldValuesSaved: '自定义字段值已保存。',
       ticketFieldUnset: '未填写',
+      ticketFieldFilters: '自定义字段筛选',
+      ticketFieldFilterAll: '全部',
+      ticketFieldFilterTextPlaceholder: '包含文字…',
       records: '工作记录',
       memory: '长期记忆',
       activity: '活动摘要',
@@ -813,6 +816,9 @@ window.__ModuleLoader__.load({
       ticketFieldSavingValues: 'Saving…',
       ticketFieldValuesSaved: 'Custom field values saved.',
       ticketFieldUnset: 'Not set',
+      ticketFieldFilters: 'Custom field filters',
+      ticketFieldFilterAll: 'All',
+      ticketFieldFilterTextPlaceholder: 'Contains text…',
       records: 'Work records',
       memory: 'Long-term memory',
       activity: 'Activity summary',
@@ -1397,6 +1403,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-view-switch-btn.is-active{background:color-mix(in srgb,var(--st-accent) 14%,var(--st-surface));color:var(--st-text)}
 .st-view-switch-btn:focus-visible{outline:2px solid var(--st-accent);outline-offset:1px}
 .st-view-name,.st-view-select{flex:0 1 220px;min-width:160px}
+.st-field-filters{display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px 14px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-surface)}
+.st-field-filters-summary{cursor:pointer;font-size:12px;font-weight:600;line-height:1.5;color:var(--st-text)}
 .st-field-manager{display:flex;flex-direction:column;gap:10px}
 .st-field-manager-summary{cursor:pointer;font-size:12px;font-weight:600;line-height:1.5;color:var(--st-text)}
 .st-field-list{display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -1860,6 +1868,119 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         if (value === undefined || value === null) return ''
         if (field?.type === 'checkbox') return value ? t('ticketFieldYes') : t('ticketFieldNo')
         return String(value)
+      }
+
+      function ticketFieldFilterStateFromView(customFilters, ticketFieldDefs = []) {
+        const source = customFilters && typeof customFilters === 'object' && !Array.isArray(customFilters) ? customFilters : {}
+        const state = {}
+        for (const field of Array.isArray(ticketFieldDefs) ? ticketFieldDefs : []) {
+          if (!Object.prototype.hasOwnProperty.call(source, field.key)) continue
+          const value = source[field.key]
+          if (value === undefined || value === null || value === '') continue
+          state[field.key] = field.type === 'checkbox' ? (value === true ? 'true' : 'false') : String(value)
+        }
+        return state
+      }
+
+      function ticketFieldFiltersForSave(state, ticketFieldDefs = []) {
+        const source = state && typeof state === 'object' && !Array.isArray(state) ? state : {}
+        const filters = {}
+        for (const field of Array.isArray(ticketFieldDefs) ? ticketFieldDefs : []) {
+          const raw = source[field.key]
+          if (raw === undefined || raw === null) continue
+          const text = String(raw).trim()
+          if (!text) continue
+          if (field.type === 'number') {
+            const value = Number(text)
+            if (Number.isFinite(value)) filters[field.key] = value
+          } else if (field.type === 'checkbox') {
+            if (text === 'true') filters[field.key] = true
+            else if (text === 'false') filters[field.key] = false
+          } else {
+            filters[field.key] = text
+          }
+        }
+        return filters
+      }
+
+      function ticketFieldFilterCount(state, ticketFieldDefs = []) {
+        return Object.keys(ticketFieldFiltersForSave(state, ticketFieldDefs)).length
+      }
+
+      function taskMatchesCustomFieldFilters(task, state, ticketFieldDefs = []) {
+        const fields = Array.isArray(ticketFieldDefs) ? ticketFieldDefs : []
+        const filters = ticketFieldFiltersForSave(state, fields)
+        const keys = Object.keys(filters)
+        if (keys.length === 0) return true
+        const values = task?.custom_fields && typeof task.custom_fields === 'object' && !Array.isArray(task.custom_fields)
+          ? task.custom_fields
+          : {}
+        const byKey = new Map(fields.map(field => [field.key, field]))
+        for (const [key, expected] of Object.entries(filters)) {
+          const field = byKey.get(key)
+          if (!field) continue
+          const value = values[key]
+          if (value === undefined || value === null) return false
+          if (field.type === 'text') {
+            if (!String(value).toLowerCase().includes(String(expected).toLowerCase())) return false
+          } else if (field.type === 'checkbox' || field.type === 'number') {
+            if (value !== expected) return false
+          } else if (String(value) !== String(expected)) {
+            return false
+          }
+        }
+        return true
+      }
+
+      function ticketFieldFilterControl(field, value, onChange, t) {
+        if (field.type === 'select') {
+          return h('select', {
+            className: 'st-input st-select',
+            value,
+            onChange: (event) => onChange(event.target.value),
+          },
+            h('option', { value: '' }, t('ticketFieldFilterAll')),
+            ...(field.options ?? []).map(option => h('option', { key: option, value: option }, option)))
+        }
+        if (field.type === 'checkbox') {
+          return h('select', {
+            className: 'st-input st-select',
+            value,
+            onChange: (event) => onChange(event.target.value),
+          },
+            h('option', { value: '' }, t('ticketFieldFilterAll')),
+            h('option', { value: 'true' }, t('ticketFieldYes')),
+            h('option', { value: 'false' }, t('ticketFieldNo')))
+        }
+        return h('input', {
+          className: 'st-input',
+          type: field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text',
+          ...(field.type === 'number' ? { step: 'any' } : {}),
+          ...(field.type === 'text' ? { placeholder: t('ticketFieldFilterTextPlaceholder'), maxLength: 2000 } : {}),
+          value,
+          onChange: (event) => onChange(event.target.value),
+        })
+      }
+
+      function ticketFieldFilterPanel({ t, fields, state, setState, open, setOpen, activeCount }) {
+        if (!Array.isArray(fields) || fields.length === 0) return null
+        const update = (key, value) => setState((previous) => {
+          const next = { ...(previous && typeof previous === 'object' ? previous : {}) }
+          if (value === '' || value === undefined || value === null) delete next[key]
+          else next[key] = value
+          return next
+        })
+        return h('details', {
+          key: 'field-filters',
+          className: 'st-field-filters',
+          open: Boolean(open),
+          onToggle: (event) => setOpen(Boolean(event.currentTarget.open)),
+        },
+          h('summary', { className: 'st-field-filters-summary' }, `${t('ticketFieldFilters')} · ${activeCount}`),
+          h('div', { className: 'st-field-form' },
+            ...fields.map(field => h('label', { key: field.key, className: 'st-move-field' },
+              h('span', { className: 'st-move-label' }, field.label),
+              ticketFieldFilterControl(field, state?.[field.key] ?? '', (value) => update(field.key, value), t)))))
       }
 
       function ticketMetaItems(task, t, ticketFieldDefs = []) {
@@ -3156,6 +3277,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [taskStatusFilter, setTaskStatusFilter] = React.useState('all')
         const [taskTypeFilter, setTaskTypeFilter] = React.useState('all')
         const [taskLabelFilter, setTaskLabelFilter] = React.useState('all')
+        const [taskFieldFilters, setTaskFieldFilters] = React.useState({})
+        const [fieldFiltersOpen, setFieldFiltersOpen] = React.useState(false)
         const [ticketTaskId, setTicketTaskId] = React.useState(null)
         const [taskLayout, setTaskLayout] = React.useState('list')
         const [selectedViewId, setSelectedViewId] = React.useState(null)
@@ -3440,6 +3563,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setTaskFieldFilters({})
+          setFieldFiltersOpen(false)
           setTaskLayout('list')
           setSelectedViewId(null)
           setTaskViewName('')
@@ -3630,6 +3755,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setTaskFieldFilters({})
+          setFieldFiltersOpen(false)
           setTaskLayout('list')
           setSelectedViewId(null)
           setTaskViewName('')
@@ -3687,6 +3814,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setTaskFieldFilters({})
+          setFieldFiltersOpen(false)
           setTaskLayout('list')
           setSelectedViewId(null)
           setTaskViewName('')
@@ -4277,6 +4406,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setTaskFieldFilters({})
+          setFieldFiltersOpen(false)
           setSelectedViewId(null)
           setTaskViewName('')
           taskSearchRef.current?.focus?.()
@@ -4377,6 +4508,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter(typeof filters.status === 'string' ? filters.status : 'all')
           setTaskTypeFilter(typeof filters.type === 'string' ? filters.type : 'all')
           setTaskLabelFilter(typeof filters.label === 'string' ? filters.label : 'all')
+          const fieldDefs = Array.isArray(data?.ticket_fields) ? data.ticket_fields : []
+          const nextFieldFilters = ticketFieldFilterStateFromView(filters.custom_fields, fieldDefs)
+          setTaskFieldFilters(nextFieldFilters)
+          setFieldFiltersOpen(Object.keys(nextFieldFilters).length > 0)
           setTaskLayout(view.layout === 'board' ? 'board' : 'list')
           setSelectedViewId(view.id)
           setTaskViewName(view.name)
@@ -4405,6 +4540,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 type: taskTypeFilter,
                 label: taskLabelFilter,
                 query: taskQuery.trim(),
+                custom_fields: ticketFieldFiltersForSave(taskFieldFilters, data?.ticket_fields ?? []),
               },
             })
             if (currentSessionRef.current !== requestSession) return
@@ -5423,12 +5559,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const typeDefs = ['feature', 'bug', 'task', 'research', 'chore', 'epic']
           const labelOptions = [...new Set(tasks.flatMap(task => Array.isArray(task.labels) ? task.labels : []))].sort((a, b) => a.localeCompare(b))
           if (taskLabelFilter !== 'all' && !labelOptions.includes(taskLabelFilter)) labelOptions.push(taskLabelFilter)
-          const filterActive = Boolean(query) || taskStatusFilter !== 'all' || taskTypeFilter !== 'all' || taskLabelFilter !== 'all'
+          const fieldFilterCount = ticketFieldFilterCount(taskFieldFilters, ticketFieldDefinitions)
+          const filterActive = Boolean(query) || taskStatusFilter !== 'all' || taskTypeFilter !== 'all' || taskLabelFilter !== 'all' || fieldFilterCount > 0
           const visibleTasks = tasks.slice()
             .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || String(b.id ?? '').localeCompare(String(a.id ?? '')))
             .filter((task) => (taskStatusFilter === 'all' || task.status === taskStatusFilter)
               && (taskTypeFilter === 'all' || (task.type ?? 'task') === taskTypeFilter)
               && (taskLabelFilter === 'all' || (Array.isArray(task.labels) && task.labels.includes(taskLabelFilter)))
+              && taskMatchesCustomFieldFilters(task, taskFieldFilters, ticketFieldDefinitions)
               && taskMatchesQuery(task, query, data?.ticket_fields ?? []))
           const countLabel = filterActive
             ? `${t('visibleTasks')} ${visibleTasks.length} / ${tasks.length}`
@@ -5455,6 +5593,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             filterActive
               ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: clearTaskFilters }, t('clearFilters'))
               : null)
+          const fieldFilterPanel = ticketFieldFilterPanel({
+            t,
+            fields: ticketFieldDefinitions,
+            state: taskFieldFilters,
+            setState: setTaskFieldFilters,
+            open: fieldFiltersOpen,
+            setOpen: setFieldFiltersOpen,
+            activeCount: fieldFilterCount,
+          })
           const taskViews = Array.isArray(data?.task_views) ? data.task_views : []
           const hostStale = !Array.isArray(data?.task_views)
           const viewWritable = canWrite && !hostStale
@@ -5640,6 +5787,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('span', { className: 'st-muted' }, countLabel)),
             hostStale ? banner('warn', 'alert', t('hostRestartRequired'), 'host-stale') : null,
             toolbar,
+            fieldFilterPanel,
             viewBar,
             viewStatus,
             renderTicketFieldManager(),
@@ -7164,6 +7312,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [taskStatusFilter, setTaskStatusFilter] = React.useState('all')
         const [taskTypeFilter, setTaskTypeFilter] = React.useState('all')
         const [taskLabelFilter, setTaskLabelFilter] = React.useState('all')
+        const [taskFieldFilters, setTaskFieldFilters] = React.useState({})
+        const [fieldFiltersOpen, setFieldFiltersOpen] = React.useState(false)
         const [ticketTaskId, setTicketTaskId] = React.useState(null)
         const [taskLayout, setTaskLayout] = React.useState('list')
         const [selectedViewId, setSelectedViewId] = React.useState(null)
@@ -7373,6 +7523,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setTaskFieldFilters({})
+          setFieldFiltersOpen(false)
           setSelectedViewId(null)
           taskSearchRef.current?.focus?.()
         }
@@ -7389,6 +7541,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter(typeof filters.status === 'string' ? filters.status : 'all')
           setTaskTypeFilter(typeof filters.type === 'string' ? filters.type : 'all')
           setTaskLabelFilter(typeof filters.label === 'string' ? filters.label : 'all')
+          const fieldDefs = Array.isArray(team?.ticket_fields) ? team.ticket_fields : []
+          const nextFieldFilters = ticketFieldFilterStateFromView(filters.custom_fields, fieldDefs)
+          setTaskFieldFilters(nextFieldFilters)
+          setFieldFiltersOpen(Object.keys(nextFieldFilters).length > 0)
           setTaskLayout(view.layout === 'board' ? 'board' : 'list')
           setSelectedViewId(view.id)
         }
@@ -7682,6 +7838,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               setTaskStatusFilter('all')
               setTaskTypeFilter('all')
               setTaskLabelFilter('all')
+              setTaskFieldFilters({})
+              setFieldFiltersOpen(false)
               setTaskLayout('list')
               setSelectedViewId(null)
               setSelectedId(nextId)
@@ -7726,6 +7884,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setTaskFieldFilters({})
+          setFieldFiltersOpen(false)
           setTaskLayout('list')
           setSelectedViewId(null)
           resetRoleView()
@@ -8141,12 +8301,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const typeDefs = ['feature', 'bug', 'task', 'research', 'chore', 'epic']
           const labelOptions = [...new Set(tasks.flatMap(task => Array.isArray(task.labels) ? task.labels : []))].sort((a, b) => a.localeCompare(b))
           if (taskLabelFilter !== 'all' && !labelOptions.includes(taskLabelFilter)) labelOptions.push(taskLabelFilter)
-          const filterActive = Boolean(query) || taskStatusFilter !== 'all' || taskTypeFilter !== 'all' || taskLabelFilter !== 'all'
+          const fieldFilterCount = ticketFieldFilterCount(taskFieldFilters, ticketFieldDefinitions)
+          const filterActive = Boolean(query) || taskStatusFilter !== 'all' || taskTypeFilter !== 'all' || taskLabelFilter !== 'all' || fieldFilterCount > 0
           const visibleTasks = tasks.slice()
             .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || String(b.id ?? '').localeCompare(String(a.id ?? '')))
             .filter((task) => (taskStatusFilter === 'all' || task.status === taskStatusFilter)
               && (taskTypeFilter === 'all' || (task.type ?? 'task') === taskTypeFilter)
               && (taskLabelFilter === 'all' || (Array.isArray(task.labels) && task.labels.includes(taskLabelFilter)))
+              && taskMatchesCustomFieldFilters(task, taskFieldFilters, ticketFieldDefinitions)
               && taskMatchesQuery(task, query))
           const countLabel = filterActive
             ? `${t('visibleTasks')} ${visibleTasks.length} / ${tasks.length}`
@@ -8180,6 +8342,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             filterActive
               ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: clearTaskFilters }, t('clearFilters'))
               : null)
+          const fieldFilterPanel = ticketFieldFilterPanel({
+            t,
+            fields: ticketFieldDefinitions,
+            state: taskFieldFilters,
+            setState: setTaskFieldFilters,
+            open: fieldFiltersOpen,
+            setOpen: setFieldFiltersOpen,
+            activeCount: fieldFilterCount,
+          })
           const taskViews = Array.isArray(team?.task_views) ? team.task_views : []
           const hostStale = !Array.isArray(team?.task_views)
           const selectedView = selectedViewId ? taskViews.find(view => view.id === selectedViewId) ?? null : null
@@ -8248,6 +8419,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   h('span', {}, t('hostRestartRequired')))
               : null,
             toolbar,
+            fieldFilterPanel,
             viewBar,
             viewStatus,
             list,

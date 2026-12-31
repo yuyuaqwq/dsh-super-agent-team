@@ -460,6 +460,63 @@ test('Host task view RPCs persist saved views for the primary PM and expose them
   assert.deepEqual(after.value.task_views, [])
 })
 
+test('Host task view RPCs persist typed custom-field filters and protect field definitions', async (t) => {
+  const host = await makeHost(t)
+  host.addWorkspace('ws-a', host.root, 'Team A')
+  await host.store.status({ sessionId: 'session-pm-a' })
+
+  const field = await host.call('saveTicketField', {
+    sessionId: 'session-pm-a',
+    key: 'tier',
+    label: 'Customer tier',
+    type: 'select',
+    options: ['Gold', 'Silver'],
+  })
+  assert.equal(field.ok, true, JSON.stringify(field.error ?? null))
+
+  const denied = await host.call('saveTaskView', {
+    sessionId: 'session-pm-b',
+    name: 'Denied custom filter',
+    filters: { custom_fields: { tier: 'Gold' } },
+  })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'superteam/not-primary-pm')
+
+  const saved = await host.call('saveTaskView', {
+    sessionId: 'session-pm-a',
+    name: 'Gold only',
+    layout: 'list',
+    filters: { status: 'pending', custom_fields: { tier: 'Gold' } },
+  })
+  assert.equal(saved.ok, true, JSON.stringify(saved.error ?? null))
+  assert.deepEqual(saved.value.view.filters, {
+    status: 'pending',
+    type: 'all',
+    label: 'all',
+    query: '',
+    custom_fields: { tier: 'Gold' },
+  })
+
+  const panel = await host.call('getPanel', { sessionId: 'session-pm-a' })
+  assert.equal(panel.ok, true)
+  assert.deepEqual(panel.value.task_views[0].filters.custom_fields, { tier: 'Gold' })
+  const team = await host.call('getTeam', { workspace_id: 'ws-a' })
+  assert.equal(team.ok, true)
+  assert.deepEqual(team.value.task_views[0].filters.custom_fields, { tier: 'Gold' })
+
+  const invalid = await host.call('saveTaskView', {
+    sessionId: 'session-pm-a',
+    name: 'Bad custom filter',
+    filters: { custom_fields: { tier: 'Bronze' } },
+  })
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.error.code, 'superteam/invalid-args')
+
+  const inUse = await host.call('deleteTicketField', { sessionId: 'session-pm-a', key: 'tier' })
+  assert.equal(inUse.ok, false)
+  assert.equal(inUse.error.code, 'superteam/ticket-field-in-use')
+})
+
 test('Host moveTaskView reorders saved views for the primary PM only', async (t) => {
   const host = await makeHost(t)
   await host.store.status({ sessionId: 'session-pm-a' })

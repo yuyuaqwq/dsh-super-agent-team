@@ -488,6 +488,47 @@ function applyTaskCustomFieldPatch(current, raw, fields) {
   return next
 }
 
+function normalizeTaskViewCustomFieldFilters(raw, fields) {
+  if (raw === undefined || raw === null) return {}
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new TeamError('INVALID_ARGS', 'filters.custom_fields must be an object keyed by defined custom field key')
+  }
+  const byKey = new Map(fields.map(field => [field.key, field]))
+  const filters = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === undefined || value === null || value === '') continue
+    const field = byKey.get(key)
+    if (!field) {
+      throw new TeamError('INVALID_ARGS', `filters.custom_fields references undefined field "${key}"`)
+    }
+    try {
+      filters[key] = normalizeTicketFieldValue(field, value)
+    } catch (error) {
+      if (!(error instanceof TeamError)) throw error
+      throw new TeamError('INVALID_ARGS', `filters.custom_fields.${key} is invalid: ${error.message}`)
+    }
+  }
+  return filters
+}
+
+function sanitizeTaskViewCustomFieldFilters(raw, fields) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const byKey = new Map(fields.map(field => [field.key, field]))
+  const filters = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === undefined || value === null || value === '') continue
+    const field = byKey.get(key)
+    if (!field) continue
+    try {
+      filters[key] = normalizeTicketFieldValue(field, value)
+    } catch {
+      // A saved-view condition that no longer fits its field definition is
+      // ignored rather than hiding tasks or breaking the whole view.
+    }
+  }
+  return filters
+}
+
 function validateTaskParent(parentId, taskId, tasks) {
   if (parentId === null || parentId === undefined || parentId === '') return null
   if (typeof parentId !== 'string' || !/^T\d+$/.test(parentId)) {
@@ -4970,7 +5011,7 @@ export class TeamStore {
     })
   }
 
-  _normalizeTaskView(raw) {
+  _normalizeTaskView(raw, fieldDefinitions = []) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
     const id = typeof raw.id === 'string' && TASK_VIEW_ID_RE.test(raw.id) ? raw.id : null
     const name = compactString(raw.name)
@@ -4983,17 +5024,21 @@ export class TeamStore {
       ? source.label.trim()
       : 'all'
     const query = typeof source.query === 'string' ? source.query.slice(0, 200) : ''
+    const filters = { status, type, label, query }
+    const customFieldFilters = sanitizeTaskViewCustomFieldFilters(source.custom_fields, fieldDefinitions)
+    if (Object.keys(customFieldFilters).length > 0) filters.custom_fields = customFieldFilters
     return {
       id,
       name,
       layout,
-      filters: { status, type, label, query },
+      filters,
       created_at: typeof raw.created_at === 'string' ? raw.created_at : null,
       updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : null,
     }
   }
 
-  async _readTaskViewsUnsafe() {
+  async _readTaskViewsUnsafe(fieldDefinitions = null) {
+    const fields = fieldDefinitions ?? await this._readTicketFieldsUnsafe()
     const raw = await this._readJson(this.taskViewsFile, () => ({ schemaVersion: 1, views: [] }))
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)
       || (raw.schemaVersion !== undefined && raw.schemaVersion !== 1)
@@ -5003,7 +5048,7 @@ export class TeamStore {
     const views = []
     const seen = new Set()
     for (const entry of raw.views ?? []) {
-      const view = this._normalizeTaskView(entry)
+      const view = this._normalizeTaskView(entry, fields)
       if (!view || seen.has(view.id)) continue
       seen.add(view.id)
       views.push(view)
@@ -5033,12 +5078,16 @@ export class TeamStore {
         ? 'all'
         : assertString(rawFilters.label, 'label', { max: 40 })
       const query = assertString(rawFilters.query === undefined ? '' : rawFilters.query, 'query', { required: false, max: 200 })
-      const views = await this._readTaskViewsUnsafe()
+      const fieldDefinitions = await this._readTicketFieldsUnsafe()
+      const customFieldFilters = normalizeTaskViewCustomFieldFilters(rawFilters.custom_fields, fieldDefinitions)
+      const filters = { status, type, label, query }
+      if (Object.keys(customFieldFilters).length > 0) filters.custom_fields = customFieldFilters
+      const views = await this._readTaskViewsUnsafe(fieldDefinitions)
       const at = nowIso()
       const index = views.findIndex(view => view.name.toLowerCase() === name.toLowerCase())
       let view
       if (index >= 0) {
-        view = { ...views[index], name, layout, filters: { status, type, label, query }, updated_at: at }
+        view = { ...views[index], name, layout, filters, updated_at: at }
         views[index] = view
       } else {
         if (views.length >= MAX_TASK_VIEWS) {
@@ -5049,7 +5098,7 @@ export class TeamStore {
           id: `W${String(nextNumber).padStart(4, '0')}`,
           name,
           layout,
-          filters: { status, type, label, query },
+          filters,
           created_at: at,
           updated_at: at,
         }
@@ -5160,6 +5209,16 @@ export class TeamStore {
             throw new TeamError('TICKET_FIELD_INCOMPATIBLE', `existing value of field "${field.key}" on ${task.id} no longer fits the updated definition; clear it before changing the type or options`)
           }
         }
+        for (const view of await this._readTaskViewsUnsafe(fields)) {
+          const condition = view.filters.custom_fields?.[field.key]
+          if (condition === undefined) continue
+          try {
+            normalizeTicketFieldValue(field, condition)
+          } catch (error) {
+            if (!(error instanceof TeamError)) throw error
+            throw new TeamError('TICKET_FIELD_INCOMPATIBLE', `saved view ${view.id} filters field "${field.key}" with a value that no longer fits the updated definition; update or remove that view filter first`)
+          }
+        }
         fields[index] = field
       } else {
         if (fields.length >= MAX_TICKET_FIELDS) {
@@ -5185,8 +5244,13 @@ export class TeamStore {
       const inUse = state.tasks.filter(task => task.custom_fields
         && typeof task.custom_fields === 'object'
         && Object.prototype.hasOwnProperty.call(task.custom_fields, key))
-      if (inUse.length > 0) {
-        throw new TeamError('TICKET_FIELD_IN_USE', `custom field "${key}" is set on ${inUse.map(task => task.id).join(', ')}; clear those values before deleting it`)
+      const viewsUsingField = (await this._readTaskViewsUnsafe(fields))
+        .filter(view => view.filters.custom_fields && Object.prototype.hasOwnProperty.call(view.filters.custom_fields, key))
+      if (inUse.length > 0 || viewsUsingField.length > 0) {
+        const references = []
+        if (inUse.length > 0) references.push(`set on ${inUse.map(task => task.id).join(', ')}`)
+        if (viewsUsingField.length > 0) references.push(`used by saved view filters ${viewsUsingField.map(view => view.id).join(', ')}`)
+        throw new TeamError('TICKET_FIELD_IN_USE', `custom field "${key}" is ${references.join(' and ')}; clear those references before deleting it`)
       }
       const remaining = fields.filter(field => field.key !== key)
       await this._writeJson(this.ticketFieldsFile, { schemaVersion: 1, fields: remaining })
@@ -5211,8 +5275,8 @@ export class TeamStore {
       validateState(state)
       const panelIteration = await this._readIterationStateUnsafe(config)
       const panelVersions = await this._listVersionsUnsafe()
-      const panelTaskViews = await this._readTaskViewsUnsafe()
       const panelTicketFields = await this._readTicketFieldsUnsafe()
+      const panelTaskViews = await this._readTaskViewsUnsafe(panelTicketFields)
       const iterationSummary = buildIterationSummary({
         policy: config.iteration,
         iteration: panelIteration,
