@@ -43,7 +43,7 @@ test('main PM panel orders workflow tabs first and uses the 工单 label', () =>
   assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'templates', 'watch'\]/)
   assert.match(source, /tabTasks: '工单'/)
   assert.match(source, /tabTasks: 'Tickets'/)
-  assert.match(source, /tabVersions: '版本发布'/)
+  assert.match(source, /tabVersions: '版本'/)
   assert.match(source, /tabVersions: 'Releases'/)
   assert.match(source, /taskQueue: '工单队列'/)
   assert.match(source, /taskQueue: 'Ticket queue'/)

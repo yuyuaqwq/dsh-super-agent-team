@@ -158,7 +158,7 @@ window.__ModuleLoader__.load({
       iterationNextRelease: '最早发版',
       iterationBudget: '本次授权已用 / 上限',
       iterationPolicy: '策略',
-      tabVersions: '版本发布',
+      tabVersions: '版本',
       versionsTitle: '版本发布',
       versionsIntro: '查看版本计划、交付进度、发版门禁与发布记录；版本发布报告由 PM 执行发版时写入。',
       versionsEmpty: '暂无版本计划',
