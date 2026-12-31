@@ -235,7 +235,7 @@ MEMORY: ... (none if none)
 
 - `.super-team/BOARD.md`：每次保存状态后重新渲染。包含项目名、目标、进行中、待开始、待用户决定、待 PM 交付、最近交付、角色和记忆位置。它是生成物，不要手改。
 - `.super-team/tasks/<id>/task.json`：任务定义、当前流程状态、反馈、worktree 和交付信息；schemaVersion 为 3，`revision` 必填且每次任务变更递增。`history` 与 `results` 不在其中。
-- `.super-team/config.json` 的 `ticket_types`：项目工单类型注册表（key、label、description、有序 steps）；团队模板携带同一结构并在保存/预览/套用时合并或替换。
+- `.super-team/config.json` 的 `ticket_types`：项目工单类型注册表（key、label、description、主题色 `color`、有序 steps）；团队模板携带同一结构（含颜色）并在保存/预览/套用时合并或替换。`.super-team/ticket-fields.json` 的 `select` 字段可带 `option_colors`（选项→主题色名），只影响工单行、展开摘要与详情弹窗的芯片配色。
 - `.super-team/versions/<id>/version.json`：版本 schemaVersion 为 2，用 `ticket_ids` 保序引用真实工单；`progress` 与门禁状态从工单现场实时派生，不再保存版本项规格。
 - `.super-team/tasks/<id>/history.jsonl`：每步尝试的追加式历史；`results` 在读取时由 history 重放。`changes` 和集成失败写入 `rework_target`，集成失败额外写 `integration_failed`。
 - `.super-team/tasks/<id>/artifacts/`：集成成功/失败日志，任务文件只保存 `output_path` 与 `output_bytes`。

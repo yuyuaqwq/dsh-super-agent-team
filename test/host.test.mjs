@@ -1956,12 +1956,14 @@ test('Host ticket field RPCs enforce primary PM writes, revision CAS and field l
     label: 'Customer tier',
     type: 'select',
     options: ['Gold', 'Silver'],
+    option_colors: { Gold: 'warn', Silver: 'idle' },
     description: 'Service level',
   })
   assert.equal(saved.ok, true, JSON.stringify(saved.error ?? null))
   assert.equal(saved.value.created, true)
   assert.equal(saved.value.field.type, 'select')
   assert.deepEqual(saved.value.field.options, ['Gold', 'Silver'])
+  assert.deepEqual(saved.value.field.option_colors, { Gold: 'warn', Silver: 'idle' })
 
   const panel = await host.call('getPanel', { sessionId: 'session-pm-a' })
   assert.equal(panel.ok, true)
@@ -2211,10 +2213,12 @@ test('Host ticket type and manual ticket RPCs enforce primary-PM writes and dyna
     key: 'incident',
     label: '事故',
     description: 'Production incident',
+    color: 'warn',
     steps: ['developer', 'tester'],
   })
   assert.equal(savedType.ok, true, JSON.stringify(savedType.error ?? null))
   assert.equal(savedType.value.panel.ticket_types.some(type => type.key === 'incident'), true)
+  assert.equal(savedType.value.panel.ticket_types.find(type => type.key === 'incident').color, 'warn')
 
   const created = await host.call('createTicket', {
     sessionId: 'session-pm-a',

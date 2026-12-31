@@ -530,13 +530,18 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_ticket_fields',
-      description: 'Manage reusable custom-field definitions for this project tickets. Fields live in .super-team/ticket-fields.json and are shared by the primary PM panel, the read-only global page and the PM tools. list returns definitions in display order. save creates a field or updates its label/type/options/description by key (the key is immutable and must match ^[a-z][a-z0-9_]{0,31}$); at most 30 fields are supported. Types are text, number, date, checkbox and select; select requires 1-50 unique options. Changing a type or narrowing options is rejected while any task value would become invalid; clear the affected task values first. delete is rejected while any task still stores a value for the field. Field values are written through superteam_task_create or superteam_task_update custom_fields, not through this tool. Ask the user before changing fields that existing tickets rely on.',
+      description: 'Manage reusable custom-field definitions for this project tickets. Fields live in .super-team/ticket-fields.json and are shared by the primary PM panel, the read-only global page and the PM tools. list returns definitions in display order. save creates a field or updates its label/type/options/option_colors/description by key (the key is immutable and must match ^[a-z][a-z0-9_]{0,31}$); at most 30 fields are supported. Types are text, number, date, checkbox and select; select requires 1-50 unique options. For select fields, option_colors maps option labels to theme tones (neutral | accent | success | warn | error | idle) for display chips; colors are presentation only. Changing a type or narrowing options is rejected while any task value would become invalid; clear the affected task values first. delete is rejected while any task still stores a value for the field. Field values are written through superteam_task_create or superteam_task_update custom_fields, not through this tool. Ask the user before changing fields that existing tickets rely on.',
       parameters: objectSchema({
         action: { type: 'string', enum: ['list', 'save', 'delete'], description: 'list = read definitions; save = create or update one definition by key; delete = remove an unused definition.' },
         key: { type: 'string', description: 'For save/delete: stable field key (lowercase letter start, lowercase letters/digits/underscore, at most 32 characters).' },
         label: { type: 'string', description: 'For save: display label, 1-60 characters.' },
         type: { type: 'string', enum: ['text', 'number', 'date', 'checkbox', 'select'], description: 'For save: value type.' },
         options: { type: 'array', items: { type: 'string' }, description: 'For save with type=select: 1-50 unique non-empty option labels.' },
+        option_colors: {
+          type: 'object',
+          description: 'For save with type=select: optional map from option label to a theme tone (neutral, accent, success, warn, error, idle). Unknown option labels are ignored; invalid tones are rejected.',
+          additionalProperties: { type: 'string', enum: ['neutral', 'accent', 'success', 'warn', 'error', 'idle'] },
+        },
         description: { type: 'string', description: 'For save: optional short help text, at most 200 characters.' },
       }, ['action']),
       run: async (store, args) => {
@@ -548,12 +553,13 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_ticket_types',
-      description: 'Manage this project ticket type registry. Each type has a key, label, optional description, and an ordered default workflow of assignable role ids; creating a ticket of that type without explicit steps uses this workflow and starts with its first role as the assignee. Built-in types feature, bug, task, research, chore and epic are created for new projects, and team templates carry their own default type registry. save creates or updates one type by key (key is immutable); delete is rejected while any ticket uses that type and at least one type must remain. A team must have at least one ticket type. Ask the user before changing types that existing tickets rely on.',
+      description: 'Manage this project ticket type registry. Each type has a key, label, optional description, a display color tone, and an ordered default workflow of assignable role ids; creating a ticket of that type without explicit steps uses this workflow and starts with its first role as the assignee. color is a theme tone (neutral | accent | success | warn | error | idle) used for type chips; it is presentation only and defaults to accent for custom types. Built-in types feature, bug, task, research, chore and epic are created for new projects, and team templates carry their own default type registry including colors. save creates or updates one type by key (key is immutable); delete is rejected while any ticket uses that type and at least one type must remain. A team must have at least one ticket type. Ask the user before changing types that existing tickets rely on.',
       parameters: objectSchema({
         action: { type: 'string', enum: ['list', 'save', 'delete'], description: 'list = read current project ticket types; save = create or update one type; delete = remove an unused type.' },
         key: { type: 'string', description: 'For save/delete: stable type key (lowercase letter start, lowercase letters/digits/underscore/hyphen, at most 32 chars).' },
         label: { type: 'string', description: 'For save: display label, 1-60 chars.' },
         description: { type: 'string', description: 'For save: optional short description, at most 500 chars.' },
+        color: { type: 'string', enum: ['neutral', 'accent', 'success', 'warn', 'error', 'idle'], description: 'For save: type chip theme tone; defaults to accent for new custom types (built-in keys keep their default tone).' },
         steps: { type: 'array', items: { type: 'string' }, description: 'For save: ordered assignable role ids used as the default workflow for new tickets of this type; defaults to the team workflow for new types.' },
       }, ['action']),
       run: async (store, args) => {

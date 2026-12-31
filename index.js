@@ -1663,6 +1663,7 @@ export function apply(ctx, options = {}) {
           label: payload.label,
           type: payload.type,
           options: payload.options,
+          option_colors: payload.option_colors,
           description: payload.description,
         })
         return success(result)
@@ -2643,6 +2644,7 @@ export function apply(ctx, options = {}) {
           key: payload.key,
           label: payload.label,
           description: payload.description,
+          color: payload.color,
           steps: payload.steps,
         })
         const panel = await panelValue(ctx, store, sessionId, preset)

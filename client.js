@@ -328,6 +328,17 @@ window.__ModuleLoader__.load({
       ticketWorkflowHint: '按执行顺序勾选；不勾选时使用该类型的默认流程。',
       ticketTypeManager: '工单类型',
       ticketTypeManagerHint: '类型决定新建工单的默认流程；已经被工单使用的类型不能删除。修改只影响之后新建的工单，已有工单的流程不变。',
+      toneLabel: '颜色',
+      toneNeutral: '灰色',
+      toneAccent: '强调色',
+      toneSuccess: '绿色',
+      toneWarn: '橙色',
+      toneError: '红色',
+      toneIdle: '蓝灰色',
+      ticketTypeColor: '颜色',
+      ticketTypeColorHint: '只保存主题色名，随浅色/深色主题自动适配。',
+      ticketFieldOptionColors: '选项颜色',
+      ticketFieldOptionColorsHint: '为单选选项指定颜色；不设置时使用中性色。',
       ticketTypeKey: '类型键',
       ticketTypeLabel: '显示名',
       ticketTypeDescription: '说明',
@@ -1051,6 +1062,17 @@ window.__ModuleLoader__.load({
       ticketWorkflowHint: 'Check roles in execution order; leave empty to use the type default workflow.',
       ticketTypeManager: 'Ticket types',
       ticketTypeManagerHint: 'Types choose the default workflow for new tickets; a type used by any ticket cannot be deleted. Changes apply to new tickets only and do not rewrite existing ticket steps.',
+      toneLabel: 'Color',
+      toneNeutral: 'Gray',
+      toneAccent: 'Accent',
+      toneSuccess: 'Green',
+      toneWarn: 'Orange',
+      toneError: 'Red',
+      toneIdle: 'Blue-gray',
+      ticketTypeColor: 'Color',
+      ticketTypeColorHint: 'Store a theme tone name so the color adapts to light and dark themes.',
+      ticketFieldOptionColors: 'Option colors',
+      ticketFieldOptionColorsHint: 'Assign a color to each select option; unset options use the neutral tone.',
       ticketTypeKey: 'Type key',
       ticketTypeLabel: 'Display label',
       ticketTypeDescription: 'Description',
@@ -1909,8 +1931,14 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-version-item-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:13.5px;font-weight:600;line-height:1.5;color:var(--st-text);overflow-wrap:anywhere}
 .st-version-ticket-title{overflow-wrap:anywhere}
 .st-version-ticket-tags{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
-.st-version-type-pill,.st-version-priority-pill,.st-version-severity-pill{display:inline-flex;align-items:center;min-height:22px;padding:1px 8px;border:1px solid transparent;border-radius:999px;font-size:11px;font-weight:500;line-height:1.4;white-space:nowrap}
+.st-version-type-pill,.st-version-priority-pill,.st-version-severity-pill,.st-tone-pill{display:inline-flex;align-items:center;min-height:22px;padding:1px 8px;border:1px solid transparent;border-radius:999px;font-size:11px;font-weight:500;line-height:1.4;white-space:nowrap}
 .st-version-type-pill{color:color-mix(in srgb,var(--st-accent) 78%,var(--st-text));background:color-mix(in srgb,var(--st-accent) 10%,transparent);border-color:color-mix(in srgb,var(--st-accent) 18%,transparent)}
+.st-tone-pill--neutral{color:var(--st-sub);background:color-mix(in srgb,var(--st-text) 6%,transparent);border-color:var(--st-line-soft)}
+.st-tone-pill--accent{color:color-mix(in srgb,var(--st-accent) 78%,var(--st-text));background:color-mix(in srgb,var(--st-accent) 10%,transparent);border-color:color-mix(in srgb,var(--st-accent) 18%,transparent)}
+.st-tone-pill--success{color:var(--st-success-text);background:color-mix(in srgb,var(--st-success) 11%,transparent);border-color:color-mix(in srgb,var(--st-success) 22%,transparent)}
+.st-tone-pill--warn{color:var(--st-warn-text);background:color-mix(in srgb,var(--st-warn) 11%,transparent);border-color:color-mix(in srgb,var(--st-warn) 24%,transparent)}
+.st-tone-pill--error{color:var(--st-error-text);background:color-mix(in srgb,var(--st-error) 11%,transparent);border-color:color-mix(in srgb,var(--st-error) 22%,transparent)}
+.st-tone-pill--idle{color:color-mix(in srgb,var(--st-idle) 65%,var(--st-text));background:color-mix(in srgb,var(--st-idle) 11%,transparent);border-color:color-mix(in srgb,var(--st-idle) 20%,transparent)}
 .st-version-priority-pill--high{color:var(--st-error-text);background:color-mix(in srgb,var(--st-error) 13%,transparent);border-color:color-mix(in srgb,var(--st-error) 22%,transparent)}
 .st-version-priority-pill--normal{color:var(--st-sub);background:color-mix(in srgb,var(--st-text) 6%,transparent);border-color:var(--st-line-soft)}
 .st-version-priority-pill--low{color:color-mix(in srgb,var(--st-idle) 65%,var(--st-text));background:color-mix(in srgb,var(--st-idle) 10%,transparent);border-color:color-mix(in srgb,var(--st-idle) 18%,transparent)}
@@ -1931,6 +1959,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-version-ticket-remove{white-space:nowrap}
 .st-version-steps-editor{display:flex;flex-direction:column;gap:8px;min-width:0}
 .st-version-item-form{margin-top:2px}
+.st-ticket-option-colors{display:flex;flex-direction:column;gap:6px;min-width:0;margin-top:2px}
+.st-ticket-option-color-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,auto);align-items:center;gap:8px;min-width:0}
 .st-assignee-chips{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
 .st-assignee-chip{display:inline-flex;align-items:center;min-height:22px;padding:1px 8px;border:1px solid var(--st-line-soft);border-radius:999px;background:color-mix(in srgb,var(--st-text) 4%,transparent);font-size:11px;line-height:1.4;color:var(--st-text);white-space:nowrap}
 .st-assignee-chip--primary{border-color:color-mix(in srgb,var(--st-accent) 35%,var(--st-line));background:color-mix(in srgb,var(--st-accent) 10%,transparent);color:color-mix(in srgb,var(--st-accent) 72%,var(--st-text));font-weight:500}
@@ -2290,6 +2320,18 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
       const fallbackText = (key) => zh[key] ?? en[key] ?? key
       const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'templates', 'watch']
       const DETAIL_TAB_IDS = ['overview', 'records', 'memory']
+      const TICKET_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle']
+      const ticketToneLabel = (tone, t) => {
+        switch (tone) {
+          case 'neutral': return t('toneNeutral')
+          case 'success': return t('toneSuccess')
+          case 'warn': return t('toneWarn')
+          case 'error': return t('toneError')
+          case 'idle': return t('toneIdle')
+          case 'accent':
+          default: return t('toneAccent')
+        }
+      }
       let pendingPanelOpen = null
 
       async function call(endpoint, payload) {
@@ -2359,6 +2401,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }
       }
 
+      function ticketTypeTone(type, ticketTypes = null) {
+        const definition = Array.isArray(ticketTypes) ? ticketTypes.find(item => item.key === type) : null
+        return TICKET_TONES.includes(definition?.color) ? definition.color : 'accent'
+      }
+
       function ticketSeverityText(severity, t) {
         switch (severity) {
           case 'blocker': return t('ticketSeverityBlocker')
@@ -2382,7 +2429,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
       }
 
       function emptyTicketFieldForm() {
-        return { key: '', label: '', type: 'text', options: '', description: '' }
+        return { key: '', label: '', type: 'text', options: '', option_colors: {}, description: '' }
       }
 
       function ticketFieldTypeText(type, t) {
@@ -2400,6 +2447,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         if (value === undefined || value === null) return ''
         if (field?.type === 'checkbox') return value ? t('ticketFieldYes') : t('ticketFieldNo')
         return String(value)
+      }
+
+      function ticketFieldValueTone(field, value) {
+        if (!field || field.type !== 'select' || typeof value !== 'string') return null
+        const tone = field.option_colors?.[value]
+        return TICKET_TONES.includes(tone) ? tone : null
       }
 
       function ticketFieldFilterStateFromView(customFilters, ticketFieldDefs = []) {
@@ -2553,7 +2606,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
       function ticketMetaItems(task, t, ticketFieldDefs = [], ticketTypes = null) {
         const items = [
-          h('span', { key: 'ticket-type' }, `${t('ticketType')} · ${ticketTypeText(task.type, t, ticketTypes)}`),
+          h('span', {
+            key: 'ticket-type',
+            className: `st-tone-pill st-tone-pill--${ticketTypeTone(task.type, ticketTypes)}`,
+          }, `${t('ticketType')} · ${ticketTypeText(task.type, t, ticketTypes)}`),
         ]
         if (task.severity) items.push(h('span', { key: 'ticket-severity' }, `${t('ticketSeverity')} · ${ticketSeverityText(task.severity, t)}`))
         if (Array.isArray(task.labels) && task.labels.length > 0) {
@@ -2578,7 +2634,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (value === undefined || value === null) continue
           const text = ticketFieldValueText(field, value, t)
           const shown = text.length > 60 ? `${text.slice(0, 60)}…` : text
-          items.push(h('span', { key: `ticket-field-${field.key}` }, `${field.label} · ${shown}`))
+          const tone = ticketFieldValueTone(field, value)
+          items.push(h('span', {
+            key: `ticket-field-${field.key}`,
+            ...(tone ? { className: `st-tone-pill st-tone-pill--${tone}` } : {}),
+          }, `${field.label} · ${shown}`))
         }
         for (const [key, value] of Object.entries(customValues)) {
           if (value === undefined || value === null || fields.some(field => field.key === key)) continue
@@ -3155,7 +3215,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const metaItem = (key, label, value) => h('div', { key, className: 'st-meta-item' },
             h('span', { className: 'st-meta-label' }, label),
             h('span', { className: 'st-meta-value' }, value))
-          meta.push(metaItem('type', t('ticketType'), h('span', { className: 'st-version-type-pill' }, ticketTypeText(ticket.type, t, detail.ticket_types))))
+          meta.push(metaItem('type', t('ticketType'), h('span', {
+            className: `st-tone-pill st-tone-pill--${ticketTypeTone(ticket.type, detail.ticket_types)}`,
+          }, ticketTypeText(ticket.type, t, detail.ticket_types))))
           if (allAssignees.length > 0) {
             meta.push(metaItem('assignee', t('ticketAssignee'), h('div', { className: 'st-assignee-chips' },
               ...allAssignees.map(roleId => h('span', {
@@ -3182,7 +3244,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             for (const field of ticketFieldDefs) {
               const value = ticket.custom_fields?.[field.key]
               if (value === undefined || value === null) continue
-              meta.push(metaItem(`field-${field.key}`, field.label, ticketFieldValueText(field, value, t)))
+              const tone = ticketFieldValueTone(field, value)
+              meta.push(metaItem(`field-${field.key}`, field.label, tone
+                ? h('span', { className: `st-tone-pill st-tone-pill--${tone}` }, ticketFieldValueText(field, value, t))
+                : ticketFieldValueText(field, value, t)))
             }
           }
           body.push(h('div', { key: 'meta', className: 'st-meta-grid' }, ...meta))
@@ -3983,7 +4048,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [ticketCreateBusy, setTicketCreateBusy] = React.useState(false)
         const [ticketCreateError, setTicketCreateError] = React.useState('')
         const [ticketCreateNotice, setTicketCreateNotice] = React.useState('')
-        const [ticketTypeForm, setTicketTypeForm] = React.useState({ key: '', label: '', description: '', steps: [] })
+        const [ticketTypeForm, setTicketTypeForm] = React.useState({ key: '', label: '', description: '', color: 'accent', steps: [] })
         const [ticketTypeEditingKey, setTicketTypeEditingKey] = React.useState('')
         const [ticketTypeBusy, setTicketTypeBusy] = React.useState(false)
         const [ticketTypeNotice, setTicketTypeNotice] = React.useState('')
@@ -3999,7 +4064,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTicketCreateError('')
           setTicketCreateNotice('')
           setTicketTypeEditingKey('')
-          setTicketTypeForm({ key: '', label: '', description: '', steps: [] })
+          setTicketTypeForm({ key: '', label: '', description: '', color: 'accent', steps: [] })
           setTicketTypeBusy(false)
           setTicketTypeNotice('')
           setTicketTypeError('')
@@ -5348,6 +5413,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             key: type?.key ?? '',
             label: type?.label ?? '',
             description: type?.description ?? '',
+            color: type?.color ?? 'accent',
             steps: Array.isArray(type?.steps) ? [...type.steps] : [],
           })
           setTicketTypeError('')
@@ -5382,13 +5448,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               key,
               label,
               description: form.description.trim(),
+              color: form.color || 'accent',
               steps: form.steps,
             })
             if (currentSessionRef.current !== requestSession) return
             if (result?.panel) setData(result.panel)
             setTicketTypeNotice(t('ticketTypeSavedNotice'))
             setTicketTypeEditingKey('')
-            setTicketTypeForm({ key: '', label: '', description: '', steps: [] })
+            setTicketTypeForm({ key: '', label: '', description: '', color: 'accent', steps: [] })
           } catch (err) {
             if (currentSessionRef.current === requestSession) {
               setTicketTypeError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
@@ -5411,7 +5478,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             setTicketTypeNotice(t('ticketTypeDeletedNotice'))
             if (ticketTypeEditingKey === key) {
               setTicketTypeEditingKey('')
-              setTicketTypeForm({ key: '', label: '', description: '', steps: [] })
+              setTicketTypeForm({ key: '', label: '', description: '', color: 'accent', steps: [] })
             }
           } catch (err) {
             if (currentSessionRef.current === requestSession) {
@@ -5874,6 +5941,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             setTicketFieldError(t('ticketFieldOptionsRequired'))
             return
           }
+          const optionColors = {}
+          if (ticketFieldForm.type === 'select') {
+            for (const option of options) {
+              const tone = ticketFieldForm.option_colors?.[option]
+              if (TICKET_TONES.includes(tone)) optionColors[option] = tone
+            }
+          }
           const requestSession = sessionId
           setTicketFieldBusy(true)
           try {
@@ -5883,6 +5957,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               label,
               type: ticketFieldForm.type,
               options,
+              option_colors: optionColors,
               description: ticketFieldForm.description.trim(),
             })
             if (currentSessionRef.current !== requestSession) return
@@ -5908,6 +5983,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             label: field.label,
             type: field.type,
             options: (field.options ?? []).join('\n'),
+            option_colors: field.option_colors && typeof field.option_colors === 'object' ? { ...field.option_colors } : {},
             description: field.description ?? '',
           })
         }
@@ -6059,10 +6135,16 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             .filter(([, value]) => value !== null && value !== undefined)
             .map(([key, value]) => {
               const definition = ticketFieldDefinitions.find(field => field.key === key)
-              return `${definition?.label ?? key} · ${definition ? ticketFieldValueText(definition, value, t) : String(value)}`
+              return {
+                key,
+                text: `${definition?.label ?? key} · ${definition ? ticketFieldValueText(definition, value, t) : String(value)}`,
+                tone: ticketFieldValueTone(definition, value),
+              }
             })
           const expandedMeta = [
-            metaItem(t('ticketType'), h('span', { className: 'st-version-type-pill' }, ticketTypeText(task.type, t, ticketTypeDefinitions))),
+            metaItem(t('ticketType'), h('span', {
+              className: `st-tone-pill st-tone-pill--${ticketTypeTone(task.type, ticketTypeDefinitions)}`,
+            }, ticketTypeText(task.type, t, ticketTypeDefinitions))),
             metaItem(t('ticketAssignee'), assignees.length > 0
               ? h('div', { className: 'st-assignee-chips' }, ...assignees.map(roleId => h('span', {
                   key: roleId,
@@ -6164,7 +6246,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     ? h('div', { className: 'st-task-expanded-block' },
                         h('span', { className: 'st-record-field-label' }, t('ticketFields')),
                         h('div', { className: 'st-task-label-list' },
-                          ...customEntries.map((entry, index) => h('span', { key: `${index}-${entry}`, className: 'st-task-label' }, entry))))
+                          ...customEntries.map(entry => h('span', {
+                            key: entry.key,
+                            className: entry.tone ? `st-tone-pill st-tone-pill--${entry.tone}` : 'st-task-label',
+                          }, entry.text))))
                     : null)
               : null)
         }
@@ -7200,7 +7285,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                           }, ticket.ticket_id),
                           h('span', { className: 'st-version-ticket-title' }, ticket.title ?? '-')),
                         h('div', { className: 'st-version-ticket-tags' },
-                          h('span', { className: 'st-version-type-pill' }, ticketTypeText(ticket.type, t, ticketTypeDefinitions)),
+                          h('span', {
+                            className: `st-tone-pill st-tone-pill--${ticketTypeTone(ticket.type, ticketTypeDefinitions)}`,
+                          }, ticketTypeText(ticket.type, t, ticketTypeDefinitions)),
                           h('span', {
                             className: `st-version-priority-pill st-version-priority-pill--${priority}`,
                             'aria-label': `${t('versionTicketColumnPriority')}: ${priorityLabel(priority)}`,
@@ -7392,6 +7479,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         function renderTicketFieldManager() {
           const fields = Array.isArray(data?.ticket_fields) ? data.ticket_fields : []
           if (!canWrite || !Array.isArray(data?.ticket_fields)) return null
+          const parsedOptions = ticketFieldForm.type === 'select'
+            ? ticketFieldForm.options.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+            : []
           return h('details', { key: 'ticket-field-manager', className: 'st-field-manager' },
             h('summary', { className: 'st-field-manager-summary' }, `${t('ticketFields')} · ${fields.length}`),
             h('p', { className: 'st-muted' }, t('ticketFieldManagerHint')),
@@ -7404,7 +7494,16 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                       h('span', {}, field.label),
                       h('span', { className: 'st-muted' }, ticketFieldTypeText(field.type, t))),
                     field.description ? h('span', { className: 'st-muted' }, field.description) : null,
-                    field.options.length > 0 ? h('span', { className: 'st-muted' }, field.options.join(' / ')) : null,
+                    field.options.length > 0
+                      ? h('div', { className: 'st-task-label-list' },
+                          ...field.options.map(option => {
+                            const tone = field.option_colors?.[option]
+                            return h('span', {
+                              key: option,
+                              className: `st-tone-pill st-tone-pill--${TICKET_TONES.includes(tone) ? tone : 'neutral'}`,
+                            }, option)
+                          }))
+                      : null,
                     h('div', { className: 'st-field-actions' },
                       h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: ticketFieldBusy, onClick: () => editTicketFieldDefinition(field) }, t('ticketFieldEdit')),
                       h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: ticketFieldBusy, onClick: () => { void deleteTicketFieldDefinition(field) } }, t('ticketFieldDelete')))))),
@@ -7439,7 +7538,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   onChange: (event) => setTicketFieldForm(prev => ({ ...prev, type: event.target.value })),
                 }, ...['text', 'number', 'date', 'checkbox', 'select'].map(type => h('option', { key: type, value: type }, ticketFieldTypeText(type, t))))),
               ticketFieldForm.type === 'select'
-                ? h('label', { className: 'st-move-field' },
+                ? h('div', { className: 'st-move-field' },
                     h('span', { className: 'st-move-label' }, t('ticketFieldOptions')),
                     h('textarea', {
                       className: 'st-input',
@@ -7447,7 +7546,25 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                       value: ticketFieldForm.options,
                       placeholder: t('ticketFieldOptionsPlaceholder'),
                       onChange: (event) => setTicketFieldForm(prev => ({ ...prev, options: event.target.value })),
-                    }))
+                    }),
+                    parsedOptions.length > 0
+                      ? h('div', { className: 'st-ticket-option-colors' },
+                          h('span', { className: 'st-mini-label' }, t('ticketFieldOptionColors')),
+                          ...parsedOptions.map(option => {
+                            const tone = ticketFieldForm.option_colors?.[option] ?? 'neutral'
+                            return h('label', { key: option, className: 'st-ticket-option-color-row' },
+                              h('span', { className: `st-tone-pill st-tone-pill--${TICKET_TONES.includes(tone) ? tone : 'neutral'}` }, option),
+                              h('select', {
+                                className: 'st-input st-select',
+                                value: TICKET_TONES.includes(tone) ? tone : 'neutral',
+                                onChange: event => setTicketFieldForm(prev => ({
+                                  ...prev,
+                                  option_colors: { ...(prev.option_colors ?? {}), [option]: event.target.value },
+                                })),
+                              }, ...TICKET_TONES.map(value => h('option', { key: value, value }, ticketToneLabel(value, t)))))
+                          }),
+                          h('p', { className: 'st-help' }, t('ticketFieldOptionColorsHint')))
+                      : null)
                 : null,
               h('label', { className: 'st-move-field' },
                 h('span', { className: 'st-move-label' }, t('ticketFieldDescription')),
@@ -7488,7 +7605,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 : ticketTypeDefinitions.map(type => h('div', { key: type.key, className: 'st-field-row' },
                     h('div', { className: 'st-item-title' },
                       h('span', { className: 'st-id' }, type.key),
-                      h('span', {}, type.label)),
+                      h('span', { className: `st-tone-pill st-tone-pill--${TICKET_TONES.includes(type.color) ? type.color : 'accent'}` }, type.label)),
                     type.description ? h('span', { className: 'st-muted' }, type.description) : null,
                     h('div', { className: 'st-version-role-flow' },
                       ...type.steps.map((roleId, index) => h('span', { key: `${type.key}-${index}`, className: 'st-version-role-chip' }, versionRoleName(roleId)))),
@@ -7530,6 +7647,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   placeholder: t('ticketTypeLabel'),
                   onChange: event => setTicketTypeForm(previous => ({ ...previous, label: event.target.value })),
                 })),
+              h('label', { className: 'st-move-field' },
+                h('span', { className: 'st-move-label' }, t('ticketTypeColor')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: form.color ?? 'accent',
+                  disabled: Boolean(ticketTypeBusy),
+                  onChange: event => setTicketTypeForm(previous => ({ ...previous, color: event.target.value })),
+                }, ...TICKET_TONES.map(tone => h('option', { key: tone, value: tone }, ticketToneLabel(tone, t)))),
+                h('span', { className: 'st-mini-label' }, t('ticketTypeColorHint'))),
               h('label', { className: 'st-move-field' },
                 h('span', { className: 'st-move-label' }, t('ticketTypeDescription')),
                 h('input', {
@@ -8717,7 +8843,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             (template.ticket_types ?? []).length > 0
               ? h('div', { className: 'st-template-meta' },
                   h('span', {}, `${t('ticketTypeManager')} ·`),
-                  ...(template.ticket_types ?? []).map(type => h('span', { key: type.key, className: 'st-template-chip' }, type.label)))
+                  ...(template.ticket_types ?? []).map(type => h('span', {
+                    key: type.key,
+                    className: `st-tone-pill st-tone-pill--${TICKET_TONES.includes(type.color) ? type.color : 'accent'}`,
+                  }, type.label)))
               : null,
             confirmDelete
               ? h('div', { className: 'st-confirm-card', role: 'group', 'aria-label': t('templateDeleteConfirm') },

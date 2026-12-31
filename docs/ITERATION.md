@@ -55,14 +55,16 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
 | `write_scopes` / `budget` / `model_overrides` / `memory_filter` | 并行写锁范围、软预算、模型覆盖、记忆过滤，沿用任务执行规则；另有 `createdAt` / `updatedAt` / `deliveredAt` 等时间与交付字段。 |
 
 ### 2.2 工单类型注册表
-类型保存在 `config.ticket_types`，每项为 `{ key, label, description, steps }`。`key` 匹配 `^[a-z][a-z0-9_-]{0,31}$`；`label` 1–60 字符；`description` 0–500 字符；`steps` 为 1–16 个可执行岗位、自动去重。项目最多 24 个类型，至少 1 个。
+类型保存在 `config.ticket_types`，每项为 `{ key, label, description, color, steps }`。`key` 匹配 `^[a-z][a-z0-9_-]{0,31}$`；`label` 1–60 字符；`description` 0–500 字符；`color` 是主题色名（`neutral` / `accent` / `success` / `warn` / `error` / `idle`，缺省自定义类型为 `accent`，内置类型各有默认色）；`steps` 为 1–16 个可执行岗位、自动去重。项目最多 24 个类型，至少 1 个。颜色只保存主题名，不保存具体色值，由客户端映射到当前主题 token。
 内置类型为 `feature`（需求）、`bug`（缺陷）、`task`（任务）、`research`（调研）、`chore`（杂项）、`epic`（史诗）。缺省流程规则：
 - 非 `bug` 类型：使用团队默认流程 `config.settings.defaultSteps` 中仍可执行的岗位；若一个都不剩，取团队中可执行岗位。工单流程在创建时写入工单，之后不再随类型/团队默认变化。
 - `bug`：默认 `developer → tester → auditor` / `reviewer`。只有 `developer` 与 `tester` 都是可执行岗位时才用这套特殊流程，并依次追加可执行的 `auditor`、`reviewer`；否则回退团队默认流程。
 - 创建工单时的优先级：**显式非空 `steps` > 所选中类型的默认 `steps` > `config.settings.defaultSteps`**。
-`superteam_ticket_types` 的 `list` 读取注册表，`save` 按 key 新建或覆盖（key 不可改名），`delete` 删除。删除有两种硬拒绝：仍有任何工单（含已交付/已关闭）使用该类型报 `TICKET_TYPE_IN_USE`；只剩一个类型报 `TICKET_TYPE_LAST`。内置与自定义类型走同一套规则，没有额外的内置删除保护；类型数量超过 24 报 `TICKET_TYPE_LIMIT`。保存时角色/步骤非法报 `INVALID_ARGS`，模板/配置归一化路径报 `TICKET_TYPE_INVALID`（模板另有 `TEMPLATE_INVALID`）。
+`superteam_ticket_types` 的 `list` 读取注册表，`save` 按 key 新建或覆盖（key 不可改名，`color` 可选并校验为上述主题色名），`delete` 删除。删除有两种硬拒绝：仍有任何工单（含已交付/已关闭）使用该类型报 `TICKET_TYPE_IN_USE`；只剩一个类型报 `TICKET_TYPE_LAST`。内置与自定义类型走同一套规则，没有额外的内置删除保护；类型数量超过 24 报 `TICKET_TYPE_LIMIT`。保存时角色/步骤/颜色非法报 `INVALID_ARGS`，模板/配置归一化路径报 `TICKET_TYPE_INVALID`（模板另有 `TEMPLATE_INVALID`）。
 **角色变化与修复。** `repairTicketTypesForRoles` 会从所有类型的 `steps` 中剔除非可执行岗位；剔除后为空则回退团队默认流程，整个注册表无有效类型则重建内置默认注册表。角色删除/禁用仍受保护：未被交付/取消的任务 steps 引用了该角色，或 active/verifying/release_ready 版本的 `gate_steps` / `review_roles` 引用了该角色时，报 `ROLE_IN_USE` 并拒绝。
 **模板携带 `ticket_types`。** 团队模板定义包含 `ticket_types`；模板未显式给出时按该模板的角色与 `default_steps` 生成默认注册表。套用模板时：项目没有任何工单为 `replace` 模式，类型完全采用模板注册表；已有工单为 `merge` 模式，模板同名类型覆盖项目类型，模板没有的项目自定义类型保留。结果返回 `ticket_types_added` / `ticket_types_updated` / `ticket_types_removed` / `ticket_types_kept`。从当前团队保存的自定义模板快照也携带 `ticket_types`。
+
+**自定义字段配色。** 自定义字段定义在 `.super-team/ticket-fields.json`，`select` 字段可选 `option_colors`（选项名 → 主题色名，取值同类型颜色）；未知选项键忽略，非法色名报 `TICKET_FIELDS_INVALID` / `INVALID_ARGS`。颜色不参与值校验或筛选匹配，只影响字段选项在工单行、展开摘要和详情弹窗中的展示；选项被收窄或删除时，对应颜色条目自动丢弃。
 
 ### 2.3 `reporter_role`、`assignee_role`、共同负责人与流程
 - `superteam_task_create`（PM）：`type` 缺省 `task`；`reporter_role` 缺省 `pm`、必须是团队中存在的岗位（允许 pm 这种不可执行岗位）；不接受 `assignee_role` 入参，初始 `assignee_role` 始终是 `steps[0]`。可选 `assignee_roles` 是额外共同负责人列表，必须是当前团队的可执行岗位、去重、最多 8 位（主负责人自动在前，传入主负责人会被忽略）；落盘为 `co_assignee_roles`。`superteam_task_update`：可改 `reporter_role`、`type` 等元数据和 `assignee_roles`（整表替换共同负责人），但不接受 `assignee_role`；只有 `pending` / `needs_human` 工单可编辑；仅全新工单（pending、无历史、`currentIndex=0`）能改 `steps`，且首步变化时 `assignee_role` 更新为新 `steps[0]`；改 `type` 不会自动重写已有 steps。共同负责人不会改变当前流程步骤的领取资格。
@@ -178,7 +180,7 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
 | `superteam_task_create` | 新建工单。`type` 缺省 `task`；`reporter_role` 缺省 `pm`；`steps` 显式优先，否则用类型默认流程；不接受 `assignee_role`，创建返回初始 `assignee_role=steps[0]`；可选 `assignee_roles`（最多 8 位额外共同负责人，可执行岗位）写入 `co_assignee_roles`。支持 `priority`、`severity`、`labels`、`parent_id`、`relations`、`custom_fields`、`depends_on`、`write_scopes`、`budget`、`model_overrides`、`memory_filter`、`goal`。 |
 | `superteam_task_update` | 按 `expected_revision` 编辑 pending/needs_human 工单；可改 `type`、`reporter_role`、`assignee_roles`（整表替换共同负责人）及普通元数据；不接受 `assignee_role`；`steps` 仅全新 pending 可改（`TASK_STEPS_LOCKED`）；不能改状态。 |
 | `superteam_ticket` | `get` / `list` / `comment` / `comments` / `close` / `reopen`；`list` 可按 `status`、`type`、`label`、`parent_id`、`version_id`、`assignee_role`（主负责人或共同负责人）、`reporter_role` 过滤；不负责设置角色；门禁工单关闭/重开受限。 |
-| `superteam_ticket_types` | `list` / `save` / `delete` 管理类型注册表（§2.2）；删除受在用工单和最后类型保护。 |
+| `superteam_ticket_types` | `list` / `save` / `delete` 管理类型注册表（§2.2）；`save` 可带 `color` 主题色名；删除受在用工单和最后类型保护。 |
 | `superteam_version` | `list` / `get` / `create` / `update_plan` / `activate` / `release` / `approve_release` / `cancel`。`create` / `update_plan` 用 `ticket_ids`；`origin:"pm"` 仅自主 `active` + `goal_autonomous` 且无当前/无 planned 时允许（`VERSION_QUEUE_NOT_EMPTY`）；写操作要求主 PM；`approve_release` 只能基于用户明确同意。 |
 | `superteam_autonomy` | `status` / `enable` / `configure` / `pause` / `resume` / `disable` / `acknowledge`，授权与状态规则见 §6；`enable/configure/resume/disable` 只在用户明确要求时由 PM 调用，tick 不得调用；`acknowledge` 只清看门狗通知。 |
 

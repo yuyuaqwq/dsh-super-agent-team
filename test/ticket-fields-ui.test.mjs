@@ -54,6 +54,9 @@ const dict = {
 const t = (key) => dict[key] ?? key
 
 const ticketFieldValueText = vm.runInNewContext(`(${extractFunction('ticketFieldValueText')})`, {})
+const TICKET_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle']
+const ticketTypeTone = vm.runInNewContext(`(${extractFunction('ticketTypeTone')})`, { TICKET_TONES })
+const ticketFieldValueTone = vm.runInNewContext(`(${extractFunction('ticketFieldValueTone')})`, { TICKET_TONES })
 const ticketFieldTypeText = vm.runInNewContext(`(${extractFunction('ticketFieldTypeText')})`, {})
 const ticketFieldFilterStateFromView = vm.runInNewContext(`(${extractFunction('ticketFieldFilterStateFromView')})`, {})
 const ticketFieldFiltersForSave = vm.runInNewContext(`(${extractFunction('ticketFieldFiltersForSave')})`, {})
@@ -82,6 +85,8 @@ test('task metadata badges show defined custom fields, booleans, truncation and 
     ticketSeverityText: () => '',
     ticketResolutionText: () => '',
     ticketFieldValueText,
+    ticketTypeTone,
+    ticketFieldValueTone,
   }
   const ticketMetaItems = vm.runInNewContext(`(${extractFunction('ticketMetaItems')})`, context)
   const longText = 'x'.repeat(80)

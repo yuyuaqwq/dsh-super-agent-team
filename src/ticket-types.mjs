@@ -3,41 +3,60 @@ import { TeamError } from './team-errors.mjs'
 export const TICKET_TYPE_KEY_RE = /^[a-z][a-z0-9_-]{0,31}$/
 export const MAX_TICKET_TYPES = 24
 export const MAX_TICKET_TYPE_STEPS = 16
+export const TICKET_COLOR_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle']
 
 const BUILTIN_TICKET_TYPES = [
   {
     key: 'feature',
     label: '需求',
     description: '用户或策划提出的功能/体验需求，通常按策划、开发、测试、审计流转。',
+    color: 'accent',
   },
   {
     key: 'bug',
     label: '缺陷',
     description: '测试或用户发现的可复现缺陷；默认从修复岗位开始，再回到测试验收。',
+    color: 'error',
   },
   {
     key: 'task',
     label: '任务',
     description: '边界清晰的执行任务，使用当前团队的默认流程。',
+    color: 'neutral',
   },
   {
     key: 'research',
     label: '调研',
     description: '调研、方案或技术预研，产出结论与建议。',
+    color: 'warn',
   },
   {
     key: 'chore',
     label: '杂项',
     description: '维护、清理、文档和常规杂项工作。',
+    color: 'idle',
   },
   {
     key: 'epic',
     label: '史诗',
     description: '可以容纳多个子工单的大主题。',
+    color: 'success',
   },
 ]
 
 export const BUILTIN_TICKET_TYPE_KEYS = BUILTIN_TICKET_TYPES.map(type => type.key)
+
+function defaultTicketTypeColor(key) {
+  return BUILTIN_TICKET_TYPES.find(def => def.key === key)?.color ?? 'accent'
+}
+
+function normalizeTicketColor(value, key, errorCode) {
+  const color = value === undefined || value === null || value === '' ? defaultTicketTypeColor(key) : value
+  if (typeof color !== 'string' || !TICKET_COLOR_TONES.includes(color)) {
+    throw new TeamError(errorCode, `ticket type ${key} color must be one of ${TICKET_COLOR_TONES.join(', ')}`)
+  }
+  return color
+}
 
 function requiredText(value, field, { max, errorCode }) {
   if (typeof value !== 'string' || !value.trim()) {
@@ -90,6 +109,7 @@ export function defaultTicketTypes(roles, defaultSteps = []) {
     key: def.key,
     label: def.label,
     description: def.description,
+    color: def.color,
     steps: defaultStepsForType(def.key, roles, fallback),
   }))
 }
@@ -105,6 +125,7 @@ export function normalizeTicketTypeDefinition(raw, roles, defaultSteps = [], opt
   }
   const label = requiredText(raw.label, `ticket type ${key} label`, { max: 60, errorCode })
   const description = optionalText(raw.description, `ticket type ${key} description`, { max: 500, errorCode })
+  const color = normalizeTicketColor(raw.color, key, errorCode)
   const fallback = defaultStepsForType(key, roles, defaultSteps)
   let steps
   if (raw.steps === undefined || raw.steps === null) {
@@ -125,7 +146,7 @@ export function normalizeTicketTypeDefinition(raw, roles, defaultSteps = [], opt
     }
   }
   if (!steps.length) throw new TeamError(errorCode, `ticket type ${key} has no assignable workflow roles`)
-  return { key, label, description, steps }
+  return { key, label, description, color, steps }
 }
 
 export function normalizeTicketTypes(rawTypes, roles, defaultSteps = [], options = {}) {
@@ -160,6 +181,7 @@ export function repairTicketTypesForRoles(rawTypes, roles, defaultSteps = []) {
     if (!TICKET_TYPE_KEY_RE.test(rawKey) || seen.has(rawKey)) continue
     const label = typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim().slice(0, 60) : rawKey
     const description = typeof raw.description === 'string' ? raw.description.trim().slice(0, 500) : ''
+    const color = TICKET_COLOR_TONES.includes(raw.color) ? raw.color : defaultTicketTypeColor(rawKey)
     const rawSteps = Array.isArray(raw.steps) ? raw.steps : []
     const steps = []
     for (const roleId of rawSteps) {
@@ -167,7 +189,7 @@ export function repairTicketTypesForRoles(rawTypes, roles, defaultSteps = []) {
     }
     if (steps.length === 0) steps.push(...fallback)
     seen.add(rawKey)
-    repaired.push({ key: rawKey, label, description, steps: steps.slice(0, MAX_TICKET_TYPE_STEPS) })
+    repaired.push({ key: rawKey, label, description, color, steps: steps.slice(0, MAX_TICKET_TYPE_STEPS) })
   }
   if (repaired.length === 0) return defaultTicketTypes(roles, fallback)
   return repaired

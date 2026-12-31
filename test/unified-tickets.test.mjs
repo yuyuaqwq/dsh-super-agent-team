@@ -33,6 +33,9 @@ test('ticket type registry controls default workflows and protects in-use types'
   const bug = initial.ticket_types.find(type => type.key === 'bug')
   assert.deepEqual(feature.steps, ['planner', 'developer', 'tester', 'auditor'])
   assert.deepEqual(bug.steps, ['developer', 'tester', 'auditor'])
+  assert.equal(feature.color, 'accent')
+  assert.equal(bug.color, 'error')
+  assert.equal(initial.ticket_types.find(type => type.key === 'chore').color, 'idle')
 
   const bugTicket = await store.taskCreate({
     title: 'Button does nothing',
@@ -50,10 +53,12 @@ test('ticket type registry controls default workflows and protects in-use types'
     key: 'incident',
     label: '事故',
     description: 'Production incident',
+    color: 'warn',
     steps: ['developer', 'tester', 'auditor'],
   })
   assert.equal(custom.created, true)
   assert.equal(custom.type.key, 'incident')
+  assert.equal(custom.type.color, 'warn')
   const incidentTicket = await store.taskCreate({
     title: 'Service outage',
     objective: 'Restore the service.',
@@ -71,6 +76,10 @@ test('ticket type registry controls default workflows and protects in-use types'
     (error) => error instanceof TeamError && error.code === 'INVALID_ARGS',
   )
   await assert.rejects(
+    () => store.saveTicketType({ key: 'neon', label: '荧光', color: 'neon', steps: ['developer'] }),
+    (error) => error instanceof TeamError && error.code === 'INVALID_ARGS',
+  )
+  await assert.rejects(
     () => store.taskCreate({ title: 'Unknown', objective: 'x', acceptance: 'y', type: 'not-a-type' }),
     (error) => error instanceof TeamError && error.code === 'INVALID_ARGS',
   )
@@ -78,6 +87,7 @@ test('ticket type registry controls default workflows and protects in-use types'
   assert.ok(template.ticket_types.some(type => type.key === 'feature'))
   const softwareBug = template.ticket_types.find(type => type.key === 'bug')
   assert.deepEqual(softwareBug.steps, ['developer', 'tester', 'reviewer'])
+  assert.equal(softwareBug.color, 'error')
 })
 
 test('ticket assignee follows the workflow while reporter stays fixed and role inboxes expose my tickets', async (t) => {
@@ -253,4 +263,43 @@ test('ticket type tool exposes project types and saves custom workflows for the 
   }, exec)
   assert.equal(saved.created, true)
   assert.deepEqual(saved.type.steps, ['planner', 'auditor'])
+})
+
+test('ticket types and select field options store theme color tones', async (t) => {
+  const { store } = await makeStore(t)
+  const type = await store.saveTicketType({
+    key: 'incident',
+    label: '事故',
+    color: 'error',
+    steps: ['developer', 'tester'],
+  })
+  assert.equal(type.type.color, 'error')
+  const field = await store.saveTicketField({
+    key: 'severity_tier',
+    label: '影响层级',
+    type: 'select',
+    options: ['核心', '普通', '观察'],
+    option_colors: { 核心: 'error', 普通: 'warn', 观察: 'idle' },
+  })
+  assert.deepEqual(field.field.option_colors, { 核心: 'error', 普通: 'warn', 观察: 'idle' })
+  assert.deepEqual((await store.listTicketFields()).fields[0].option_colors, { 核心: 'error', 普通: 'warn', 观察: 'idle' })
+  const ticket = await store.taskCreate({
+    title: 'Colored field ticket',
+    objective: 'Persist a colored select value.',
+    acceptance: 'Detail exposes the option color.',
+    custom_fields: { severity_tier: '核心' },
+  })
+  const detail = await store.ticketDetail({ task_id: ticket.task_id })
+  assert.equal(detail.ticket_fields[0].option_colors['核心'], 'error')
+  assert.equal(detail.ticket.custom_fields.severity_tier, '核心')
+  await assert.rejects(
+    () => store.saveTicketField({
+      key: 'severity_tier',
+      label: '影响层级',
+      type: 'select',
+      options: ['核心', '普通'],
+      option_colors: { 核心: 'neon' },
+    }),
+    (error) => error instanceof TeamError && error.code === 'INVALID_ARGS',
+  )
 })

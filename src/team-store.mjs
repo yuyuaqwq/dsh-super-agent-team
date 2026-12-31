@@ -9,6 +9,7 @@ import { SharedViewLibrary, defaultSharedViewsFile } from './shared-views.mjs'
 import {
   MAX_TICKET_TYPES,
   TICKET_TYPE_KEY_RE,
+  TICKET_COLOR_TONES,
   defaultTicketTypes,
   normalizeTicketTypeDefinition,
   normalizeTicketTypes,
@@ -451,13 +452,26 @@ function normalizeTicketFieldInput(raw, errorCode = 'TICKET_FIELDS_INVALID') {
       fail(`select field "${key}" allows at most ${MAX_TICKET_FIELD_OPTIONS} options`)
     }
   }
+  const optionColors = {}
+  if (type === 'select' && raw.option_colors !== undefined && raw.option_colors !== null) {
+    if (typeof raw.option_colors !== 'object' || Array.isArray(raw.option_colors)) {
+      fail(`option_colors for field "${key}" must be an object mapping option labels to theme tones`)
+    }
+    for (const [option, tone] of Object.entries(raw.option_colors)) {
+      if (!options.includes(option)) continue
+      if (typeof tone !== 'string' || !TICKET_COLOR_TONES.includes(tone)) {
+        fail(`option_colors for field "${key}" must use one of ${TICKET_COLOR_TONES.join(', ')}`)
+      }
+      optionColors[option] = tone
+    }
+  }
   let description = ''
   if (raw.description !== undefined && raw.description !== null) {
     if (typeof raw.description !== 'string') fail(`description for field "${key}" must be a string`)
     description = raw.description.trim()
     if (description.length > 200) fail(`description for field "${key}" must be at most 200 characters`)
   }
-  return { key, label, type, options, description }
+  return { key, label, type, options, option_colors: optionColors, description }
 }
 
 function isValidTicketFieldDate(value) {
@@ -5475,6 +5489,7 @@ export class TeamStore {
         label: args.label,
         type: args.type,
         options: args.options,
+        option_colors: args.option_colors,
         description: args.description,
       }, 'INVALID_ARGS')
       const fields = await this._readTicketFieldsUnsafe()
@@ -5549,6 +5564,7 @@ export class TeamStore {
         key: args.key,
         label: args.label,
         description: args.description,
+        color: args.color,
         steps: args.steps,
       }, config.roles, config.settings.defaultSteps, { errorCode: 'INVALID_ARGS' })
       const ticketTypes = [...config.ticket_types]
