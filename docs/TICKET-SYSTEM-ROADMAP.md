@@ -61,7 +61,7 @@
 - 任务值：`superteam_task_create` / `superteam_task_update` 接受 `custom_fields`，值按键校验类型；更新是局部 patch，`null` 清空。`panelSnapshot` 返回 `ticket_fields`，任务与 `ticketDetail` / `ticketList` 返回 `custom_fields`。值保存在 `task.json` 的 `custom_fields`，变化会推进任务 revision。
 - 界面：主 PM 面板在工单详情弹窗中按字段类型编辑值（走 `updateTicketFields` RPC，`requireWritable` + revision CAS），仅待开始/待你决定的普通任务可编辑；只读视图、版本任务和其他状态只展示。任务行与看板卡片显示字段徽标，关键词搜索同时匹配字段显示名与字段值；全局页保持只读。
 - 安全边界：修改字段类型或收窄选项时，会检查所有任务已有值，若会使任一值失效则拒绝（`TICKET_FIELD_INCOMPATIBLE`）；字段仍被任何任务存储时拒绝删除（`TICKET_FIELD_IN_USE`）。文件结构损坏、版本未知、字段非法或键重复一律返回 `TICKET_FIELDS_INVALID`，不静默重建。自定义字段的定义/值与任务更新沿用主 PM 权限和 revision CAS。
-- 测试与生效：新增自定义字段存储、Host RPC 权限/CAS、PM 工具与客户端渲染/接线测试；`npm run check` 全量 182 项通过。该批新增 Host RPC 与工具需完全重启 DSH 后加载，真机界面验收待重启后补记。
+- 测试与生效：新增自定义字段存储、Host RPC 权限/CAS、PM 工具与客户端渲染/接线测试；`npm run check` 全量 182 项通过。完全重启 DSH 后在临时 PM 会话完成真机验收：字段新增 `source`（文本）并改名后删除且界面与落盘一致；「客户层级」收窄选项因 T0001 已有值失效被拒（`TICKET_FIELD_INCOMPATIBLE`），删除被 T0001–T0004 引用的「客户层级」被拒（`TICKET_FIELD_IN_USE`）；T0001 详情的单选/勾选/数字/日期/文本五个字段值全部修改成功并落盘（revision 2），列表徽标刷新，面板与全局页搜索字段值都只命中 T0001；待你决定的 T0002 可编辑，已取消的 T0003 与全局页详情只读，全局页没有字段管理区。临时账本与夹具已清理，临时 PM 会话已归档。
 - 仍待后续：自定义字段参与保存视图筛选、跨项目共享视图、模板/工作流差异、旧账本迁移。
 
 共同点：**稳定的工单标识 + 明确状态机 + 关系图 + 活动/评论 + 视图与筛选 + 权限与审计**。不是“字段越多越成熟”。
