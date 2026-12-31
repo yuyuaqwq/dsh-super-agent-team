@@ -247,6 +247,7 @@ window.__ModuleLoader__.load({
       versionTicketColumnActions: '操作',
       versionActivateEmptyHint: '版本还没有关联工单，至少加入一张工单后才能激活。',
       versionTicketFlow: '流程岗位',
+      versionCollapse: '收起',
       versionItemTitle: '需求标题',
       versionItemTitlePlaceholder: '用一句话写清要做什么',
       versionItemObjective: '需求说明',
@@ -344,6 +345,13 @@ window.__ModuleLoader__.load({
       ticketReportedTickets: '提交的工单',
       ticketNoAssigned: '名下暂无工单',
       ticketNoReported: '暂无提交的工单',
+      expandDetails: '展开详情',
+      collapseDetails: '收起详情',
+      ticketDetailsSummary: '工单详情摘要',
+      ticketCreatedAt: '创建时间',
+      ticketUpdatedAt: '更新时间',
+      ticketDeliveredAt: '交付时间',
+      ticketDependencies: '依赖工单',
       ticketSeverityBlocker: '阻塞',
       ticketSeverityCritical: '严重',
       ticketSeverityMajor: '重要',
@@ -956,6 +964,7 @@ window.__ModuleLoader__.load({
       versionTicketColumnActions: 'Actions',
       versionActivateEmptyHint: 'This version has no linked tickets. Add at least one before activation.',
       versionTicketFlow: 'Workflow roles',
+      versionCollapse: 'Collapse',
       versionItemTitle: 'Requirement title',
       versionItemTitlePlaceholder: 'Describe the work in one sentence',
       versionItemObjective: 'Requirement details',
@@ -1053,6 +1062,13 @@ window.__ModuleLoader__.load({
       ticketReportedTickets: 'Reported tickets',
       ticketNoAssigned: 'No assigned tickets',
       ticketNoReported: 'No reported tickets',
+      expandDetails: 'Show details',
+      collapseDetails: 'Hide details',
+      ticketDetailsSummary: 'Ticket details summary',
+      ticketCreatedAt: 'Created',
+      ticketUpdatedAt: 'Updated',
+      ticketDeliveredAt: 'Delivered at',
+      ticketDependencies: 'Depends on',
       ticketSeverityBlocker: 'Blocker',
       ticketSeverityCritical: 'Critical',
       ticketSeverityMajor: 'Major',
@@ -1780,9 +1796,23 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-task-scroll{min-width:0;padding-right:0}
 .st-task-list{display:flex;flex-direction:column;gap:10px;min-width:0}
 .st-task-row{display:flex;flex-direction:column;gap:7px;min-width:0;padding:12px 14px;border:1px solid var(--st-line);border-radius:11px;background:var(--st-card);transition:border-color .15s ease,background-color .15s ease}
+.st-task-row.is-expanded{border-color:color-mix(in srgb,var(--st-accent) 30%,var(--st-line))}
 .st-task-row .st-item-head{align-items:center}
 .st-task-row .st-item-title{font-size:13.5px;font-weight:600;line-height:1.45}
 .st-task-row .st-id{background:color-mix(in srgb,var(--st-accent) 11%,transparent);color:var(--st-text);font-weight:600}
+.st-task-title-btn{appearance:none;min-width:0;max-width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;font-weight:inherit;line-height:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.st-task-title-btn:hover{color:var(--st-accent);text-decoration:underline}
+.st-task-title-btn:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px;border-radius:4px}
+.st-task-expand{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;flex:none;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--st-sub);font-family:inherit;font-size:12px;line-height:1;cursor:pointer}
+.st-task-expand:hover{background:color-mix(in srgb,var(--st-text) 7%,transparent);color:var(--st-text)}
+.st-task-expand:focus-visible{outline:2px solid var(--st-accent);outline-offset:1px}
+.st-task-link{appearance:none;padding:0;border:0;background:transparent;color:var(--st-accent);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.st-task-link:hover{color:var(--st-text)}
+.st-task-expanded{display:flex;flex-direction:column;gap:9px;min-width:0;padding-top:10px;border-top:1px solid var(--st-line-soft);margin-top:2px}
+.st-task-expanded-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.st-task-expanded .st-record-field{padding:8px 10px;background:var(--st-surface)}
+.st-task-expanded-meta{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px 14px}
+.st-task-expanded-block{display:flex;flex-direction:column;gap:5px;min-width:0}
 .st-task-row .st-item-meta{font-size:11.5px;gap:4px 8px}
 .st-task-row .st-item-meta .st-btn{margin-left:auto}
 .st-version-tag{display:inline-flex;align-items:center;min-height:24px;padding:1px 8px;border:1px solid color-mix(in srgb,var(--st-accent) 26%,var(--st-line));border-radius:999px;background:color-mix(in srgb,var(--st-accent) 8%,transparent);color:var(--st-text);font-size:11px;line-height:1.5;white-space:nowrap}
@@ -1839,6 +1869,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-version-row:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
 .st-version-row-main{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:13px;font-weight:600;line-height:1.45;color:var(--st-text)}
 .st-version-row-title{overflow-wrap:anywhere}
+.st-version-caret{display:inline-flex;align-items:center;justify-content:center;width:14px;flex:none;color:var(--st-sub);font-size:12px;line-height:1}
 .st-version-cell{display:flex;align-items:center;min-width:0;color:var(--st-sub);overflow-wrap:anywhere}
 .st-version-cell-label{display:none}
 .st-version-plan-copy{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
@@ -3745,6 +3776,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [versionsNotice, setVersionsNotice] = React.useState('')
         const [versionsBusy, setVersionsBusy] = React.useState('')
         const [selectedVersionId, setSelectedVersionId] = React.useState(null)
+        const [versionExpanded, setVersionExpanded] = React.useState(true)
         const [versionPlanCreating, setVersionPlanCreating] = React.useState(false)
         const [versionPlanForm, setVersionPlanForm] = React.useState({ label: '', title: '', objective: '', release_criteria: '', target_at: '' })
         const [versionPlanEditingId, setVersionPlanEditingId] = React.useState(null)
@@ -3782,6 +3814,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [fieldFiltersOpen, setFieldFiltersOpen] = React.useState(false)
         const [selectedSharedViewId, setSelectedSharedViewId] = React.useState(null)
         const [ticketTaskId, setTicketTaskId] = React.useState(null)
+        const [expandedTaskIds, setExpandedTaskIds] = React.useState([])
+        const [taskDetailCache, setTaskDetailCache] = React.useState({})
+        const [taskDetailLoadingIds, setTaskDetailLoadingIds] = React.useState([])
+        const [taskDetailErrors, setTaskDetailErrors] = React.useState({})
         const [taskLayout, setTaskLayout] = React.useState('list')
         const [selectedViewId, setSelectedViewId] = React.useState(null)
         const [taskViewName, setTaskViewName] = React.useState('')
@@ -3827,6 +3863,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setVersionTicketPickerOpen(false)
           setVersionTicketPickerIds([])
           setVersionTicketPickerQuery('')
+          setExpandedTaskIds([])
+          setTaskDetailCache({})
+          setTaskDetailLoadingIds([])
+          setTaskDetailErrors({})
+          setVersionExpanded(true)
         }, [sessionId])
         const [templates, setTemplates] = React.useState(null)
         const [templatesLoading, setTemplatesLoading] = React.useState(false)
@@ -4895,7 +4936,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             ticket_ids: [],
           }, 'create', 'versionPlanCreatedNotice', result => {
             const createdId = result?.version_result?.version_id
-            if (createdId) setSelectedVersionId(createdId)
+            if (createdId) {
+              setSelectedVersionId(createdId)
+              setVersionExpanded(true)
+            }
             setVersionPlanCreating(false)
             setVersionPlanForm({
               label: '',
@@ -5026,6 +5070,43 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             }
           } finally {
             if (currentSessionRef.current === requestSession) setVersionsBusy('')
+          }
+        }
+
+        function toggleTaskExpanded(taskId, task) {
+          const opening = !expandedTaskIds.includes(taskId)
+          setExpandedTaskIds(previous => opening ? [...previous, taskId] : previous.filter(id => id !== taskId))
+          if (!opening) return
+          const cached = taskDetailCache[taskId]
+          if (cached?.ticket?.revision === task?.revision) return
+          void ensureTaskDetail(task)
+        }
+
+        async function ensureTaskDetail(task) {
+          if (!sessionId || !task?.id) return
+          const requestSession = sessionId
+          setTaskDetailLoadingIds(previous => previous.includes(task.id) ? previous : [...previous, task.id])
+          setTaskDetailErrors(previous => {
+            if (!previous[task.id]) return previous
+            const next = { ...previous }
+            delete next[task.id]
+            return next
+          })
+          try {
+            const result = await call('getTicketDetail', { sessionId, task_id: task.id })
+            if (currentSessionRef.current !== requestSession) return
+            setTaskDetailCache(previous => ({ ...previous, [task.id]: result }))
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setTaskDetailErrors(previous => ({
+                ...previous,
+                [task.id]: friendlyHostError(err instanceof Error ? err.message : String(err), t),
+              }))
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) {
+              setTaskDetailLoadingIds(previous => previous.filter(id => id !== task.id))
+            }
           }
         }
 
@@ -5775,7 +5856,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             h('div', { className: 'st-item-head' },
               h('div', { className: 'st-item-title' },
                 h('span', { className: 'st-id' }, task.id ?? '-'),
-                h('span', {}, task.title || '-')),
+                h('button', {
+                  type: 'button',
+                  className: 'st-task-title-btn',
+                  title: t('ticketOpen'),
+                  onClick: () => setTicketTaskId(task.id),
+                }, task.title || '-')),
               h(Badge, { tone: statusTone(task.status), dot: true }, statusLabel(task.status))),
             h('div', { className: 'st-item-meta' },
               task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
@@ -5789,11 +5875,71 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }
 
         function renderTaskRow(task) {
-          return h('div', { key: task.id, className: 'st-task-row' },
+          const expanded = expandedTaskIds.includes(task.id)
+          const cached = taskDetailCache[task.id] ?? null
+          const detail = cached?.ticket ?? null
+          const detailError = taskDetailErrors[task.id] ?? ''
+          const detailLoading = taskDetailLoadingIds.includes(task.id)
+          const workflowSteps = Array.isArray(task.steps) ? task.steps : []
+          const assignee = task.assignee_role ?? task.current_role ?? null
+          const reporter = task.reporter_role ?? 'pm'
+          const openVersion = task.version_id
+            ? () => {
+                setSelectedVersionId(task.version_id)
+                setVersionExpanded(true)
+                setVersionPlanEditingId(null)
+                setVersionPlanCreating(false)
+                setVersionTicketPickerOpen(false)
+                setVersionTicketPickerIds([])
+                setVersionConfirm(null)
+                setVersionsError('')
+                setVersionsNotice('')
+                switchTab('versions')
+              }
+            : null
+          const dependencyText = (task.depends_on ?? []).join(' / ')
+          const relationText = (task.relations ?? []).map(relation => `${relation.type} · ${relation.task_id}`).join(' / ')
+          const customEntries = Object.entries(task.custom_fields ?? {})
+            .filter(([, value]) => value !== null && value !== undefined)
+            .map(([key, value]) => {
+              const definition = ticketFieldDefinitions.find(field => field.key === key)
+              return `${definition?.label ?? key} · ${definition ? ticketFieldValueText(definition, value, t) : String(value)}`
+            })
+          const expandedMeta = [
+            metaItem(t('ticketType'), ticketTypeText(task.type, t, ticketTypeDefinitions)),
+            metaItem(t('ticketAssignee'), assignee ? displayName(assignee) : '-'),
+            metaItem(t('ticketReporter'), displayName(reporter)),
+            metaItem(t('ticketPriority'), priorityLabel(task.priority)),
+            ...(task.severity ? [metaItem(t('ticketSeverity'), ticketSeverityText(task.severity, t))] : []),
+            ...(task.version_id ? [metaItem(t('ticketVersion'), h('button', {
+              type: 'button',
+              className: 'st-task-link',
+              onClick: openVersion,
+            }, task.version_id))] : []),
+            ...(task.parent_id ? [metaItem(t('ticketParent'), task.parent_id)] : []),
+            ...(task.labels?.length ? [metaItem(t('ticketLabels'), task.labels.join(' / '))] : []),
+            metaItem(t('ticketCreatedAt'), dateLabel(task.created_at)),
+            metaItem(t('ticketUpdatedAt'), dateLabel(task.updated_at)),
+            ...(task.delivered_at ? [metaItem(t('ticketDeliveredAt'), dateLabel(task.delivered_at))] : []),
+          ]
+          return h('div', { key: task.id, className: `st-task-row${expanded ? ' is-expanded' : ''}` },
             h('div', { className: 'st-item-head' },
               h('div', { className: 'st-item-title' },
+                h('button', {
+                  type: 'button',
+                  className: 'st-task-expand',
+                  'aria-expanded': expanded,
+                  'aria-label': expanded ? t('collapseDetails') : t('expandDetails'),
+                  title: expanded ? t('collapseDetails') : t('expandDetails'),
+                  onClick: () => toggleTaskExpanded(task.id, task),
+                }, expanded ? '▾' : '▸'),
                 h('span', { className: 'st-id' }, task.id ?? '-'),
-                h('span', {}, task.title || '-'),
+                h('button', {
+                  type: 'button',
+                  className: 'st-task-title-btn',
+                  title: t('ticketOpen'),
+                  onClick: () => setTicketTaskId(task.id),
+                }, task.title || '-'),
                 task.priority === 'high'
                   ? h(Badge, { tone: 'warn' }, t('priorityHigh'))
                   : task.priority === 'low' ? h(Badge, { tone: 'neutral' }, t('priorityLow')) : null),
@@ -5808,7 +5954,37 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen'))),
             task.question ? h('div', { className: 'st-task-question' },
               h(Icon, { name: 'alert', size: 14 }),
-              h('span', {}, task.question)) : null)
+              h('span', {}, task.question)) : null,
+            expanded
+              ? h('section', { className: 'st-task-expanded', 'aria-label': t('ticketDetailsSummary') },
+                  detailError ? h('p', { className: 'st-gate-error', role: 'alert' }, detailError) : null,
+                  detail
+                    ? h('div', { className: 'st-task-expanded-grid' },
+                        h('div', { className: 'st-record-field' },
+                          h('span', { className: 'st-record-field-label' }, t('ticketObjective')),
+                          h('p', { className: 'st-record-field-text' }, detail.objective || '-')),
+                        h('div', { className: 'st-record-field' },
+                          h('span', { className: 'st-record-field-label' }, t('ticketAcceptance')),
+                          h('p', { className: 'st-record-field-text' }, detail.acceptance || '-')))
+                    : detailLoading
+                      ? h('p', { className: 'st-muted' }, t('ticketLoading'))
+                      : null,
+                  h('div', { className: 'st-meta-grid st-task-expanded-meta' }, ...expandedMeta),
+                  workflowSteps.length > 0
+                    ? h('div', { className: 'st-task-expanded-block' },
+                        h('span', { className: 'st-record-field-label' }, t('ticketWorkflow')),
+                        h('div', { className: 'st-version-role-flow' },
+                          ...workflowSteps.flatMap((roleId, index) => [
+                            index > 0 ? h('span', { key: `task-arrow-${index}`, className: 'st-version-role-arrow' }, '→') : null,
+                            h('span', { key: `task-role-${index}-${roleId}`, className: 'st-version-role-chip' }, versionRoleName(roleId)),
+                          ])))
+                    : null,
+                  dependencyText ? h('p', { className: 'st-muted' }, `${t('ticketDependencies')} · ${dependencyText}`) : null,
+                  relationText ? h('p', { className: 'st-muted' }, `${t('ticketRelations')} · ${relationText}`) : null,
+                  customEntries.length > 0
+                    ? h('p', { className: 'st-muted' }, `${t('ticketFields')} · ${customEntries.join(' / ')}`)
+                    : null)
+              : null)
         }
 
         function renderRecord(record, index) {
@@ -5929,8 +6105,18 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (!selectedVersionId || !list.some(version => version.id === selectedVersionId)) {
             const fallback = versionsData?.iteration?.active?.id ?? list[list.length - 1]?.id ?? list[0]?.id ?? null
             setSelectedVersionId(fallback)
+            setVersionExpanded(true)
           }
         }, [activeTab, versionsData, selectedVersionId, versionsLoading])
+
+        React.useEffect(() => {
+          if (!open || activeTab !== 'versions') return
+          const currentId = versionsData?.iteration?.active?.id
+          if (currentId) {
+            setSelectedVersionId(currentId)
+            setVersionExpanded(true)
+          }
+        }, [open, activeTab, versionsData?.iteration?.active?.id])
 
         function renderHqCard() {
           const badgeLabel = isPrimary ? t('hqBadge') : !hasPrimary ? t('unboundBadge') : t('readOnly')
@@ -6665,8 +6851,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                       type: 'button',
                       className: `st-version-row${version.id === selectedVersionId ? ' is-selected' : ''}`,
                       'aria-pressed': version.id === selectedVersionId,
+                      'aria-expanded': version.id === selectedVersionId ? versionExpanded : false,
                       onClick: () => {
-                        setSelectedVersionId(version.id)
+                        if (version.id === selectedVersionId) {
+                          setVersionExpanded(previous => !previous)
+                        } else {
+                          setSelectedVersionId(version.id)
+                          setVersionExpanded(true)
+                        }
                         setVersionPlanCreating(false)
                         setVersionPlanEditingId(null)
                         setVersionTicketPickerOpen(false)
@@ -6677,6 +6869,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                       },
                     },
                       h('span', { className: 'st-version-row-main' },
+                        h('span', { className: 'st-version-caret', 'aria-hidden': true }, version.id === selectedVersionId && versionExpanded ? '▾' : '▸'),
                         h('span', { className: 'st-id' }, version.id),
                         h('span', { className: 'st-version-row-title' }, version.label ? `${version.label} · ${version.title}` : version.title)),
                       cell(t('versionStatusColumn'), h(Badge, { tone: versionStatusTone(version.status) }, iterationVersionStatusText(version.status, t))),
@@ -6685,7 +6878,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                       cell(t('versionApprovalColumn'), approvalInfo.text))
                   })))
               items.push(versionListSection)
-              if (selectedVersion) {
+              if (selectedVersion && versionExpanded) {
                 const version = selectedVersion
                 const progress = version.progress ?? {}
                 const isPlanned = version.status === 'planned'
@@ -6694,6 +6887,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 const pendingApproval = isPrimary && version.status === 'release_ready' && approvalInfo.requiresApproval && approvalInfo.approval === 'pending'
                 const ticketsOfVersion = Array.isArray(version.tickets) ? version.tickets : []
                 const versionActions = []
+                versionActions.push(h('button', {
+                  key: 'collapse-version',
+                  type: 'button',
+                  className: 'st-btn st-btn--ghost st-btn--sm',
+                  onClick: () => setVersionExpanded(false),
+                }, t('versionCollapse')))
                 if (canManage) {
                   versionActions.push(h('button', {
                     key: 'edit-plan',

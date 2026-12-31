@@ -84,6 +84,9 @@ test('version tab is a ticket-reference workbench with ticket picker and pending
     'versionActivatePausedHint',
     'versionActivateEmptyHint',
     'ticketTypeText',
+    'versionExpanded',
+    'st-version-caret',
+    'versionCollapse',
   ]) assert.ok(body.includes(expected), `renderVersions should include ${expected}`)
   assert.match(body, /const pendingApproval = isPrimary && version\.status === 'release_ready' && approvalInfo\.requiresApproval && approvalInfo\.approval === 'pending'/)
   assert.match(body, /const canManage = isPrimary && canWrite && isPlanned/)
@@ -92,6 +95,12 @@ test('version tab is a ticket-reference workbench with ticket picker and pending
   assert.match(body, /versionTicketRemoveConfirmTitle/)
   assert.match(body, /versionTicketPickerOpen/)
   assert.match(body, /const selectableTickets = canManage && versionTicketPickerOpen/)
+  assert.match(body, /version\.id === selectedVersionId \? versionExpanded : false/)
+  assert.match(body, /if \(version\.id === selectedVersionId\) \{\s*\n\s*setVersionExpanded\(previous => !previous\)/)
+  assert.match(body, /if \(selectedVersion && versionExpanded\) \{/)
+  assert.match(source, /const \[versionExpanded, setVersionExpanded\] = React\.useState\(true\)/)
+  assert.match(source, /if \(!selectedVersionId \|\| !list\.some\(version => version\.id === selectedVersionId\)\)[\s\S]*?setVersionExpanded\(true\)/)
+  assert.match(source, /if \(!open \|\| activeTab !== 'versions'\) return[\s\S]*?const currentId = versionsData\?\.iteration\?\.active\?\.id[\s\S]*?setSelectedVersionId\(currentId\)[\s\S]*?setVersionExpanded\(true\)/)
   assert.match(source, /call\('getVersions', \{ sessionId \}\)/)
   assert.match(source, /call\('approveVersionRelease', \{[\s\S]*?version_id: version\.id,[\s\S]*?expected_revision: version\.revision/)
   assert.match(source, /activeTab !== 'versions'\) return[\s\S]*?void loadVersions\(\)/)
@@ -175,4 +184,22 @@ test('template drafts and previews preserve and compare ticket types', () => {
   assert.match(source, /ticket_types: draftTicketTypes/)
   assert.match(source, /templateTicketTypesAdded/)
   assert.match(source, /preview\.ticket_types_updated/)
+})
+
+test('ticket rows expand inline details and clicking the title opens the ticket dialog', () => {
+  const row = extractFunction('renderTaskRow')
+  assert.match(row, /const expanded = expandedTaskIds\.includes\(task\.id\)/)
+  assert.match(row, /className: 'st-task-expand'/)
+  assert.match(row, /'aria-expanded': expanded/)
+  assert.match(row, /toggleTaskExpanded\(task\.id, task\)/)
+  assert.match(row, /className: 'st-task-title-btn'[\s\S]*?onClick: \(\) => setTicketTaskId\(task\.id\)/)
+  assert.match(row, /className: 'st-task-expanded'/)
+  assert.match(row, /ticketDetailsSummary/)
+  assert.match(row, /ticketAssignee/)
+  assert.match(row, /ticketReporter/)
+  assert.match(row, /ticketDependencies/)
+  assert.match(source, /async function ensureTaskDetail\(task\)/)
+  assert.match(source, /call\('getTicketDetail', \{ sessionId, task_id: task\.id \}\)/)
+  assert.match(source, /\.st-task-title-btn\{/)
+  assert.match(source, /\.st-task-expanded\{/)
 })
