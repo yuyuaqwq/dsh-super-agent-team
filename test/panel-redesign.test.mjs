@@ -50,6 +50,9 @@ test('main PM panel orders workflow tabs first and uses the 工单 label', () =>
   assert.match(source, /noMatchingTasks: '没有匹配的工单'/)
   assert.match(source, /noMatchingTasks: 'No matching tickets'/)
   assert.match(source, /if \(tabId === 'versions'\) return renderVersions\(\)/)
+  const overview = extractFunction('renderOverview')
+  assert.match(overview, /return \[hero, hqCard, renderIterationCard\(\), stats, focusCard\]/)
+  assert.doesNotMatch(overview, /hero, renderIterationCard\(\), stats, focusCard, hqCard/)
 })
 
 test('version release tab reads versions and offers approval for pending human gates', () => {

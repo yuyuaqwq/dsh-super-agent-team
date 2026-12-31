@@ -5355,9 +5355,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             focusTasks.length === 0
               ? h('p', { className: 'st-muted' }, t('noFocus'))
               : h('div', { className: 'st-focus-list' }, ...focusTasks.map(renderTaskFocusItem)))
-          return isPrimary
-            ? [hero, renderIterationCard(), stats, focusCard, hqCard]
-            : [hero, hqCard, renderIterationCard(), stats, focusCard]
+          return [hero, hqCard, renderIterationCard(), stats, focusCard]
         }
 
         function findCatalogModel(provider, modelId, catalog) {
