@@ -96,3 +96,14 @@ test('global page is a basic project overview that jumps to the PM panel and aut
   assert.match(source, /homeOpenPm: '打开 PM 面板'/)
   assert.match(source, /homeOpenPm: 'Open PM panel'/)
 })
+
+test('ticket workbench groups controls, compacts stats and moves field management after the list', () => {
+  assert.match(source, /\.st-ticket-controls\{display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px 14px;border:1px solid var\(--st-line\);border-radius:12px;background:var\(--st-card\)\}/)
+  assert.match(source, /\.st-task-stats\{grid-template-columns:repeat\(auto-fit,minmax\(96px,1fr\)\);gap:8px\}/)
+  assert.match(source, /\.st-task-row \.st-id\{background:color-mix\(in srgb,var\(--st-accent\) 11%,transparent\)/)
+  assert.match(source, /\.st-board-cards\{[^}]*max-height:min\(620px,60vh\);[^}]*overflow-y:auto/)
+  assert.match(source, /\.st-field-manager\[open\]\{display:flex;flex-direction:column;gap:12px;padding:14px/)
+  assert.doesNotMatch(source, /\.st-task-scroll\{max-height:400px/)
+  assert.doesNotMatch(source, /className: 'st-form-card st-field-manager'/)
+  assert.match(source, /h\('section', \{ key: 'ticket-controls', className: 'st-ticket-controls' \},\s*\n\s+toolbar,\s*\n\s+fieldFilterPanel,\s*\n\s+viewBar,\s*\n\s+sharedBar,\s*\n\s+viewStatus\),\s*\n\s+list,\s*\n\s+renderTicketFieldManager\(\),/)
+})

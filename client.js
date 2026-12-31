@@ -1264,6 +1264,7 @@ html[data-platform='darwin'] .st-home{padding-top:var(--dsh-frame-top-clearance,
 .st-progress.is-active .st-progress-bar{opacity:1;animation:st-progress 1.15s ease-in-out infinite}
 .st-body{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;display:flex;flex-direction:column;gap:16px;padding:24px;background:var(--st-base);overscroll-behavior:contain}
 .st-tab-panel{display:flex;flex-direction:column;gap:16px;min-width:0;outline:none}
+.st-tab-panel--tasks{gap:12px}
 .st-tab-panel:focus-visible{outline:2px solid var(--st-accent);outline-offset:4px;border-radius:8px}
 .st-panel-stack{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;min-width:0}
 .st-panel-stack>.st-tab-panel{grid-area:1 / 1;min-width:0}
@@ -1457,6 +1458,10 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 
 /* Overview stats and focus list */
 .st-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:10px}
+.st-task-stats{grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px}
+.st-task-stats .st-stat{padding:8px 12px;gap:2px;border-radius:10px}
+.st-task-stats .st-stat-label{font-size:11px}
+.st-task-stats .st-stat-value{font-size:18px;line-height:1.25}
 .st-stat{display:flex;flex-direction:column;gap:4px;min-width:0;padding:12px 14px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-card)}
 .st-stat-label{font-size:12px;line-height:1.4;color:var(--st-sub)}
 .st-stat-value{font-size:24px;line-height:1.2;font-weight:600;color:var(--st-text);font-variant-numeric:tabular-nums}
@@ -1474,12 +1479,22 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 
 /* Task rows */
 .st-task-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.st-ticket-controls{display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px 14px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-card)}
+.st-ticket-controls .st-task-search{flex:1 1 260px}
+.st-ticket-controls .st-task-filter{flex:0 1 160px;min-width:140px}
+.st-ticket-controls .st-view-name,.st-ticket-controls .st-view-select{flex:0 1 190px;min-width:150px}
 .st-task-search{flex:1 1 220px;min-width:0}
 .st-task-filter{flex:0 1 170px;min-width:150px}
 .st-select{cursor:pointer}
-.st-task-scroll{max-height:400px;overflow-y:auto;scrollbar-gutter:stable;padding-right:2px;min-width:0}
-.st-task-list{display:flex;flex-direction:column;gap:8px;min-width:0}
-.st-task-row{display:flex;flex-direction:column;gap:8px;min-width:0;padding:14px 16px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-card)}
+.st-task-scroll{min-width:0;padding-right:0}
+.st-task-list{display:flex;flex-direction:column;gap:10px;min-width:0}
+.st-task-row{display:flex;flex-direction:column;gap:7px;min-width:0;padding:12px 14px;border:1px solid var(--st-line);border-radius:11px;background:var(--st-card);transition:border-color .15s ease,background-color .15s ease}
+.st-task-row .st-item-head{align-items:center}
+.st-task-row .st-item-title{font-size:13.5px;font-weight:600;line-height:1.45}
+.st-task-row .st-id{background:color-mix(in srgb,var(--st-accent) 11%,transparent);color:var(--st-text);font-weight:600}
+.st-task-row .st-item-meta{font-size:11.5px;gap:4px 8px}
+.st-task-row .st-item-meta .st-btn{margin-left:auto}
+@media (hover:hover){.st-task-row:hover{border-color:color-mix(in srgb,var(--st-accent) 28%,var(--st-line));background:color-mix(in srgb,var(--st-card) 95%,var(--st-accent))}}
 .st-task-question{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--st-warn) 24%,var(--st-line));border-radius:8px;background:color-mix(in srgb,var(--st-warn) 7%,var(--st-card));color:var(--st-text);font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .st-task-question>svg{margin-top:2px;color:var(--st-warn)}
 
@@ -1493,9 +1508,15 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-view-name,.st-view-select{flex:0 1 220px;min-width:160px}
 .st-field-filters{display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px 14px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-surface)}
 .st-field-filters-summary{cursor:pointer;font-size:12px;font-weight:600;line-height:1.5;color:var(--st-text)}
-.st-shared-views{padding-top:10px;border-top:1px solid var(--st-line-soft)}
-.st-field-manager{display:flex;flex-direction:column;gap:10px}
-.st-field-manager-summary{cursor:pointer;font-size:12px;font-weight:600;line-height:1.5;color:var(--st-text)}
+.st-shared-views{padding-top:2px}
+.st-field-manager{min-width:0}
+.st-field-manager-summary{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-card);cursor:pointer;font-size:12px;font-weight:500;line-height:1.5;color:var(--st-sub);user-select:none}
+.st-field-manager-summary::-webkit-details-marker{display:none}
+.st-field-manager-summary::before{content:"▸";font-size:10px;color:var(--st-sub)}
+.st-field-manager-summary:focus-visible{outline:2px solid var(--st-accent);outline-offset:1px}
+.st-field-manager[open]{display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-card)}
+.st-field-manager[open] .st-field-manager-summary{padding:0;border:none;background:transparent;color:var(--st-text);font-weight:600}
+.st-field-manager[open] .st-field-manager-summary::before{display:none}
 .st-field-list{display:flex;flex-direction:column;gap:8px;min-width:0}
 .st-field-row{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 12px;border:1px solid var(--st-line-soft);border-radius:10px}
 .st-field-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 12px;align-items:end;min-width:0}
@@ -1505,7 +1526,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-board-col-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .st-board-col-title{margin:0;font-size:12px;font-weight:600;line-height:1.5;color:var(--st-text)}
 .st-board-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--st-text) 8%,transparent);font-size:11px;color:var(--st-sub);font-variant-numeric:tabular-nums}
-.st-board-cards{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-board-cards{display:flex;flex-direction:column;gap:8px;min-width:0;max-height:min(620px,60vh);overflow-y:auto;padding-right:2px;scrollbar-gutter:stable}
 .st-board-empty{margin:0;padding:10px 4px;font-size:12px;line-height:1.5;color:var(--st-sub);text-align:center}
 .st-board-card{display:flex;flex-direction:column;gap:6px;min-width:0}
 .st-board-card[draggable="true"]:hover .st-task-row{border-color:color-mix(in srgb,var(--st-accent) 35%,var(--st-line))}
@@ -2084,8 +2105,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               ticketFieldFilterControl(field, state?.[field.key] ?? '', (value) => update(field.key, value), t)))))
       }
 
-      function sharedViewsBar({ t, views, selectedId, onSelect, writable, selectedLocal, selectedShared, busyAction, onShare, onRemove }) {
-        if (!Array.isArray(views)) return null
+      function sharedViewsBar({ t, views, onSelect, writable, selectedShared, busyAction, onRemove }) {
+        if (!Array.isArray(views) || views.length === 0) return null
         const selected = selectedShared ?? null
         return h('div', { key: 'shared-view-bar', className: 'st-task-views st-shared-views' },
           h('label', { className: 'st-task-filter st-view-select' },
@@ -2095,16 +2116,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               value: selected?.id ?? '',
               onChange: (event) => onSelect(event.target.value),
             },
-              h('option', { value: '' }, views.length > 0 ? t('sharedViewsPlaceholder') : t('sharedViewsEmpty')),
+              h('option', { value: '' }, t('sharedViewsPlaceholder')),
               ...views.map(view => h('option', { key: view.id, value: view.id }, `${view.name}${view.origin_project ? ` · ${view.origin_project}` : ''}`)))),
-          writable && selectedLocal
-            ? h('button', {
-                type: 'button',
-                className: 'st-btn st-btn--secondary st-btn--sm',
-                disabled: busyAction === 'share',
-                onClick: onShare,
-              }, busyAction === 'share' ? t('sharingView') : t('shareView'))
-            : null,
           writable && selected
             ? h('button', {
                 type: 'button',
@@ -5844,7 +5857,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         function renderTicketFieldManager() {
           const fields = Array.isArray(data?.ticket_fields) ? data.ticket_fields : []
           if (!canWrite || !Array.isArray(data?.ticket_fields)) return null
-          return h('details', { key: 'ticket-field-manager', className: 'st-form-card st-field-manager' },
+          return h('details', { key: 'ticket-field-manager', className: 'st-field-manager' },
             h('summary', { className: 'st-field-manager-summary' }, `${t('ticketFields')} · ${fields.length}`),
             h('p', { className: 'st-muted' }, t('ticketFieldManagerHint')),
             fields.length === 0
@@ -6059,6 +6072,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   disabled: taskViewBusy,
                   onClick: () => { void deleteSelectedView() },
                 }, t('deleteView'))
+              : null,
+            viewWritable && selectedView
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--ghost st-btn--sm',
+                  disabled: taskViewBusy || sharedViewBusy === 'share',
+                  onClick: () => { void shareSelectedTaskView() },
+                }, sharedViewBusy === 'share' ? t('sharingView') : t('shareView'))
               : null)
           const sharedTaskViews = Array.isArray(data?.shared_task_views) ? data.shared_task_views : null
           const selectedSharedView = selectedSharedViewId && sharedTaskViews
@@ -6067,13 +6088,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const sharedBar = sharedViewsBar({
             t,
             views: sharedTaskViews,
-            selectedId: selectedSharedViewId,
             onSelect: applySharedTaskView,
             writable: viewWritable,
-            selectedLocal: selectedView,
             selectedShared: selectedSharedView,
             busyAction: sharedViewBusy,
-            onShare: () => { void shareSelectedTaskView() },
             onRemove: () => { void removeSelectedSharedTaskView() },
           })
           const statusError = taskViewError || ticketMoveError
@@ -6179,7 +6197,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               : h('div', { key: 'task-scroll', className: 'st-task-scroll' },
                   h('div', { className: 'st-task-list' }, ...visibleTasks.map(renderTaskRow)))
           return [
-            h('div', { key: 'stats', className: 'st-stat-grid' },
+            h('div', { key: 'stats', className: 'st-stat-grid st-task-stats' },
               ...statusDefs.map(([key, label, tone]) => {
                 const value = summary[key] ?? 0
                 return statTile(label, value, Number(value) > 0 ? tone : '', key)
@@ -6188,13 +6206,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('h3', { className: 'st-section-title' }, h(Icon, { name: 'list', size: 16 }), t('taskQueue')),
               h('span', { className: 'st-muted' }, countLabel)),
             hostStale ? banner('warn', 'alert', t('hostRestartRequired'), 'host-stale') : null,
-            toolbar,
-            fieldFilterPanel,
-            viewBar,
-            sharedBar,
-            viewStatus,
-            renderTicketFieldManager(),
+            h('section', { key: 'ticket-controls', className: 'st-ticket-controls' },
+              toolbar,
+              fieldFilterPanel,
+              viewBar,
+              sharedBar,
+              viewStatus),
             list,
+            renderTicketFieldManager(),
           ]
         }
 
@@ -7231,7 +7250,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             'aria-labelledby': `${uid}-tab-${tabId}`,
             tabIndex: isActive ? 0 : -1,
             'aria-hidden': isActive ? undefined : 'true',
-            className: `st-tab-panel${isActive ? '' : ' st-tab-panel--ghost'}`,
+            className: `st-tab-panel${tabId === 'tasks' ? ' st-tab-panel--tasks' : ''}${isActive ? '' : ' st-tab-panel--ghost'}`,
           }, ...renderMainTabContent(tabId))
         }
 
@@ -8819,13 +8838,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const sharedBar = sharedViewsBar({
             t,
             views: sharedTaskViews,
-            selectedId: selectedSharedViewId,
             onSelect: applySharedTaskView,
             writable: false,
-            selectedLocal: null,
             selectedShared: selectedSharedView,
             busyAction: '',
-            onShare: () => {},
             onRemove: () => {},
           })
           const viewStatus = null

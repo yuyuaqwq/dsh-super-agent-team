@@ -199,7 +199,7 @@ test('client wires custom field filters into both task views and saved views', (
   assert.ok(/st-field-filters/.test(source))
 })
 
-test('shared views bar exposes publish/remove only for writable panels and marks origin', () => {
+test('shared views bar only appears with shared views and exposes origin-aware removal', () => {
   const h = (tag, props, ...children) => ({ tag, props, children })
   const sharedViewsBar = vm.runInNewContext(`(${extractFunction('sharedViewsBar')})`, { h })
   const t = (key) => key
@@ -210,19 +210,15 @@ test('shared views bar exposes publish/remove only for writable panels and marks
   const panel = sharedViewsBar({
     t,
     views,
-    selectedId: 'S0001',
     onSelect: () => {},
     writable: true,
-    selectedLocal: { id: 'W0001' },
     selectedShared: views[0],
     busyAction: '',
-    onShare: () => {},
     onRemove: () => {},
   })
   const panelButtons = panel.children.filter(child => child?.tag === 'button')
-  assert.deepEqual(panelButtons.map(button => button.children.join(' ')), ['shareView', 'removeSharedView'])
+  assert.deepEqual(panelButtons.map(button => button.children.join(' ')), ['removeSharedView'])
   assert.equal(panelButtons[0].props.disabled, false)
-  assert.equal(panelButtons[1].props.disabled, false)
   const select = panel.children.find(child => child?.tag === 'label').children.find(child => child?.tag === 'select')
   assert.equal(select.children.length, 3)
   assert.ok(select.children[1].children.join(' ').includes('Shared bugs · Team A'))
@@ -231,13 +227,10 @@ test('shared views bar exposes publish/remove only for writable panels and marks
   const otherOwner = sharedViewsBar({
     t,
     views,
-    selectedId: 'S0002',
     onSelect: () => {},
     writable: true,
-    selectedLocal: null,
     selectedShared: views[1],
     busyAction: '',
-    onShare: () => {},
     onRemove: () => {},
   })
   const otherButtons = otherOwner.children.filter(child => child?.tag === 'button')
@@ -248,22 +241,20 @@ test('shared views bar exposes publish/remove only for writable panels and marks
   const readOnly = sharedViewsBar({
     t,
     views,
-    selectedId: '',
     onSelect: () => {},
     writable: false,
-    selectedLocal: { id: 'W0001' },
     selectedShared: null,
     busyAction: '',
-    onShare: () => {},
     onRemove: () => {},
   })
   assert.deepEqual(readOnly.children.filter(child => child?.tag === 'button'), [])
 
   assert.equal(sharedViewsBar({ t, views: undefined, writable: true }), null)
-  const empty = sharedViewsBar({ t, views: [], selectedShared: null, writable: true, selectedLocal: { id: 'W0001' }, busyAction: 'share', onShare: () => {}, onRemove: () => {} })
-  assert.equal(empty.children.filter(child => child?.tag === 'button').length, 1)
-  assert.equal(empty.children.find(child => child?.tag === 'button').children.join(' '), 'sharingView')
-  assert.equal(empty.children.find(child => child?.tag === 'button').props.disabled, true)
+  assert.equal(sharedViewsBar({ t, views: [], writable: true }), null)
+  const busy = sharedViewsBar({ t, views, selectedShared: views[0], writable: true, busyAction: 'remove', onRemove: () => {} })
+  const busyButton = busy.children.find(child => child?.tag === 'button')
+  assert.equal(busyButton.children.join(' '), 'removingSharedView')
+  assert.equal(busyButton.props.disabled, true)
 })
 
 test('client wires shared views into both task views with share and remove calls', () => {
@@ -274,7 +265,8 @@ test('client wires shared views into both task views with share and remove calls
   assert.match(source, /call\('removeSharedTaskView', \{ sessionId, view_id: view\.id \}\)/)
   assert.equal(count(/Array\.isArray\(data\?\.shared_task_views\)/g), 1)
   assert.equal(count(/Array\.isArray\(team\?\.shared_task_views\)/g), 1)
-  assert.match(source, /writable: viewWritable,\n\s+selectedLocal: selectedView,/)
-  assert.match(source, /writable: false,\n\s+selectedLocal: null,/)
+  assert.match(source, /writable: viewWritable,\n\s+selectedShared: selectedSharedView,/)
+  assert.match(source, /writable: false,\n\s+selectedShared: selectedSharedView,/)
+  assert.match(source, /disabled: taskViewBusy \|\| sharedViewBusy === 'share',\n\s+onClick: \(\) => \{ void shareSelectedTaskView\(\) \},/)
   assert.match(source, /st-shared-views/)
 })
