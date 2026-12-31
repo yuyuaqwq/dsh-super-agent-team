@@ -531,6 +531,16 @@ test('Host ticket transition RPC guards writes and performs escalate, resume, cl
   assert.equal(invalid.ok, false)
   assert.equal(invalid.error.code, 'superteam/invalid-args')
 
+  const premature = await host.call('ticketTransition', {
+    sessionId: 'session-pm-a',
+    action: 'resume',
+    task_id: created.task_id,
+    expected_revision: created.revision,
+    answer: 'Too early',
+  })
+  assert.equal(premature.ok, false)
+  assert.equal(premature.error.code, 'superteam/task-not-waiting-for-human')
+
   const escalated = await host.call('ticketTransition', {
     sessionId: 'session-pm-a',
     action: 'escalate',

@@ -285,6 +285,9 @@ test('closing a needs_human ticket preserves its question and reopening restores
   let panel = await store.panelSnapshot({ sessionId: 'pm-session' })
   let ticket = panel.tasks.find(task => task.id === created.task_id)
   assert.equal(ticket.status, 'needs_human')
+  assert.equal(ticket.gate_resume_status, 'pending')
+  assert.deepEqual(ticket.gate_options, ['JSON', 'Binary'])
+  assert.equal(ticket.reopen_status, 'pending')
   const waiting = await store.status()
   const needsHuman = waiting.needs_human.find(task => task.task_id === created.task_id)
   assert.equal(needsHuman.type, 'bug')
@@ -299,6 +302,8 @@ test('closing a needs_human ticket preserves its question and reopening restores
   panel = await store.panelSnapshot({ sessionId: 'pm-session' })
   ticket = panel.tasks.find(task => task.id === created.task_id)
   assert.equal(ticket.question, null)
+  assert.equal(ticket.status, 'cancelled')
+  assert.equal(ticket.reopen_status, 'needs_human')
   const reopened = await store.ticketReopen({
     task_id: created.task_id,
     expected_revision: closed.revision,
@@ -309,6 +314,9 @@ test('closing a needs_human ticket preserves its question and reopening restores
   ticket = panel.tasks.find(task => task.id === created.task_id)
   assert.equal(ticket.status, 'needs_human')
   assert.equal(ticket.question, 'Choose a save format.')
+  assert.equal(ticket.gate_resume_status, 'pending')
+  assert.deepEqual(ticket.gate_options, ['JSON', 'Binary'])
+  assert.equal(ticket.reopen_status, 'pending')
 })
 
 test('active and version-owned tickets cannot be closed, and version cancellations cannot be reopened as tickets', async (t) => {
