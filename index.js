@@ -1562,6 +1562,28 @@ export function apply(ctx, options = {}) {
         return success(result)
       }
 
+      if (endpoint === 'saveTaskView') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.saveTaskView({
+          sessionId,
+          name: payload.name,
+          layout: payload.layout,
+          filters: payload.filters,
+        })
+        return success(result)
+      }
+
+      if (endpoint === 'deleteTaskView') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.deleteTaskView({
+          sessionId,
+          view_id: payload.view_id,
+        })
+        return success(result)
+      }
+
       if (endpoint === 'listTeams') {
         return success(await listTeamCards(ctx))
       }

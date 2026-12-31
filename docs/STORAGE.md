@@ -18,6 +18,7 @@
   config.json                    项目与岗位配置（schemaVersion 1）
   office.json                    PM 指挥台绑定和 tick 镜像
   BOARD.md                       从任务文件生成的只读看板
+  task-views.json                已保存的任务筛选视图（名称、布局与筛选条件）
   tasks/
     T0001/
       task.json                  任务定义、当前状态、反馈、worktree、交付信息
@@ -42,6 +43,8 @@
   worktrees/Txxxx/               并行任务 git worktree
   archive/legacy-v1-<timestamp>/ 迁移前的旧 state.json / events.jsonl
 ```
+
+`task-views.json`（schemaVersion 1）保存主 PM 保存的任务视图：名称、布局（`list` / `board`）以及状态、类型、标签、关键词筛选。读取时会跳过无效条目；文件结构损坏或版本未知会返回 `TASK_VIEWS_INVALID`，不会静默重建。全局页只读展示并应用视图，只有主 PM 可以保存（同名覆盖更新）或删除视图。
 
 ## 任务账本
 

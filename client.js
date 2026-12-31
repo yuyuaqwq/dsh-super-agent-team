@@ -206,6 +206,22 @@ window.__ModuleLoader__.load({
       ticketLabelFilterLabel: '按标签筛选',
       ticketAllTypes: '全部类型',
       ticketAllLabels: '全部标签',
+      taskLayoutLabel: '任务视图方式',
+      taskLayoutList: '列表',
+      taskLayoutBoard: '看板',
+      savedViews: '已保存视图',
+      savedViewsPlaceholder: '选择已保存视图…',
+      savedViewsEmpty: '暂无保存视图',
+      viewNameLabel: '视图名称',
+      viewNamePlaceholder: '视图名称，如：待验收缺陷',
+      saveView: '保存视图',
+      savingView: '保存中…',
+      deleteView: '删除视图',
+      viewSaved: '视图已保存',
+      viewDeleted: '视图已删除',
+      viewNameRequired: '请先填写视图名称',
+      boardColumnEmpty: '暂无工单',
+      viewActionFailed: '视图操作失败：',
       records: '工作记录',
       memory: '长期记忆',
       activity: '活动摘要',
@@ -633,6 +649,22 @@ window.__ModuleLoader__.load({
       ticketLabelFilterLabel: 'Filter by label',
       ticketAllTypes: 'All types',
       ticketAllLabels: 'All labels',
+      taskLayoutLabel: 'Task view layout',
+      taskLayoutList: 'List',
+      taskLayoutBoard: 'Board',
+      savedViews: 'Saved views',
+      savedViewsPlaceholder: 'Choose a saved view…',
+      savedViewsEmpty: 'No saved views yet',
+      viewNameLabel: 'View name',
+      viewNamePlaceholder: 'View name, e.g. Bugs to verify',
+      saveView: 'Save view',
+      savingView: 'Saving…',
+      deleteView: 'Delete view',
+      viewSaved: 'View saved',
+      viewDeleted: 'View deleted',
+      viewNameRequired: 'Enter a name for the view first',
+      boardColumnEmpty: 'No tickets',
+      viewActionFailed: 'View action failed: ',
       records: 'Work records',
       memory: 'Long-term memory',
       activity: 'Activity summary',
@@ -1208,6 +1240,22 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-task-row{display:flex;flex-direction:column;gap:8px;min-width:0;padding:14px 16px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-card)}
 .st-task-question{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--st-warn) 24%,var(--st-line));border-radius:8px;background:color-mix(in srgb,var(--st-warn) 7%,var(--st-card));color:var(--st-text);font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .st-task-question>svg{margin-top:2px;color:var(--st-warn)}
+
+/* Task views */
+.st-task-views{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.st-view-switch{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--st-line);border-radius:9px;background:var(--st-card)}
+.st-view-switch-btn{appearance:none;border:0;border-radius:7px;background:transparent;color:var(--st-sub);padding:5px 10px;font-size:12px;line-height:1.4;font-weight:500;cursor:pointer}
+.st-view-switch-btn:hover{color:var(--st-text)}
+.st-view-switch-btn.is-active{background:color-mix(in srgb,var(--st-accent) 14%,var(--st-surface));color:var(--st-text)}
+.st-view-switch-btn:focus-visible{outline:2px solid var(--st-accent);outline-offset:1px}
+.st-view-name,.st-view-select{flex:0 1 220px;min-width:160px}
+.st-task-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(232px,1fr);gap:10px;align-items:start;overflow-x:auto;padding-bottom:4px;min-width:0}
+.st-board-col{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-surface)}
+.st-board-col-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.st-board-col-title{margin:0;font-size:12px;font-weight:600;line-height:1.5;color:var(--st-text)}
+.st-board-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--st-text) 8%,transparent);font-size:11px;color:var(--st-sub);font-variant-numeric:tabular-nums}
+.st-board-cards{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-board-empty{margin:0;padding:10px 4px;font-size:12px;line-height:1.5;color:var(--st-sub);text-align:center}
 
 /* Detail records and memory */
 .st-charter-text{margin-top:10px}
@@ -2608,6 +2656,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [taskTypeFilter, setTaskTypeFilter] = React.useState('all')
         const [taskLabelFilter, setTaskLabelFilter] = React.useState('all')
         const [ticketTaskId, setTicketTaskId] = React.useState(null)
+        const [taskLayout, setTaskLayout] = React.useState('list')
+        const [selectedViewId, setSelectedViewId] = React.useState(null)
+        const [taskViewName, setTaskViewName] = React.useState('')
+        const [taskViewBusy, setTaskViewBusy] = React.useState(false)
+        const [taskViewNotice, setTaskViewNotice] = React.useState('')
+        const [taskViewError, setTaskViewError] = React.useState('')
         const [templates, setTemplates] = React.useState(null)
         const [templatesLoading, setTemplatesLoading] = React.useState(false)
         const [templatesError, setTemplatesError] = React.useState('')
@@ -2868,6 +2922,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setTaskLayout('list')
+          setSelectedViewId(null)
+          setTaskViewName('')
+          setTaskViewBusy(false)
+          setTaskViewNotice('')
+          setTaskViewError('')
           lastInitializedRef.current = null
           dragRef.current = null
           setDragging(false)
@@ -3047,6 +3107,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setTaskLayout('list')
+          setSelectedViewId(null)
+          setTaskViewName('')
+          setTaskViewBusy(false)
+          setTaskViewNotice('')
+          setTaskViewError('')
           dragRef.current = null
           setDragging(false)
           setDragOffset({ x: 0, y: 0 })
@@ -3093,6 +3159,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setTaskLayout('list')
+          setSelectedViewId(null)
+          setTaskViewName('')
+          setTaskViewBusy(false)
+          setTaskViewNotice('')
+          setTaskViewError('')
           dragRef.current = null
           setDragging(false)
           setDragOffset({ x: 0, y: 0 })
@@ -3671,7 +3743,88 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setSelectedViewId(null)
+          setTaskViewName('')
           taskSearchRef.current?.focus?.()
+        }
+
+        function applyTaskView(viewId) {
+          setTaskViewError('')
+          setTaskViewNotice('')
+          if (!viewId) {
+            setSelectedViewId(null)
+            setTaskViewName('')
+            return
+          }
+          const view = (data?.task_views ?? []).find(item => item.id === viewId)
+          if (!view) return
+          const filters = view.filters ?? {}
+          setTaskQuery(typeof filters.query === 'string' ? filters.query : '')
+          setTaskStatusFilter(typeof filters.status === 'string' ? filters.status : 'all')
+          setTaskTypeFilter(typeof filters.type === 'string' ? filters.type : 'all')
+          setTaskLabelFilter(typeof filters.label === 'string' ? filters.label : 'all')
+          setTaskLayout(view.layout === 'board' ? 'board' : 'list')
+          setSelectedViewId(view.id)
+          setTaskViewName(view.name)
+        }
+
+        async function saveCurrentView() {
+          if (taskViewBusy) return
+          const name = taskViewName.trim()
+          if (!name) {
+            setTaskViewError(t('viewNameRequired'))
+            return
+          }
+          const requestSession = sessionId
+          setTaskViewBusy(true)
+          setTaskViewError('')
+          setTaskViewNotice('')
+          try {
+            const result = await call('saveTaskView', {
+              sessionId,
+              name,
+              layout: taskLayout,
+              filters: {
+                status: taskStatusFilter,
+                type: taskTypeFilter,
+                label: taskLabelFilter,
+                query: taskQuery.trim(),
+              },
+            })
+            if (currentSessionRef.current !== requestSession) return
+            setSelectedViewId(result.view?.id ?? null)
+            setTaskViewName(result.view?.name ?? name)
+            setTaskViewNotice(t('viewSaved'))
+            await load()
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setTaskViewError(`${t('viewActionFailed')}${err instanceof Error ? err.message : String(err)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setTaskViewBusy(false)
+          }
+        }
+
+        async function deleteSelectedView() {
+          if (taskViewBusy || !selectedViewId) return
+          const requestSession = sessionId
+          setTaskViewBusy(true)
+          setTaskViewError('')
+          setTaskViewNotice('')
+          try {
+            await call('deleteTaskView', { sessionId, view_id: selectedViewId })
+            if (currentSessionRef.current !== requestSession) return
+            setSelectedViewId(null)
+            setTaskViewName('')
+            setTaskViewNotice(t('viewDeleted'))
+            await load()
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setTaskViewError(`${t('viewActionFailed')}${err instanceof Error ? err.message : String(err)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setTaskViewBusy(false)
+          }
         }
 
         function taskMatchesQuery(task, query) {
@@ -4470,6 +4623,78 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             filterActive
               ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: clearTaskFilters }, t('clearFilters'))
               : null)
+          const taskViews = Array.isArray(data?.task_views) ? data.task_views : []
+          const selectedView = selectedViewId ? taskViews.find(view => view.id === selectedViewId) ?? null : null
+          const viewBar = h('div', { key: 'view-bar', className: 'st-task-views' },
+            h('div', { className: 'st-view-switch', role: 'group', 'aria-label': t('taskLayoutLabel') },
+              h('button', {
+                type: 'button',
+                className: `st-view-switch-btn${taskLayout === 'list' ? ' is-active' : ''}`,
+                'aria-pressed': taskLayout === 'list',
+                onClick: () => setTaskLayout('list'),
+              }, t('taskLayoutList')),
+              h('button', {
+                type: 'button',
+                className: `st-view-switch-btn${taskLayout === 'board' ? ' is-active' : ''}`,
+                'aria-pressed': taskLayout === 'board',
+                onClick: () => setTaskLayout('board'),
+              }, t('taskLayoutBoard'))),
+            h('label', { className: 'st-task-filter st-view-select' },
+              h('span', { className: 'st-sr-only' }, t('savedViews')),
+              h('select', {
+                className: 'st-input st-select',
+                value: selectedView?.id ?? '',
+                onChange: (event) => applyTaskView(event.target.value),
+              },
+                h('option', { value: '' }, taskViews.length > 0 ? t('savedViewsPlaceholder') : t('savedViewsEmpty')),
+                ...taskViews.map(view => h('option', { key: view.id, value: view.id }, view.name)))),
+            canWrite
+              ? h('label', { className: 'st-view-name' },
+                  h('span', { className: 'st-sr-only' }, t('viewNameLabel')),
+                  h('input', {
+                    type: 'text',
+                    className: 'st-input',
+                    value: taskViewName,
+                    maxLength: 40,
+                    placeholder: t('viewNamePlaceholder'),
+                    onChange: (event) => setTaskViewName(event.target.value),
+                  }))
+              : null,
+            canWrite
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  disabled: taskViewBusy || !taskViewName.trim(),
+                  onClick: () => { void saveCurrentView() },
+                }, taskViewBusy ? t('savingView') : t('saveView'))
+              : null,
+            canWrite && selectedView
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--ghost st-btn--sm',
+                  disabled: taskViewBusy,
+                  onClick: () => { void deleteSelectedView() },
+                }, t('deleteView'))
+              : null)
+          const viewStatus = taskViewError || taskViewNotice
+            ? h('p', { key: 'view-status', className: taskViewError ? 'st-gate-error' : 'st-muted', role: taskViewError ? 'alert' : 'status' }, taskViewError || taskViewNotice)
+            : null
+          const boardColumns = taskLayout === 'board'
+            ? statusDefs.filter(([key]) => taskStatusFilter === 'all' || key === taskStatusFilter)
+            : []
+          const board = taskLayout === 'board'
+            ? h('div', { key: 'task-board', className: 'st-task-board' },
+                ...boardColumns.map(([key, label]) => {
+                  const columnTasks = visibleTasks.filter(task => task.status === key)
+                  return h('section', { key, className: 'st-board-col', 'aria-label': `${label} · ${columnTasks.length}` },
+                    h('div', { className: 'st-board-col-head' },
+                      h('h4', { className: 'st-board-col-title' }, label),
+                      h('span', { className: 'st-board-count' }, String(columnTasks.length))),
+                    columnTasks.length === 0
+                      ? h('p', { className: 'st-board-empty' }, t('boardColumnEmpty'))
+                      : h('div', { className: 'st-board-cards' }, ...columnTasks.map(renderTaskRow)))
+                }))
+            : null
           const list = visibleTasks.length === 0
             ? h('div', { key: 'empty-filtered' }, emptyState({
                 icon: 'list',
@@ -4477,8 +4702,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 text: t('noMatchingTasksHint'),
                 action: h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: clearTaskFilters }, t('clearFilters')),
               }))
-            : h('div', { key: 'task-scroll', className: 'st-task-scroll' },
-                h('div', { className: 'st-task-list' }, ...visibleTasks.map(renderTaskRow)))
+            : taskLayout === 'board'
+              ? board
+              : h('div', { key: 'task-scroll', className: 'st-task-scroll' },
+                  h('div', { className: 'st-task-list' }, ...visibleTasks.map(renderTaskRow)))
           return [
             h('div', { key: 'stats', className: 'st-stat-grid' },
               ...statusDefs.map(([key, label, tone]) => {
@@ -4489,6 +4716,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('h3', { className: 'st-section-title' }, h(Icon, { name: 'list', size: 16 }), t('taskQueue')),
               h('span', { className: 'st-muted' }, countLabel)),
             toolbar,
+            viewBar,
+            viewStatus,
             list,
           ]
         }
@@ -5998,6 +6227,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [taskTypeFilter, setTaskTypeFilter] = React.useState('all')
         const [taskLabelFilter, setTaskLabelFilter] = React.useState('all')
         const [ticketTaskId, setTicketTaskId] = React.useState(null)
+        const [taskLayout, setTaskLayout] = React.useState('list')
+        const [selectedViewId, setSelectedViewId] = React.useState(null)
         const [roleId, setRoleId] = React.useState(null)
         const [roleTab, setRoleTab] = React.useState('overview')
         const [roleDetail, setRoleDetail] = React.useState(null)
@@ -6199,7 +6430,24 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setSelectedViewId(null)
           taskSearchRef.current?.focus?.()
+        }
+
+        function applyTaskView(viewId) {
+          if (!viewId) {
+            setSelectedViewId(null)
+            return
+          }
+          const view = (team?.task_views ?? []).find(item => item.id === viewId)
+          if (!view) return
+          const filters = view.filters ?? {}
+          setTaskQuery(typeof filters.query === 'string' ? filters.query : '')
+          setTaskStatusFilter(typeof filters.status === 'string' ? filters.status : 'all')
+          setTaskTypeFilter(typeof filters.type === 'string' ? filters.type : 'all')
+          setTaskLabelFilter(typeof filters.label === 'string' ? filters.label : 'all')
+          setTaskLayout(view.layout === 'board' ? 'board' : 'list')
+          setSelectedViewId(view.id)
         }
 
         function renderTaskFocusItem(task) {
@@ -6491,6 +6739,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               setTaskStatusFilter('all')
               setTaskTypeFilter('all')
               setTaskLabelFilter('all')
+              setTaskLayout('list')
+              setSelectedViewId(null)
               setSelectedId(nextId)
               selectedIdRef.current = nextId
               setTeam(null)
@@ -6533,6 +6783,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setTaskLayout('list')
+          setSelectedViewId(null)
           resetRoleView()
           void loadTeam(workspaceId)
         }
@@ -6616,6 +6868,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
         React.useEffect(() => {
           setTicketTaskId(null)
+          setTaskLayout('list')
+          setSelectedViewId(null)
         }, [selectedId])
 
         React.useEffect(() => {
@@ -6983,6 +7237,48 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             filterActive
               ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: clearTaskFilters }, t('clearFilters'))
               : null)
+          const taskViews = Array.isArray(team?.task_views) ? team.task_views : []
+          const selectedView = selectedViewId ? taskViews.find(view => view.id === selectedViewId) ?? null : null
+          const viewBar = h('div', { key: 'view-bar', className: 'st-task-views' },
+            h('div', { className: 'st-view-switch', role: 'group', 'aria-label': t('taskLayoutLabel') },
+              h('button', {
+                type: 'button',
+                className: `st-view-switch-btn${taskLayout === 'list' ? ' is-active' : ''}`,
+                'aria-pressed': taskLayout === 'list',
+                onClick: () => setTaskLayout('list'),
+              }, t('taskLayoutList')),
+              h('button', {
+                type: 'button',
+                className: `st-view-switch-btn${taskLayout === 'board' ? ' is-active' : ''}`,
+                'aria-pressed': taskLayout === 'board',
+                onClick: () => setTaskLayout('board'),
+              }, t('taskLayoutBoard'))),
+            h('label', { className: 'st-task-filter st-view-select' },
+              h('span', { className: 'st-sr-only' }, t('savedViews')),
+              h('select', {
+                className: 'st-input st-select',
+                value: selectedView?.id ?? '',
+                onChange: (event) => applyTaskView(event.target.value),
+              },
+                h('option', { value: '' }, taskViews.length > 0 ? t('savedViewsPlaceholder') : t('savedViewsEmpty')),
+                ...taskViews.map(view => h('option', { key: view.id, value: view.id }, view.name)))))
+          const viewStatus = null
+          const boardColumns = taskLayout === 'board'
+            ? statusDefs.filter(([key]) => taskStatusFilter === 'all' || key === taskStatusFilter)
+            : []
+          const board = taskLayout === 'board'
+            ? h('div', { key: 'task-board', className: 'st-task-board' },
+                ...boardColumns.map(([key, label]) => {
+                  const columnTasks = visibleTasks.filter(task => task.status === key)
+                  return h('section', { key, className: 'st-board-col', 'aria-label': `${label} · ${columnTasks.length}` },
+                    h('div', { className: 'st-board-col-head' },
+                      h('h4', { className: 'st-board-col-title' }, label),
+                      h('span', { className: 'st-board-count' }, String(columnTasks.length))),
+                    columnTasks.length === 0
+                      ? h('p', { className: 'st-board-empty' }, t('boardColumnEmpty'))
+                      : h('div', { className: 'st-board-cards' }, ...columnTasks.map(renderTaskRow)))
+                }))
+            : null
           const list = visibleTasks.length === 0
             ? h('div', { key: 'empty-filtered' }, emptyState({
                 icon: 'list',
@@ -6990,7 +7286,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 text: t('noMatchingTasksHint'),
                 action: h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: clearTaskFilters }, t('clearFilters')),
               }))
-            : h('div', { key: 'task-list', className: 'st-task-list' }, ...visibleTasks.map(renderTaskRow))
+            : taskLayout === 'board'
+              ? board
+              : h('div', { key: 'task-list', className: 'st-task-list' }, ...visibleTasks.map(renderTaskRow))
           return [
             h('div', { key: 'stats', className: 'st-stat-grid' },
               ...statusDefs.map(([key, label, tone]) => {
@@ -7001,6 +7299,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('h3', { className: 'st-section-title' }, h(Icon, { name: 'list', size: 16 }), t('taskQueue')),
               h('span', { className: 'st-muted' }, countLabel)),
             toolbar,
+            viewBar,
+            viewStatus,
             list,
           ]
         }

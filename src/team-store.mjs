@@ -45,6 +45,10 @@ const TASK_SEVERITIES = ['blocker', 'critical', 'major', 'minor', 'trivial']
 const TICKET_RELATION_TYPES = ['relates_to', 'duplicates']
 const TICKET_RESOLUTIONS = ['completed', 'duplicate', 'wontfix', 'obsolete', 'cancelled']
 const TICKET_CLOSE_RESOLUTIONS = ['duplicate', 'wontfix', 'obsolete', 'cancelled']
+const TASK_VIEW_LAYOUTS = ['list', 'board']
+const TASK_VIEW_STATUSES = ['all', 'pending', 'active', 'delivering', 'ready_delivery', 'needs_human', 'delivered', 'cancelled']
+const TASK_VIEW_ID_RE = /^W\d{4,}$/
+const MAX_TASK_VIEWS = 50
 const MAX_STEPS = 16
 const MAX_MEMORY_NOTE_CHARS = 6000
 const MAX_MEMORY_REPLACE_CHARS = 60000
@@ -1054,6 +1058,7 @@ export class TeamStore {
     this.indexDir = path.join(this.dir, 'index')
     this.roleSessionsFile = path.join(this.indexDir, 'role-sessions.json')
     this.memoryOrganizedFile = path.join(this.indexDir, 'memory-organized.json')
+    this.taskViewsFile = path.join(this.dir, 'task-views.json')
   }
 
   async _lock(fn) {
@@ -4831,6 +4836,110 @@ export class TeamStore {
     })
   }
 
+  _normalizeTaskView(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+    const id = typeof raw.id === 'string' && TASK_VIEW_ID_RE.test(raw.id) ? raw.id : null
+    const name = compactString(raw.name)
+    if (!id || !name || name.length > 40) return null
+    const layout = TASK_VIEW_LAYOUTS.includes(raw.layout) ? raw.layout : 'list'
+    const source = raw.filters && typeof raw.filters === 'object' && !Array.isArray(raw.filters) ? raw.filters : {}
+    const status = typeof source.status === 'string' && TASK_VIEW_STATUSES.includes(source.status) ? source.status : 'all'
+    const type = typeof source.type === 'string' && (source.type === 'all' || TASK_TYPES.includes(source.type)) ? source.type : 'all'
+    const label = typeof source.label === 'string' && source.label.trim() && source.label.trim().length <= 40
+      ? source.label.trim()
+      : 'all'
+    const query = typeof source.query === 'string' ? source.query.slice(0, 200) : ''
+    return {
+      id,
+      name,
+      layout,
+      filters: { status, type, label, query },
+      created_at: typeof raw.created_at === 'string' ? raw.created_at : null,
+      updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : null,
+    }
+  }
+
+  async _readTaskViewsUnsafe() {
+    const raw = await this._readJson(this.taskViewsFile, () => ({ schemaVersion: 1, views: [] }))
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)
+      || (raw.schemaVersion !== undefined && raw.schemaVersion !== 1)
+      || (raw.views !== undefined && !Array.isArray(raw.views))) {
+      throw new TeamError('TASK_VIEWS_INVALID', '.super-team/task-views.json is malformed or has an unsupported schemaVersion')
+    }
+    const views = []
+    const seen = new Set()
+    for (const entry of raw.views ?? []) {
+      const view = this._normalizeTaskView(entry)
+      if (!view || seen.has(view.id)) continue
+      seen.add(view.id)
+      views.push(view)
+    }
+    return views
+  }
+
+  async saveTaskView(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const name = assertString(args.name, 'name', { max: 40 })
+      const layout = args.layout === undefined ? 'list' : args.layout
+      if (!TASK_VIEW_LAYOUTS.includes(layout)) {
+        throw new TeamError('INVALID_ARGS', `layout must be one of ${TASK_VIEW_LAYOUTS.join(', ')}`)
+      }
+      const rawFilters = args.filters && typeof args.filters === 'object' && !Array.isArray(args.filters) ? args.filters : {}
+      const status = rawFilters.status === undefined ? 'all' : rawFilters.status
+      if (!TASK_VIEW_STATUSES.includes(status)) {
+        throw new TeamError('INVALID_ARGS', `filters.status must be one of ${TASK_VIEW_STATUSES.join(', ')}`)
+      }
+      const type = rawFilters.type === undefined ? 'all' : rawFilters.type
+      if (type !== 'all' && !TASK_TYPES.includes(type)) {
+        throw new TeamError('INVALID_ARGS', `filters.type must be all or one of ${TASK_TYPES.join(', ')}`)
+      }
+      const label = rawFilters.label === undefined || rawFilters.label === null || rawFilters.label === ''
+        ? 'all'
+        : assertString(rawFilters.label, 'label', { max: 40 })
+      const query = assertString(rawFilters.query === undefined ? '' : rawFilters.query, 'query', { required: false, max: 200 })
+      const views = await this._readTaskViewsUnsafe()
+      const at = nowIso()
+      const index = views.findIndex(view => view.name.toLowerCase() === name.toLowerCase())
+      let view
+      if (index >= 0) {
+        view = { ...views[index], name, layout, filters: { status, type, label, query }, updated_at: at }
+        views[index] = view
+      } else {
+        if (views.length >= MAX_TASK_VIEWS) {
+          throw new TeamError('TASK_VIEW_LIMIT', `at most ${MAX_TASK_VIEWS} saved views are supported`)
+        }
+        const nextNumber = views.reduce((max, item) => Math.max(max, Number(item.id.slice(1))), 0) + 1
+        view = {
+          id: `W${String(nextNumber).padStart(4, '0')}`,
+          name,
+          layout,
+          filters: { status, type, label, query },
+          created_at: at,
+          updated_at: at,
+        }
+        views.push(view)
+      }
+      await this._writeJson(this.taskViewsFile, { schemaVersion: 1, views })
+      return { view, views }
+    })
+  }
+
+  async deleteTaskView(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const viewId = assertString(args.view_id, 'view_id', { max: 40 })
+      if (!TASK_VIEW_ID_RE.test(viewId)) throw new TeamError('INVALID_ARGS', 'view_id must look like W0001')
+      const views = await this._readTaskViewsUnsafe()
+      const remaining = views.filter(view => view.id !== viewId)
+      if (remaining.length === views.length) throw new TeamError('TASK_VIEW_NOT_FOUND', `no saved view ${viewId}`)
+      await this._writeJson(this.taskViewsFile, { schemaVersion: 1, views: remaining })
+      return { deleted: viewId, views: remaining }
+    })
+  }
+
   async panelSnapshot(args = {}) {
     return this._lock(async () => {
       const sessionId = typeof args.sessionId === 'string' && args.sessionId.trim() ? args.sessionId.trim() : undefined
@@ -4848,6 +4957,7 @@ export class TeamStore {
       validateState(state)
       const panelIteration = await this._readIterationStateUnsafe(config)
       const panelVersions = await this._listVersionsUnsafe()
+      const panelTaskViews = await this._readTaskViewsUnsafe()
       const iterationSummary = buildIterationSummary({
         policy: config.iteration,
         iteration: panelIteration,
@@ -4956,6 +5066,7 @@ export class TeamStore {
           lockLeaseMinutes: config.settings.lockLeaseMinutes,
         },
         tasks,
+        task_views: panelTaskViews,
         summary,
         iteration: iterationSummary,
         memory,

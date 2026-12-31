@@ -1,0 +1,131 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { TeamError, TeamStore } from '../src/team-store.mjs'
+
+async function makeStore(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-task-views-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const store = new TeamStore(root)
+  await store.status({ sessionId: 'pm-session' })
+  return { root, store }
+}
+
+test('saved task views persist filters and layout and show up in the panel snapshot', async (t) => {
+  const { root, store } = await makeStore(t)
+  let panel = await store.panelSnapshot({ sessionId: 'pm-session' })
+  assert.deepEqual(panel.task_views, [])
+
+  const first = await store.saveTaskView({
+    sessionId: 'pm-session',
+    name: 'Open bugs',
+    layout: 'board',
+    filters: { status: 'needs_human', type: 'bug', label: 'ui', query: 'crash' },
+  })
+  assert.equal(first.view.id, 'W0001')
+  assert.equal(first.view.layout, 'board')
+  assert.deepEqual(first.view.filters, { status: 'needs_human', type: 'bug', label: 'ui', query: 'crash' })
+  assert.ok(first.view.created_at)
+
+  panel = await store.panelSnapshot({ sessionId: 'pm-session' })
+  assert.equal(panel.task_views.length, 1)
+  assert.equal(panel.task_views[0].name, 'Open bugs')
+
+  const updated = await store.saveTaskView({
+    sessionId: 'pm-session',
+    name: 'open bugs',
+    layout: 'list',
+    filters: { status: 'pending' },
+  })
+  assert.equal(updated.view.id, 'W0001')
+  assert.equal(updated.views.length, 1)
+  assert.equal(updated.view.name, 'open bugs')
+  assert.equal(updated.view.layout, 'list')
+  assert.deepEqual(updated.view.filters, { status: 'pending', type: 'all', label: 'all', query: '' })
+
+  const second = await store.saveTaskView({
+    sessionId: 'pm-session',
+    name: '待验收缺陷',
+    layout: 'board',
+    filters: {},
+  })
+  assert.equal(second.view.id, 'W0002')
+  assert.deepEqual(second.view.filters, { status: 'all', type: 'all', label: 'all', query: '' })
+
+  const raw = JSON.parse(await fs.readFile(path.join(root, '.super-team', 'task-views.json'), 'utf8'))
+  assert.equal(raw.schemaVersion, 1)
+  assert.equal(raw.views.length, 2)
+
+  const deleted = await store.deleteTaskView({ sessionId: 'pm-session', view_id: 'W0001' })
+  assert.equal(deleted.deleted, 'W0001')
+  assert.equal(deleted.views.length, 1)
+  panel = await store.panelSnapshot({ sessionId: 'pm-session' })
+  assert.deepEqual(panel.task_views.map(view => view.id), ['W0002'])
+})
+
+test('saved task views validate filters, limits and primary PM ownership', async (t) => {
+  const { root, store } = await makeStore(t)
+  const invalidArgs = (error) => error instanceof TeamError && error.code === 'INVALID_ARGS'
+  await assert.rejects(() => store.saveTaskView({ sessionId: 'pm-session', name: '   ' }), invalidArgs)
+  await assert.rejects(() => store.saveTaskView({ sessionId: 'pm-session', name: 'x', layout: 'kanban' }), invalidArgs)
+  await assert.rejects(
+    () => store.saveTaskView({ sessionId: 'pm-session', name: 'x', filters: { status: 'done' } }),
+    invalidArgs,
+  )
+  await assert.rejects(
+    () => store.saveTaskView({ sessionId: 'pm-session', name: 'x', filters: { type: 'story' } }),
+    invalidArgs,
+  )
+  await assert.rejects(
+    () => store.saveTaskView({ sessionId: 'pm-session', name: 'x', filters: { label: 'x'.repeat(41) } }),
+    invalidArgs,
+  )
+  await assert.rejects(
+    () => store.saveTaskView({ sessionId: 'pm-session', name: 'x', filters: { query: 5 } }),
+    invalidArgs,
+  )
+  await assert.rejects(
+    () => store.saveTaskView({ sessionId: 'other-session', name: 'x' }),
+    (error) => error instanceof TeamError && error.code === 'NOT_PRIMARY_PM',
+  )
+  await assert.rejects(
+    () => store.deleteTaskView({ sessionId: 'pm-session', view_id: 'W0009' }),
+    (error) => error instanceof TeamError && error.code === 'TASK_VIEW_NOT_FOUND',
+  )
+  await assert.rejects(
+    () => store.deleteTaskView({ sessionId: 'pm-session', view_id: 'bad-id' }),
+    invalidArgs,
+  )
+  let panel = await store.panelSnapshot({ sessionId: 'pm-session' })
+  assert.deepEqual(panel.task_views, [])
+
+  const full = Array.from({ length: 50 }, (_, index) => ({
+    id: `W${String(index + 1).padStart(4, '0')}`,
+    name: `View ${index + 1}`,
+    layout: 'list',
+    filters: { status: 'all', type: 'all', label: 'all', query: '' },
+  }))
+  await fs.writeFile(
+    path.join(root, '.super-team', 'task-views.json'),
+    JSON.stringify({ schemaVersion: 1, views: full }),
+    'utf8',
+  )
+  panel = await store.panelSnapshot({ sessionId: 'pm-session' })
+  assert.equal(panel.task_views.length, 50)
+  await assert.rejects(
+    () => store.saveTaskView({ sessionId: 'pm-session', name: 'Overflow' }),
+    (error) => error instanceof TeamError && error.code === 'TASK_VIEW_LIMIT',
+  )
+})
+
+test('reading an uninitialized workspace does not create a ledger for task views', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-task-views-empty-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const store = new TeamStore(root)
+  const panel = await store.panelSnapshot({ sessionId: 'reader' })
+  assert.equal(panel.initialized, false)
+  assert.equal('task_views' in panel, false)
+  await assert.rejects(() => fs.access(path.join(root, '.super-team')))
+})

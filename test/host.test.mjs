@@ -408,6 +408,58 @@ test('Host ticket detail is read-only and only the primary PM can add comments',
   assert.equal(after.value.comments[0].author, 'pm')
 })
 
+test('Host task view RPCs persist saved views for the primary PM and expose them to global reads', async (t) => {
+  const host = await makeHost(t)
+  host.addWorkspace('ws-a', host.root, 'Team A')
+  await host.store.status({ sessionId: 'session-pm-a' })
+
+  const denied = await host.call('saveTaskView', {
+    sessionId: 'session-pm-b',
+    name: 'Secondary view',
+    layout: 'board',
+    filters: { status: 'all', type: 'all', label: 'all', query: '' },
+  })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'superteam/not-primary-pm')
+
+  const saved = await host.call('saveTaskView', {
+    sessionId: 'session-pm-a',
+    name: 'My board',
+    layout: 'board',
+    filters: { status: 'needs_human', type: 'bug', label: 'ui', query: 'crash' },
+  })
+  assert.equal(saved.ok, true)
+  assert.equal(saved.value.view.id, 'W0001')
+  assert.equal(saved.value.view.layout, 'board')
+
+  const panel = await host.call('getPanel', { sessionId: 'session-pm-a' })
+  assert.equal(panel.ok, true)
+  assert.equal(panel.value.task_views.length, 1)
+  assert.equal(panel.value.task_views[0].name, 'My board')
+  const team = await host.call('getTeam', { workspace_id: 'ws-a' })
+  assert.equal(team.ok, true)
+  assert.equal(team.value.task_views[0].filters.status, 'needs_human')
+  assert.equal(team.value.task_views[0].filters.type, 'bug')
+
+  const invalid = await host.call('saveTaskView', {
+    sessionId: 'session-pm-a',
+    name: 'Bad layout',
+    layout: 'grid',
+  })
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.error.code, 'superteam/invalid-args')
+
+  const deniedDelete = await host.call('deleteTaskView', { sessionId: 'session-pm-b', view_id: 'W0001' })
+  assert.equal(deniedDelete.ok, false)
+  assert.equal(deniedDelete.error.code, 'superteam/not-primary-pm')
+
+  const deleted = await host.call('deleteTaskView', { sessionId: 'session-pm-a', view_id: 'W0001' })
+  assert.equal(deleted.ok, true)
+  assert.equal(deleted.value.deleted, 'W0001')
+  const after = await host.call('getPanel', { sessionId: 'session-pm-a' })
+  assert.deepEqual(after.value.task_views, [])
+})
+
 test('Host deleteRole applies existing preset and PM permissions and returns the updated panel', async (t) => {
   const host = await makeHost(t)
   await host.store.status({ sessionId: 'session-pm-a' })
