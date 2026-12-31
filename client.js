@@ -222,6 +222,7 @@ window.__ModuleLoader__.load({
       viewNameRequired: '请先填写视图名称',
       boardColumnEmpty: '暂无工单',
       viewActionFailed: '视图操作失败：',
+      hostRestartRequired: '正在运行的 Host 插件代码尚未更新：标签/严重级等字段、工单详情、评论与保存视图暂不可用。请重启 DSH 后再打开；账本数据不受影响。',
       records: '工作记录',
       memory: '长期记忆',
       activity: '活动摘要',
@@ -665,6 +666,7 @@ window.__ModuleLoader__.load({
       viewNameRequired: 'Enter a name for the view first',
       boardColumnEmpty: 'No tickets',
       viewActionFailed: 'View action failed: ',
+      hostRestartRequired: 'The running Host plugin is still on older code: labels/severity, ticket details, comments and saved views are unavailable until DSH restarts. Ledger data is unaffected.',
       records: 'Work records',
       memory: 'Long-term memory',
       activity: 'Activity summary',
@@ -1614,6 +1616,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         return result.value
       }
 
+      function friendlyHostError(message, t) {
+        const text = String(message ?? '')
+        if (/unknown superteam panel endpoint|is not a function/i.test(text)) return t('hostRestartRequired')
+        return text
+      }
+
       function roleDisplayName(role) {
         if (!role) return '-'
         return role.codename ? `${role.codename}（${role.name}）` : role.name
@@ -2109,7 +2117,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             if (!aliveRef.current || seq !== loadSeqRef.current) return
             setDetail(result)
           } catch (err) {
-            if (aliveRef.current && seq === loadSeqRef.current) setError(err instanceof Error ? err.message : String(err))
+            if (aliveRef.current && seq === loadSeqRef.current) {
+              setError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
+            }
           } finally {
             if (aliveRef.current && seq === loadSeqRef.current) setLoading(false)
           }
@@ -2147,7 +2157,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             setNotice(t('ticketCommentAdded'))
             await load()
           } catch (err) {
-            if (aliveRef.current) setError(err instanceof Error ? err.message : String(err))
+            if (aliveRef.current) setError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
           } finally {
             if (aliveRef.current) setPosting(false)
           }
@@ -3798,7 +3808,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             await load()
           } catch (err) {
             if (currentSessionRef.current === requestSession) {
-              setTaskViewError(`${t('viewActionFailed')}${err instanceof Error ? err.message : String(err)}`)
+              setTaskViewError(`${t('viewActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
             }
           } finally {
             if (currentSessionRef.current === requestSession) setTaskViewBusy(false)
@@ -3820,7 +3830,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             await load()
           } catch (err) {
             if (currentSessionRef.current === requestSession) {
-              setTaskViewError(`${t('viewActionFailed')}${err instanceof Error ? err.message : String(err)}`)
+              setTaskViewError(`${t('viewActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
             }
           } finally {
             if (currentSessionRef.current === requestSession) setTaskViewBusy(false)
@@ -4624,6 +4634,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: clearTaskFilters }, t('clearFilters'))
               : null)
           const taskViews = Array.isArray(data?.task_views) ? data.task_views : []
+          const hostStale = !Array.isArray(data?.task_views)
+          const viewWritable = canWrite && !hostStale
           const selectedView = selectedViewId ? taskViews.find(view => view.id === selectedViewId) ?? null : null
           const viewBar = h('div', { key: 'view-bar', className: 'st-task-views' },
             h('div', { className: 'st-view-switch', role: 'group', 'aria-label': t('taskLayoutLabel') },
@@ -4648,7 +4660,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               },
                 h('option', { value: '' }, taskViews.length > 0 ? t('savedViewsPlaceholder') : t('savedViewsEmpty')),
                 ...taskViews.map(view => h('option', { key: view.id, value: view.id }, view.name)))),
-            canWrite
+            viewWritable
               ? h('label', { className: 'st-view-name' },
                   h('span', { className: 'st-sr-only' }, t('viewNameLabel')),
                   h('input', {
@@ -4660,7 +4672,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     onChange: (event) => setTaskViewName(event.target.value),
                   }))
               : null,
-            canWrite
+            viewWritable
               ? h('button', {
                   type: 'button',
                   className: 'st-btn st-btn--secondary st-btn--sm',
@@ -4668,7 +4680,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   onClick: () => { void saveCurrentView() },
                 }, taskViewBusy ? t('savingView') : t('saveView'))
               : null,
-            canWrite && selectedView
+            viewWritable && selectedView
               ? h('button', {
                   type: 'button',
                   className: 'st-btn st-btn--ghost st-btn--sm',
@@ -4715,6 +4727,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             h('div', { key: 'list-head', className: 'st-section-head' },
               h('h3', { className: 'st-section-title' }, h(Icon, { name: 'list', size: 16 }), t('taskQueue')),
               h('span', { className: 'st-muted' }, countLabel)),
+            hostStale ? banner('warn', 'alert', t('hostRestartRequired'), 'host-stale') : null,
             toolbar,
             viewBar,
             viewStatus,
@@ -7238,6 +7251,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: clearTaskFilters }, t('clearFilters'))
               : null)
           const taskViews = Array.isArray(team?.task_views) ? team.task_views : []
+          const hostStale = !Array.isArray(team?.task_views)
           const selectedView = selectedViewId ? taskViews.find(view => view.id === selectedViewId) ?? null : null
           const viewBar = h('div', { key: 'view-bar', className: 'st-task-views' },
             h('div', { className: 'st-view-switch', role: 'group', 'aria-label': t('taskLayoutLabel') },
@@ -7298,6 +7312,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             h('div', { key: 'list-head', className: 'st-section-head' },
               h('h3', { className: 'st-section-title' }, h(Icon, { name: 'list', size: 16 }), t('taskQueue')),
               h('span', { className: 'st-muted' }, countLabel)),
+            hostStale
+              ? h('div', { key: 'host-stale', className: 'st-banner st-banner--warn', role: 'status' },
+                  h(Icon, { name: 'alert', size: 15 }),
+                  h('span', {}, t('hostRestartRequired')))
+              : null,
             toolbar,
             viewBar,
             viewStatus,

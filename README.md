@@ -60,7 +60,7 @@ dsh plugin --profile <你的profile名> add github:yuyuaqwq/dsh-super-agent-team
 
 > 本包零运行时依赖，无需构建，也不需要 `npm install`。
 > Desktop 的 `desktop` profile 由 Electron 独占管理；在 Plugins 页面安装，不要强行用 CLI 改它。
-> 安装或更新后，新会话预设与浏览器面板代码在 DSH 重启后加载。若新会话预设列表还没出现「超级团队」，退出并重新打开一次 DSH。
+> 安装或更新后，请完全退出并重新打开 DSH：Host RPC、会话预设和浏览器面板都以重启后加载的代码为准。实测桌面 profile 中以 `link:` 安装的本包，其 Host 行在更新后会由插件管理器报告 `restart-required`（`unmanaged-plugin`），运行中的旧进程不会自动切换到新 RPC；如果任务页提示「正在运行的 Host 插件代码尚未更新」，重启 DSH 即可。若新会话预设列表还没出现「超级团队」，也请重新打开一次 DSH。
 
 ### 左侧全局「超级团队」页
 
@@ -482,7 +482,7 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，用 `supertea
 https://github.com/yuyuaqwq/dsh-super-agent-team
 ```
 
-发布前运行检查。当前共 **137 项测试**，覆盖账本与状态机（32 项）、Host RPC 与面板操作（35 项，含直聊忙碌拦截/留言、代号/唤醒/强制拉会、PM 子代理中断、旧空白直聊补开场、多岗位会议与强制中断、快速创建团队、直聊岗位模型与错误 preset 重建、已归档直聊自动重建、投影缓存用量与延迟用量测试）、长期值班（5 项）、实际派发入口（4 项，含 PM worker 控制与收束、任务修订号工具契约）、客户端静态检查（22 项，含代号/自主唤醒/直聊忙碌弹窗、侧栏直聊守卫、多岗位会议弹窗、快速创建入口、错误 preset 修复后打开新会话、首屏与后台用量合并）、模板库 / 套用计划 / PM 模板工具（10 项）、岗位直聊存储 / worker 工具 / 预设注册（3 项）、任务修订/CAS、任务编辑、存储拆分、索引、旧账本迁移（5 项）、代号/留言/岗位席位/Host 条件唤醒/worker 工具边界与 session 指标聚合（6 项），以及真实 git 仓库上的并行 worktree、容量、角色配额、任务依赖、写范围锁、资源锁、串行集成回归、冲突处理、自主席位并行、任务/步骤模型覆盖、worker 控制、租约续期/过期、worker 预算、任务记忆筛选、基线证据绑定和 PM subagent cwd 检查（15 项，含面板读取不触发 git 就绪探测）：
+发布前运行检查。截至 2026-12-31 共 **167 项测试全部通过**，覆盖账本与状态机、自主迭代与版本队列、工单字段/评论/关闭重开、任务详情与保存视图、Host RPC 与面板操作、长期值班、模板、直聊与会议、岗位自主唤醒、任务存储与迁移，以及真实临时 git 仓库上的并行/集成/模型覆盖/预算/租约测试；更细的旧分项见下方历史验证记录：
 
 ```bash
 npm run check
@@ -507,6 +507,8 @@ git push
 稳定能力在 Windows + DSH `0.4.0-rc.1` 上验证过；v0.4 面板与全局页已在 Windows + DSH `0.4.0-rc.2` 上验证：
 
 - 当前 137 项测试逐文件运行全过（含 22 项客户端静态检查）；Host RPC 覆盖未初始化读取、绑定、快速创建团队、岗位模型保存、副会话拒绝写入、错误预设拒绝绑定、接管确认与迁移、值班启用/暂停/恢复/取消，以及按工作区列出团队、读取团队快照与岗位详情、损坏账本隔离和只读边界；模板测试覆盖六个内置模板（含快速修复两岗与研究单岗）、自定义模板库增删改查/坏文件隔离、无任务替换/有任务合并、模型保留/回退、任务引用保护、模板 RPC 权限边界与 PM 模板工具；岗位直聊测试覆盖绑定持久化/PM 角色保护/同会话冲突、worker 直聊工具读取共享记录与活动 worker、只写自己记忆不改任务状态、未绑定 worker 拒绝，以及 DSH 预设数量仍为两个；新增测试覆盖：代号自动生成/显式唯一/标题同步/旧值回退、自主唤醒必须先有直聊席位、工作中禁止新建直聊与留言队列的读取消费、PM 无法代领/代完成自主步骤、worker 仅能为绑定席位 claim/complete、Host 只对可执行步骤唤醒且空转不唤醒、强制拉会确认/账本转 `needs_human`/取消 seat 或 PM worker 子代理/迟到完成被拒/会后 resume 重试、旧空白直聊补开场一次、多岗位会议并行发言/写记录/通知 PM/强制中断确认/容量与部分失败、直聊绑定/既有 worker 直聊应用岗位模型、错误 preset 自动重建并改绑、已归档直聊自动重建、延迟用量与投影缓存归属旧 worker；存储测试覆盖任务元数据/追加历史/派生结果、任务修订号 CAS 与 `task_update`、岗位会话与记忆索引、记忆版本上限、旧账本 dry-run 与迁移、集成产物外置、事件按月拆分和结果重放校验、v2→v3 任务升级；并行测试使用真实临时 git 仓库，覆盖独立 worktree/分支、容量上限、未集成任务对主线不可见、写范围锁、tester 资源锁、回归失败不改主线并自动回到同一分支重做、修复后集成成功、合并冲突保留任务分支并进入 `needs_human`、集成回归等待另一个 serial 步骤完成（`RESOURCE_LOCKED`）、两个自主席位并行领取/完成、非 git 回退串行、缺少回归命令拒绝开启并行，以及 PM `subagent` 启动参数把 cwd 设为任务 worktree；本轮新增覆盖角色配额 `ROLE_CAPACITY`、任务依赖 `DEPENDENCIES_PENDING`、步骤/角色模型覆盖在 claim/dispatch/status 中生效、worker 控制 `status/heartbeat/steer/stop/retry` 与主 PM 权限、证据 `base_commit` 绑定到历史/角色记录/集成结果、租约续期/过期回收、任务预算写入工作包并触发一次性 Host 收束告警、任务 `memory_filter` 只筛工作包摘录而 handoff 保留完整岗位记忆、DSH session 模型 step/工具调用/token 指标聚合、交付成功移除已集成 worktree 但保留分支，以及 `panelSnapshot` 不触发 git 就绪探测；
+- 截至 2026-12-31，`npm run check` 全量 **167 项测试全部通过**（含 24 项客户端静态断言、任务视图 `task-views.test.mjs` 3 项、Host 任务视图 RPC 与工单/自主迭代覆盖，以及真实临时 git 仓库的并行测试）；以下逐项记录中出现的旧数量（如 137 项）是当时里程碑的历史快照。下方「本轮新增覆盖」段落保留当时的并行/存储细节；
+- 最新真机界面验收（2026-12-31）：在 Desktop 的 `desktop` profile（已通过 `link:` 启用本包）里实际通过超级团队面板点击「快速创建团队」，创建并绑定 `PM · dsh-super-agent-team`；把 6 个不同状态/类型/标签的工单写入账本后，在会话面板与全局页均实际点击「列表 / 看板」，观察到七个状态列（待开始 3 / 进行中 0 / 正在交付 0 / 待交付 0 / 待你决定 1 / 已交付 1 / 已取消 1）以及任务的「详情」按钮；全局页按设计只读，面板显示「已保存视图」「视图名称」「保存视图」「看板」等新控件。运行中的 Host 进程启动于本次代码更新之前，实际保存视图时返回 `unknown Superteam panel endpoint: saveTaskView`，打开详情时返回 `store.ticketDetail is not a function`；插件管理器对 Host 行报告 `restart-required`（`unmanaged-plugin`）。因此本轮新增 RPC（保存/删除视图、详情读取、评论写入）在真实界面中的点击验收，以及标签/严重级元数据的新 Host 渲染，需在重启 DSH 后进行；当前由 `test/task-views.test.mjs`、`test/host.test.mjs`、`test/ticket.test.mjs` 覆盖数据层与 Host 层行为。客户端已增加 Host 未更新提示与友好错误文案（`hostRestartRequired`），重启后提示会自动消失。
 - 当前 Desktop 界面中已观察到「超级团队配置」输入框入口，`conversation.composer.dock` 的实时 slot occupant 为 `superteam-panel`；
 - 当前 Desktop 实时 slot 中 `sidebar.panellist / superteam / order 60` 与 `main / superteam` 均为 active occupant；已通过 UI 自动化实际点击打开全局页，验证了「mygame」项目的数据读取、四个主分区、岗位详情的记录/记忆页签、任务搜索/清除筛选以及刷新，并在验证后切回当前会话；
 - 当前 Desktop 中实际打开「mygame」主 PM 会话的超级团队配置面板并进入「策划 / 架构」编辑表单：模型下拉从 DSH 模型目录列出已配置路由并按提供方分组，当前模型正常选中；改选另一模型后，推理强度下拉更新为该模型的 Off / Low / High / Max 选项。随后取消编辑并关闭面板，没有保存或修改配置；
