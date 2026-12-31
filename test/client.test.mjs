@@ -642,6 +642,8 @@ test('client offers safe board move actions with drag and a keyboard menu', () =
   assert.match(source, /setTicketMove\(\{ task, action: move\.action, target: move\.target \}\)/)
   assert.match(source, /onDragStart:/)
   assert.match(source, /onDrop: canMoveTickets/)
+  assert.match(source, /event\.dataTransfer\.getData\('text\/plain'\)/)
+  assert.match(source, /boardTaskById\.get\(draggedId \|\| dragTicketId\)/)
   assert.match(source, /className: 'st-board-move'/)
   assert.match(source, /ticketMoveInvalid/)
   assert.match(source, /if \(ticketMove\) return/)

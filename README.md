@@ -528,6 +528,6 @@ git push
 - 真实模型验证（v0.3）：通过 PM 对话调用 `superteam_role_config` 把 `planner` 改名为“主策划”并设定模型 `commandcode / moonshotai/Kimi-K3.2-Flash`；数值岗 `balance` 存在。随后运行一个仅 `planner` 步骤的任务：PM 会话仍使用 DeepSeek 模型，策划子代理会话的模型记录为 `commandcode / moonshotai/Kimi-K3.2-Flash`；子代理完成后 PM 自动被唤醒并完成交付；
 - 开发/测试各自的经验分别写入自己的工作记忆，且下一个开发任务的工作包中能看到开发自己的旧记忆。
 
-- 看板状态流转与视图排序（2026-12-31）：新增 `ticketTransition`（`close` / `reopen` / `escalate` / `resume`）与 `moveTaskView` Host RPC、面板看板拖动与「移动到…」菜单、关闭原因/提问/回答对话框以及保存视图上移/下移；`npm run check` 全量 172 项通过，覆盖主 PM 权限、revision CAS、视图重排与客户端断言。该批新增的 Host RPC 需再次重启 DSH 后才会加载，真实界面点验收待重启后补记；全局页继续只读。
+- 看板状态流转与视图排序（2026-12-31）：新增 `ticketTransition`（`close` / `reopen` / `escalate` / `resume`）与 `moveTaskView` Host RPC、面板看板拖动与「移动到…」菜单、关闭原因/提问/回答对话框以及保存视图上移/下移；`npm run check` 全量 172 项通过，覆盖主 PM 权限、revision CAS、视图重排与客户端断言。完全重启 DSH 后完成真机验收：7 个工单的面板看板上出现 6 个安全移动菜单（已交付 T0006 无菜单），T0004 只有「移动到 待交付」，T0007 重开目标是待你决定；实际通过菜单把 T0001 升级为待决定（问题与两个选项落盘）、点选项回答后回到待开始；T0004 回答 CSV 后进入待交付；T0002 关闭时未选原因被拦截，选「不修复」后关闭并重新打开回待开始；T0007 重新打开后原问题恢复为待你决定；Esc 只关移动弹窗、面板保持打开。保存视图上移/下移后 UI 与 `.super-team/task-views.json` 顺序一致，边界按钮禁用；全局页看板只读，无移动菜单与排序控件。限制：当前 CUA 运行环境无截图能力，窗口定向拖拽未能触发 Chromium 原生 HTML5 拖拽，指针拖拽手势未能在本轮自动化中证实；菜单路径和落盘状态已实际验证，拖拽处理器（含快速投放读取 dataTransfer 的竞态修复）与安全流转矩阵由 `test/client.test.mjs`、`test/board-moves.test.mjs` 覆盖。
 
 更详细的设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。

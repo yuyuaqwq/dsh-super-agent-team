@@ -5156,14 +5156,20 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 : null)
           }
           const handleBoardDragOver = (event) => {
-            if (!canMoveTickets || !dragTicketId) return
+            if (!canMoveTickets) return
             event.preventDefault()
             if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
           }
           const handleBoardDrop = (event, target) => {
             if (!canMoveTickets) return
             event.preventDefault()
-            const task = boardTaskById.get(dragTicketId)
+            let draggedId = ''
+            try {
+              draggedId = event.dataTransfer ? event.dataTransfer.getData('text/plain') : ''
+            } catch (error) {
+              draggedId = ''
+            }
+            const task = boardTaskById.get(draggedId || dragTicketId)
             setDragTicketId(null)
             if (!task || task.status === target) return
             const move = ticketMovesFor(task).find(item => item.target === target)
