@@ -35,13 +35,18 @@ const moves = task => [...ticketMovesFor(task)].map(move => `${move.action}:${mo
 test('board move rules expose only safe ticket transitions', () => {
   assert.deepEqual(moves(null), [])
   assert.deepEqual(moves({ status: 'pending' }), ['escalate:needs_human', 'close:cancelled'])
-  assert.deepEqual(moves({ status: 'pending', version_id: 'V0001' }), ['escalate:needs_human'])
+  assert.deepEqual(moves({ status: 'pending', version_id: 'V0001' }), ['escalate:needs_human', 'close:cancelled'])
+  assert.deepEqual(moves({ status: 'pending', version_id: 'V0001', version_gate: true }), ['escalate:needs_human'])
   assert.deepEqual(
     moves({ status: 'needs_human', gate_resume_status: 'pending' }),
     ['resume:pending', 'close:cancelled'],
   )
   assert.deepEqual(
     moves({ status: 'needs_human', gate_resume_status: 'pending', version_id: 'V0001' }),
+    ['resume:pending', 'close:cancelled'],
+  )
+  assert.deepEqual(
+    moves({ status: 'needs_human', gate_resume_status: 'pending', version_id: 'V0001', version_gate: true }),
     ['resume:pending'],
   )
   assert.deepEqual(

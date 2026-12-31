@@ -57,7 +57,7 @@ test('main PM panel orders workflow tabs first and uses the 工单 label', () =>
   assert.match(overview, /st-stat-grid st-overview-stats/)
 })
 
-test('version tab is a plan workbench with requirement table and pending release approval', () => {
+test('version tab is a ticket-reference workbench with ticket picker and pending release approval', () => {
   const body = extractFunction('renderVersions')
   for (const expected of [
     'versionsTitle',
@@ -71,34 +71,35 @@ test('version tab is a plan workbench with requirement table and pending release
     'loadVersions',
     'versionPlanCreate',
     'versionPlanEdit',
-    'versionItemAdd',
-    'versionItemRemove',
-    'versionItemRequirement',
-    'versionItemTicket',
-    'versionItemStatus',
-    'versionItemRoles',
-    'versionItemPriority',
+    'versionTicketPickerTitle',
+    'versionTicketRemove',
+    'versionTicketColumnTicket',
+    'versionTicketColumnStatus',
+    'versionTicketColumnAssignee',
+    'versionTicketFlow',
     'versionActivate',
     'versionCancelPlan',
     'st-version-row',
     'st-version-item-row',
-    'stepsEditor',
     'versionActivatePausedHint',
+    'versionActivateEmptyHint',
+    'ticketTypeText',
   ]) assert.ok(body.includes(expected), `renderVersions should include ${expected}`)
   assert.match(body, /const pendingApproval = isPrimary && version\.status === 'release_ready' && approvalInfo\.requiresApproval && approvalInfo\.approval === 'pending'/)
   assert.match(body, /const canManage = isPrimary && canWrite && isPlanned/)
   assert.match(body, /const versionListSection = h\('section', \{ key: 'version-list-section', className: 'st-card' \}/)
-  assert.match(body, /const itemRows = itemsOfVersion\.map\(item => \{/)
-  assert.match(body, /versionItemRemoveConfirmTitle/)
+  assert.match(body, /const ticketRows = ticketsOfVersion\.map\(ticket => \{/)
+  assert.match(body, /versionTicketRemoveConfirmTitle/)
+  assert.match(body, /versionTicketPickerOpen/)
+  assert.match(body, /const selectableTickets = canManage && versionTicketPickerOpen/)
   assert.match(source, /call\('getVersions', \{ sessionId \}\)/)
   assert.match(source, /call\('approveVersionRelease', \{[\s\S]*?version_id: version\.id,[\s\S]*?expected_revision: version\.revision/)
   assert.match(source, /activeTab !== 'versions'\) return[\s\S]*?void loadVersions\(\)/)
   assert.match(source, /call\('versionAction', \{ sessionId, action, \.\.\.payload \}\)/)
-  assert.match(source, /setVersionsError\(t\('versionItemRequired'\)\)/)
-  for (const handler of ['createVersionPlan', 'saveVersionPlanEdit', 'saveVersionItem', 'removeVersionItem', 'activateVersionPlan', 'cancelVersionPlan']) {
+  for (const handler of ['createVersionPlan', 'saveVersionPlanEdit', 'addVersionTickets', 'removeVersionTicket', 'activateVersionPlan', 'cancelVersionPlan']) {
     assert.match(source, new RegExp(`async function ${handler}\\(`), `${handler} should exist`)
   }
-  assert.match(source, /versionActionRequest\('update_plan', \{[\s\S]*?expected_revision: version\.revision[\s\S]*?items: nextItems\.map\(versionItemPayload\)/)
+  assert.match(source, /versionActionRequest\('update_plan', \{[\s\S]*?expected_revision: version\.revision,[\s\S]*?ticket_ids: nextIds,/)
   assert.match(source, /versionActionRequest\('activate', \{[\s\S]*?version_id: version\.id,[\s\S]*?expected_revision: version\.revision/)
   assert.match(source, /versionActionRequest\('cancel', \{[\s\S]*?version_id: version\.id,[\s\S]*?reason: t\('versionCancelPlanReason'\)/)
   const meta = extractFunction('ticketMetaItems')
@@ -145,4 +146,33 @@ test('ticket workbench groups controls, compacts stats and moves field managemen
   assert.doesNotMatch(source, /\.st-task-scroll\{max-height:400px/)
   assert.doesNotMatch(source, /className: 'st-form-card st-field-manager'/)
   assert.match(source, /h\('section', \{ key: 'ticket-controls', className: 'st-ticket-controls' \},\s*\n\s+toolbar,\s*\n\s+fieldFilterPanel,\s*\n\s+viewBar,\s*\n\s+sharedBar,\s*\n\s+viewStatus\),\s*\n\s+list,\s*\n\s+renderTicketFieldManager\(\),/)
+})
+
+test('client exposes unified ticket creation, configurable types, assignee filters and role inboxes', () => {
+  assert.match(source, /function renderTicketCreateForm\(/)
+  assert.match(source, /function renderTicketTypeManager\(/)
+  assert.match(source, /call\('createTicket', payload\)/)
+  assert.match(source, /call\('saveTicketType', \{/)
+  assert.match(source, /call\('deleteTicketType', \{ sessionId, key \}\)/)
+  assert.match(source, /taskAssigneeFilter/)
+  assert.match(source, /taskReporterFilter/)
+  assert.match(source, /typeDefs = ticketTypeDefinitions\.map\(type => type\.key\)/)
+  const typeText = extractFunction('ticketTypeText')
+  assert.match(typeText, /definition\?\.label/)
+  const overview = extractFunction('renderDetailOverview')
+  assert.match(overview, /activity\.assigned_tickets/)
+  assert.match(overview, /activity\.reported_tickets/)
+  assert.match(source, /ticketMyTickets: '名下工单'/)
+  assert.match(source, /ticketTypeManager: '工单类型'/)
+})
+
+test('template drafts and previews preserve and compare ticket types', () => {
+  const fromCurrent = extractFunction('startTemplateDraftFromCurrentTeam')
+  assert.match(fromCurrent, /ticket_types: Array\.isArray\(data\.ticket_types\) \? structuredClone\(data\.ticket_types\) : \[\]/)
+  const fromTemplate = extractFunction('startTemplateDraftFromTemplate')
+  assert.match(fromTemplate, /ticket_types: Array\.isArray\(template\.ticket_types\) \? structuredClone\(template\.ticket_types\) : \[\]/)
+  assert.match(source, /const draftTicketTypes = Array\.isArray\(templateDraft\.ticket_types\)/)
+  assert.match(source, /ticket_types: draftTicketTypes/)
+  assert.match(source, /templateTicketTypesAdded/)
+  assert.match(source, /preview\.ticket_types_updated/)
 })

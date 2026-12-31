@@ -35,50 +35,14 @@ function toolOutput() {
   }
 }
 
-const versionItemSchema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['id', 'title', 'objective', 'acceptance'],
-  properties: {
-    id: stringParam('Stable item id within this version, for example I1.'),
-    title: stringParam('Short item title.'),
-    objective: stringParam('What this item must achieve.'),
-    acceptance: stringParam('Concrete checkable acceptance criteria for this item.'),
-    priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'Item priority; defaults to normal.' },
-    origin: { type: 'string', enum: ['user', 'pm'], description: 'Who proposed this item; defaults to the version origin.' },
-    steps: { type: 'array', items: { type: 'string' }, description: 'Optional ordered role ids for this item task; defaults to the team default flow.' },
-    write_scopes: { type: 'array', items: { type: 'string' }, description: 'Optional workspace-relative write scopes for the item task.' },
-    depends_on_items: { type: 'array', items: { type: 'string' }, description: 'Other item ids in this version that must be delivered before this task can be claimed.' },
-    budget: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        max_steps: { type: 'integer', minimum: 1, maximum: 200 },
-        soft_minutes: { type: 'integer', minimum: 1, maximum: 1440 },
-        max_output_chars: { type: 'integer', minimum: 200, maximum: 20000 },
-      },
-    },
-    model_overrides: {
-      type: 'object',
-      additionalProperties: {
-        type: 'object',
-        properties: {
-          provider: stringParam('DSH model provider route.'),
-          model: stringParam('Exact model id.'),
-          reasoning_effort: stringParam('Optional reasoning effort.'),
-        },
-        required: ['provider', 'model'],
-        additionalProperties: false,
-      },
-    },
-    memory_filter: { type: 'array', items: { type: 'string' }, description: 'Optional memory keywords for the item task.' },
-  },
-}
-
 const ticketTypeParam = {
   type: 'string',
-  enum: ['feature', 'bug', 'task', 'research', 'chore', 'epic'],
-  description: 'Work-item type: feature, bug, task, research, chore, or epic. Defaults to task when omitted.',
+  description: 'Work-item type key configured for this project (built-in keys feature, bug, task, research, chore, epic or a project custom key). Defaults to task when omitted. When steps are omitted, the selected type default workflow is used.',
+}
+
+const reporterRoleParam = {
+  type: 'string',
+  description: 'Optional reporter role id (for example planner or tester); defaults to pm when the primary PM creates the ticket.',
 }
 
 const ticketSeverityParam = {
@@ -272,6 +236,7 @@ function summarizeTemplate(template) {
       assignable: role.assignable,
     })),
     default_steps: [...template.default_steps],
+    ticket_types: structuredClone(template.ticket_types ?? []),
   }
 }
 
@@ -503,9 +468,9 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_version',
-      description: 'Manage planned versions above the task ledger. A version contains items; activating it materializes exactly one normal task per item (Host does this; do not use superteam_task_create for version items). When every item is delivered the Host auto-creates one release-gate task; its delivery makes the version release_ready. release records the final report and marks the version released (this is NOT push/deploy). Actions: list/get are read-only; create/update_plan/activate/approve_release/cancel are user-requested writes; release and activation may also be invoked by the PM tick only when iteration.next_action explicitly asks for it and the grant is active. approve_release requires the user to have explicitly approved. Keep scope changes out of an active version: new ideas go to a planned next version.',
+      description: 'Manage planned versions above the single ticket ledger. A version references real existing tickets through ticket_ids; create those requirement/bug/task tickets first with superteam_task_create (or a role submits them), then reference their T ids here. Activating a version does not create or copy tickets; it starts the referenced tickets under the version policy. When every referenced ticket is delivered the Host auto-creates one release-gate ticket; its delivery makes the version release_ready. release records the final report and marks the version released (this is NOT push/deploy). Cancelling a version only detaches its referenced tickets and cancels an unfinished gate; it does not cancel ordinary tickets. Actions: list/get are read-only; create/update_plan/activate/approve_release/cancel are user-requested writes; release and activation may also be invoked by the PM tick only when iteration.next_action explicitly asks for it and the grant is active. approve_release requires the user to have explicitly approved. Keep changes to referenced tickets out of an active version unless the user asks; new scope goes to a planned next version.',
       parameters: objectSchema({
-        action: { type: 'string', enum: ['list', 'get', 'create', 'update_plan', 'activate', 'release', 'approve_release', 'cancel'], description: 'list/get = inspect; create/update_plan = edit a planned version; activate = start a planned version and materialize its tasks; release = finish a release_ready version (or request human approval); approve_release = record explicit user approval; cancel = cancel an unreleased version.' },
+        action: { type: 'string', enum: ['list', 'get', 'create', 'update_plan', 'activate', 'release', 'approve_release', 'cancel'], description: 'list/get = inspect; create/update_plan = edit a planned version and its ticket references; activate = start a planned version using its referenced tickets; release = finish a release_ready version (or request human approval); approve_release = record explicit user approval; cancel = cancel an unreleased version and detach its tickets.' },
         version_id: { type: 'string', description: 'Version id such as V0001.' },
         expected_revision: { type: 'integer', minimum: 1, description: 'Required for update_plan, activate, release, approve_release, and cancel; read it from the version or status.' },
         title: stringParam('Version title (create/update_plan).'),
@@ -514,7 +479,11 @@ export function apply(ctx, options = {}) {
         label: stringParam('Optional display label such as v0.5.'),
         target_at: stringParam('Optional ISO target date for display only; null clears it.'),
         origin: { type: 'string', enum: ['user', 'pm'], description: 'Who proposed the version. pm is allowed only in active goal_autonomous mode with an empty active/planned queue.' },
-        items: { type: 'array', items: versionItemSchema, description: 'Ordered version items. Each will become one task on activation.' },
+        ticket_ids: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Ordered ids of existing tickets (T0001 style) that belong to this version. Create real tickets first; activation will not create or copy tasks. A ticket can be added to a planned/active version only when it is not a gate ticket and not owned by another planned/active/unreleased version.',
+        },
         report: stringParam('Final release report in Markdown. Required when actually releasing; optional for the first approval-request call.'),
         reason: stringParam('Reason for cancelling a version.'),
       }, ['action']),
@@ -532,7 +501,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_ticket',
-      description: 'Operate on the human-facing ticket layer of a task: get/list tickets (including closed ones), append/read comments, close an ordinary ticket with a resolution, or reopen a ticket you closed. Ticket metadata (type, severity, labels, parent_id, relations) is set through superteam_task_create/update. Version-linked tasks are owned by the version workflow and cannot be closed/reopened here. close/reopen are user-requested decisions: do not close work just to avoid doing it, and never close an active task. Comments are append-only and never change task status; use a comment only for durable context, not progress chatter.',
+      description: 'Operate on the single unified ticket layer of the project: get/list tickets (including closed ones), append/read comments, close an ordinary ticket with a resolution, or reopen a ticket you closed. Ticket metadata (type, severity, labels, parent_id, relations, reporter_role) is set through superteam_task_create/update; type is validated against the project ticket type registry. assignee_role is derived from the current workflow step and advances automatically when a step completes; it is not a freely editable ticket field. Tickets referenced by a version are still ordinary tickets and can be closed/reopened unless they are the automatic release-gate ticket. close/reopen are user-requested decisions: do not close work just to avoid doing it, and never close an active task. Comments are append-only and never change task status; use a comment only for durable context, not progress chatter.',
       parameters: objectSchema({
         action: { type: 'string', enum: ['get', 'list', 'comment', 'comments', 'close', 'reopen'], description: 'get = read one ticket including closed state; list = filter tickets including closed ones; comment = append a note; comments = read notes; close = close a pending/waiting ordinary ticket with a resolution; reopen = reopen a ticket closed via close.' },
         task_id: stringParam('Task/ticket id such as T0001. Required for get/comment/comments/close/reopen; omit for list.'),
@@ -542,10 +511,12 @@ export function apply(ctx, options = {}) {
         limit: { type: 'integer', minimum: 1, maximum: 200, description: 'For action=comments or list: maximum items to return (default 50).' },
         offset: { type: 'integer', minimum: 0, description: 'For action=comments or list: item offset (default 0).' },
         status: { type: 'string', enum: ['open', 'closed', 'pending', 'active', 'ready_delivery', 'delivering', 'needs_human', 'delivered', 'cancelled'], description: 'For action=list: open, closed, or an exact task status.' },
-        type: { type: 'string', enum: ['feature', 'bug', 'task', 'research', 'chore', 'epic'], description: 'For action=list: filter by work-item type.' },
+        type: { type: 'string', description: 'For action=list: filter by a project ticket type key.' },
         label: stringParam('For action=list: exact label to filter by.'),
         parent_id: { type: 'string', description: 'For action=list: only children of this parent ticket.' },
         version_id: stringParam('For action=list: only tasks linked to this version id.'),
+        assignee_role: stringParam('For action=list: only tickets currently assigned to this role id.'),
+        reporter_role: stringParam('For action=list: only tickets reported by this role id.'),
       }, ['action']),
       run: async (store, args) => {
         if (args.action === 'get') return store.ticketGet(args)
@@ -576,8 +547,28 @@ export function apply(ctx, options = {}) {
       },
     }),
     makeTool(ctx, {
+      name: 'superteam_ticket_types',
+      description: 'Manage this project ticket type registry. Each type has a key, label, optional description, and an ordered default workflow of assignable role ids; creating a ticket of that type without explicit steps uses this workflow and starts with its first role as the assignee. Built-in types feature, bug, task, research, chore and epic are created for new projects, and team templates carry their own default type registry. save creates or updates one type by key (key is immutable); delete is rejected while any ticket uses that type and at least one type must remain. A team must have at least one ticket type. Ask the user before changing types that existing tickets rely on.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['list', 'save', 'delete'], description: 'list = read current project ticket types; save = create or update one type; delete = remove an unused type.' },
+        key: { type: 'string', description: 'For save/delete: stable type key (lowercase letter start, lowercase letters/digits/underscore/hyphen, at most 32 chars).' },
+        label: { type: 'string', description: 'For save: display label, 1-60 chars.' },
+        description: { type: 'string', description: 'For save: optional short description, at most 500 chars.' },
+        steps: { type: 'array', items: { type: 'string' }, description: 'For save: ordered assignable role ids used as the default workflow for new tickets of this type; defaults to the team workflow for new types.' },
+      }, ['action']),
+      run: async (store, args) => {
+        if (args.action === 'list') {
+          const snapshot = await store.panelSnapshot({})
+          return { ticket_types: snapshot.ticket_types ?? [] }
+        }
+        if (args.action === 'save') return store.saveTicketType(args)
+        if (args.action === 'delete') return store.deleteTicketType(args)
+        throw new TeamError('INVALID_ARGS', 'action must be list, save, or delete')
+      },
+    }),
+    makeTool(ctx, {
       name: 'superteam_task_create',
-      description: 'Add a task to the project team queue. In the same long-lived PM session the user may keep assigning new requests; each request becomes a task in the ledger with title, objective, concrete acceptance criteria, and optional ordered assignable role ids in steps. The default flow is planner -> developer -> tester -> auditor unless the project config overrides it. A goal argument, when supplied, updates the project goal. Ticket metadata can be supplied as type (feature/bug/task/research/chore/epic), severity, labels, parent_id, and informational relations; execution blocking remains depends_on. Custom field values can be supplied through custom_fields according to the definitions managed by superteam_ticket_fields. For parallel mode, write_scopes are required to be meaningful and become hard locks; include them when the user wants parallel work. depends_on can declare existing task ids that must be delivered first; model_overrides can select a faster model or lower reasoning for a role or a specific step of this task. The PM should delegate the work instead of implementing it itself.',
+      description: 'Add a ticket to the unified project ledger. Requirements, bugs, tasks, research and other project-defined types are all tickets. Each ticket has title, objective, concrete acceptance criteria, a type, a reporter (defaults to pm here), an assignee (initially the first role of its workflow), and an ordered assignable workflow. When steps are omitted, the selected type default workflow is used; otherwise the project default flow applies. A role seat can also submit a ticket itself through superteam_ticket_submit, which forces reporter to that role. A goal argument updates the project goal. Ticket metadata can be supplied as type, severity, labels, parent_id, reporter_role, and informational relations; execution blocking remains depends_on. Custom field values can be supplied through custom_fields according to superteam_ticket_fields. For parallel mode, write_scopes become hard locks. depends_on can declare any existing ticket ids that must be delivered first; model_overrides can select a model per role or step. The PM should delegate the work instead of implementing it itself.',
       parameters: objectSchema({
         title: stringParam('Short task title.'),
         objective: stringParam('What should be achieved and why.'),
@@ -589,6 +580,7 @@ export function apply(ctx, options = {}) {
         },
         priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'Task priority. Defaults to normal.' },
         type: ticketTypeParam,
+        reporter_role: reporterRoleParam,
         severity: ticketSeverityParam,
         labels: ticketLabelsParam,
         parent_id: ticketParentParam,
@@ -640,7 +632,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_task_update',
-      description: 'Edit one pending or needs_human ordinary task with compare-and-set protection. Version-linked tasks (task.version_id present) are frozen by the version plan and reject with VERSION_TASK_LOCKED. expected_revision is required; read it from superteam_status or the previous task tool. Only changed fields are applied. custom_fields is a partial patch keyed by field key: only supplied keys change and null clears a value, validated against the definitions managed by superteam_ticket_fields. steps can change only while the task is fresh (pending, no history, currentIndex=0); dependencies must exist, cannot reference the task itself, and must stay acyclic. Status transitions, claims, completions, delivery and worker control stay on their dedicated tools.',
+      description: 'Edit one pending or needs_human ticket with compare-and-set protection. Version-referenced tickets are ordinary tickets and remain editable here; only the automatic release-gate ticket is locked. expected_revision is required; read it from superteam_status or the previous task tool. Only changed fields are applied. custom_fields is a partial patch keyed by field key: only supplied keys change and null clears a value, validated against the definitions managed by superteam_ticket_fields. steps can change only while the ticket is fresh (pending, no history, currentIndex=0); dependencies must exist, cannot reference the ticket itself, and must stay acyclic. Status transitions, claims, completions, delivery and worker control stay on their dedicated tools.',
       parameters: objectSchema({
         task_id: stringParam('Task id to edit.'),
         expected_revision: revisionParam(),
@@ -654,6 +646,7 @@ export function apply(ctx, options = {}) {
         },
         priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'New priority.' },
         type: ticketTypeParam,
+        reporter_role: reporterRoleParam,
         severity: ticketSeverityParam,
         labels: ticketLabelsParam,
         parent_id: ticketParentParam,
@@ -878,6 +871,7 @@ export function apply(ctx, options = {}) {
               template: resolved.template,
               currentRoles: currentRolesFromSnapshot(snapshot),
               currentDefaultSteps: snapshot.default_steps ?? [],
+              currentTicketTypes: snapshot.ticket_types ?? [],
               tasks: snapshot.tasks ?? [],
             })
             const added = new Set(plan.roles_added)
@@ -898,6 +892,10 @@ export function apply(ctx, options = {}) {
               default_steps_before: plan.default_steps_before,
               default_steps_after: plan.default_steps_after,
               assignment_warnings: plan.assignment_warnings,
+              ticket_types_added: plan.ticket_types_added,
+              ticket_types_updated: plan.ticket_types_updated,
+              ticket_types_removed: plan.ticket_types_removed,
+              ticket_types_kept: plan.ticket_types_kept,
               model_fallbacks: modelFallbacks,
             }
           }
@@ -924,6 +922,7 @@ export function apply(ctx, options = {}) {
             description: args.description,
             roles: source.roles,
             default_steps: source.default_steps,
+            ...(source.ticket_types ? { ticket_types: source.ticket_types } : {}),
           })
           return { saved: true, template: summarizeTemplate(template) }
         }

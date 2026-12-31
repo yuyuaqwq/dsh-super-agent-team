@@ -1,6 +1,6 @@
 # 后续方向：从任务列表升级到成熟工单系统
 
-> 状态：第一至十批已落地（2027-01-01）：工单元数据、父子/关联关系、评论持久化、关闭/重开；任务详情（元数据/关系/评论/活动时间线）、主 PM 评论写入、类型/标签筛选；列表/看板切换与保存视图；看板安全状态流转与视图排序；工单自定义字段定义与任务值校验、展示；自定义字段筛选与保存视图联动；保存视图跨项目共享；独立版本发布页与全局页精简；工单页视觉整理与看板列高控制；版本工作台与工单-版本关联。模板/工作流差异与旧账本迁移仍待后续。
+> 状态：第一至十一批已落地（2027-01-01）：工单元数据、父子/关联关系、评论持久化、关闭/重开；任务详情（元数据/关系/评论/活动时间线）、主 PM 评论写入、类型/标签筛选；列表/看板切换与保存视图；看板安全状态流转与视图排序；工单自定义字段定义与任务值校验、展示；自定义字段筛选与保存视图联动；保存视图跨项目共享；独立版本发布页与全局页精简；工单页视觉整理与看板列高控制；版本工作台与工单-版本关联；统一工单模型（需求/Bug/任务同一种工单、可配置类型与模板类型、报告人/负责人、版本引用真实工单、岗位提交与名下工单）。模板/工作流差异与旧账本迁移仍待后续。
 > 记录日期：2026-12-31。
 > 来源：鱼鱼提出：任务系统要优化，加入版本等概念，参考成熟工单系统，而不是简单任务列表。
 
@@ -96,7 +96,7 @@
 - 验证：CUA 实测 mygame 首个工单的顶部边界从约 693px 提前到约 502px，看板长列高度从最高约 2682px 收敛到 674px；客户端热更新后已在实际 mygame 会话验证布局，未改动其账本数据。新增 1 项客户端布局结构测试；`npm run check` 全量 199 项通过。无截图的限制已写入验证记录。
 - 仍待后续：模板/工作流差异、旧账本迁移。
 
-## 2.10 已实现的第十批：版本工作台与工单关联（2027-01-01）
+## 2.10 已实现的第十批：版本工作台与工单关联（2027-01-01，后续由 2.12 统一工单模型取代）
 
 - 判断：工单需要关联版本。现有的版本项本来就是需求规格，激活时由 Host 为每项生成一条普通工单并写入 `version_id` / `version_item_id`；门禁工单另有 `version_gate`。本批不新增第二套执行账本，只把这个关联显示并操作起来。
 - Host：新增 `versionAction`（`create` / `update_plan` / `activate` / `cancel`）主 PM 写入口，沿用 Store 的 `_requirePrimaryUnsafe`、revision CAS、计划只读/预算/暂停/取消规则。新增 Host 测试覆盖创建、编辑、旧 revision 拒绝、激活生成任务、激活后拒绝改计划、取消与非法动作。
@@ -111,11 +111,21 @@
 - 调整：`.st-task-board` 改为 `repeat(auto-fit,minmax(232px,1fr))` 自动换行网格；去掉 `.st-board-cards` 的最大高度与内部滚动，列内卡片全部展开，面板主体只保留一层纵向滚动；「工单队列」标题与文案统一为「工单列表」（英文 `Ticket list`）。
 - 验证：CUA 在演示项目看板确认 7 个状态列由横向溢出变为多行换行，所有状态列与卡片可在面板主体纵向滚动中看到；客户端热更新生效，无需重启 Host。`npm run check` 全量 200 项通过。
 
+## 2.12 已实现的第十一批：统一工单模型与可配置类型（2027-01-01）
+
+- 方向：需求、Bug、任务、调研、杂项、史诗和项目自定义类型统一为同一种工单（仍由 `task` 记录承载）；版本只通过 `ticket_ids` 引用真实工单，不再有独立的版本项/物化步骤。项目演示账本与 `mygame` 之间不要求兼容，`mygame` 后续单独迁移。
+- 类型注册表：配置新增 `ticket_types`（key / label / description / steps）；内置 feature、bug、task、research、chore、epic，bug 默认 `developer → tester → auditor`（团队有 reviewer 时使用 reviewer）；支持自定义类型，仍被任何工单使用时禁止删除；模板携带 `ticket_types`，保存、预览、套用都处理类型差异。
+- 工单字段：新增 `reporter_role` 与 `assignee_role`；创建时显式 steps 优先，其次类型默认流程；负责人默认流程第一个岗位，随步骤完成自动流转，交付后保留最后负责岗位。`superteam_ticket list` 支持 assignee_role / reporter_role；`roleDetail` 与岗位直聊 `role_chat read` 返回 `activity.assigned_tickets` / `reported_tickets`；worker 新增 `superteam_ticket_submit`（reporter 强制绑定岗位，流程取类型默认值）。
+- 版本 schema 2：`version.json` 用 `ticket_ids` 保序引用真实工单；`versionActivate` 不创建/复制任务，只校验并冻结策略；全部引用工单交付后自动建 gate；`versionCancel` 解除引用并取消未完成 gate，不取消普通工单；版本引用的普通工单可编辑、关闭、重开，仅 gate 被锁定；跨版本依赖限制移除。进度字段改为 tickets_* / ticket_states。
+- 工具与 Host：`superteam_task_create/update` 接收 `type`、`reporter_role`；`superteam_version` 使用 `ticket_ids`；新增 `superteam_ticket_types`；Host 新增 `createTicket`、`updateTicket`、`saveTicketType`、`deleteTicketType`，`versionAction` 改用 ticket_ids。
+- 面板：工单页可新建工单（选择类型、报告人、流程和优先级）、按负责人/报告人筛选、管理工单类型，岗位详情展示名下/提交的工单；版本页按真实工单显示类型、状态、负责人、流程和优先级，已排期版本通过「加入工单」选择器加入引用，移出只解除引用。
+- 演示与测试：当前 `.super-team` 演示账本已重建：v1.0/v1.1 真实走完交付并发版，v1.2 待人工审批发版，v1.3/v1.4 排期并引用待处理工单，另留一张未进版本的缺陷单。新增 `test/unified-tickets.test.mjs` 和 Host 新 RPC 测试，重写迭代/Host/工单/面板断言；`npm run check` 全量 207 项通过。新增 Host RPC/工具需完全重启 DSH 后生效；本次未自动重启，真机验收待重启后补记。
+
 共同点：**稳定的工单标识 + 明确状态机 + 关系图 + 活动/评论 + 视图与筛选 + 权限与审计**。不是“字段越多越成熟”。
 
 ## 3. 建议的数据与概念方向（未定稿，下一阶段设计时确认）
 
-- 工单主实体：可保留 `task` 存储或改名为 issue/work item；为避免再次两套账，倾向只保留一个主实体，版本项引用它。
+- 工单主实体：可保留 `task` 存储或改名为 issue/work item；为避免再次两套账，只保留一个主实体，版本通过 `ticket_ids` 引用它（2.12 已按此落地）。
 - 基础字段：id、title、objective/description、acceptance、type、status、priority、severity、assignee(role/agent)、reporter、labels、version、milestone、parent/epic、due_at、created_at、updated_at。
 - 关系：`blocks` / `blocked_by`、`relates_to`、`duplicates`、`parent_of`；现有 `depends_on` 可作为阻塞关系的一种实现，但语义要统一。
 - 活动：评论、状态变更、分配、关联版本、门禁/证据、附件或 artifact 链接；不能只留一段最终报告。
@@ -125,7 +135,7 @@
 
 ## 4. 与当前“版本自主迭代”的关系
 
-- 版本（version）已经是第一批工单聚合层：版本项 1:1 绑定一个执行工单；以后工单类型、关系、评论增强后，版本页直接展示它们。
+- 版本（version）是真实工单的交付聚合层：版本通过 `ticket_ids` 引用工单，不再有独立版本项；工单类型、关系、评论和负责人全部直接来自工单真源。
 - 第一阶段不引入两套工单/任务记录；后续先设计迁移，再改存储。鱼鱼已明确：**不需要为了兼容旧账本牺牲新模型；`mygame` 等项目的迁移以后单独做**。
 - 自主迭代的 paused/权限/看门狗/发版门禁规则，后续工单系统必须继续遵守。
 

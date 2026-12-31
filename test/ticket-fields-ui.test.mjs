@@ -112,7 +112,7 @@ test('client wires custom field definitions, editing, value submission and searc
   has(/call\('updateTicketFields'/, 'the updateTicketFields RPC call')
   has(/renderTicketFieldManager/, 'the field manager renderer')
   has(/const fields = Array\.isArray\(data\?\.ticket_fields\)/, 'ticket field definitions from the panel snapshot')
-  has(/ticketMetaItems\(task, t, ticketFieldDefinitions\)/, 'custom field badges on task rows')
+  has(/ticketMetaItems\(task, t, ticketFieldDefinitions, /, 'custom field badges on task rows')
   has(/taskMatchesQuery\(task, query, data\?\.ticket_fields \?\? \[\]\)/, 'custom field search in the panel')
   has(/Object\.entries\(customValues\)\.flatMap\(\(\[key, value\]\) => \[key, value === true \? 'true' : value === false \? 'false' : String\(value \?\? ''\)\]\)/, 'custom field values in the search index')
   has(/ticketFieldsEditable = Boolean\(ticket\) && !readOnly/, 'the read-only guard on field value editing')

@@ -194,4 +194,48 @@ export function apply(ctx) {
     },
   }
   ctx.effect(() => ctx.tools.register(workTool))
+
+  const submitTool = {
+    name: 'superteam_ticket_submit',
+    description: 'Only usable in a session bound as this role\'s direct chat. Submit a new work ticket as this role (for example a planner submitting a feature request or a tester filing a bug). The reporter is always the bound role; the ticket type must exist in the project and its configured default workflow is used for steps and the initial assignee. This does not claim the ticket, change its status, or let the role choose arbitrary steps or another reporter. Use only when the user asks this role to raise a requirement or bug, or when a real finding must be recorded.',
+    parameters: objectSchema({
+      type: { type: 'string', description: 'Project ticket type key such as feature, bug, task, research, chore, epic, or a custom key configured in this project.' },
+      title: { type: 'string', description: 'Short ticket title.' },
+      objective: { type: 'string', description: 'What should be achieved and why.' },
+      acceptance: { type: 'string', description: 'Concrete, checkable acceptance criteria.' },
+      priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'Optional priority; defaults to normal.' },
+      severity: { type: 'string', enum: ['blocker', 'critical', 'major', 'minor', 'trivial'], description: 'Optional severity, mainly for bugs.' },
+      labels: { type: 'array', items: { type: 'string' }, description: 'Optional labels.' },
+    }, ['type', 'title', 'objective', 'acceptance']),
+    output: toolOutput(),
+    async execute(args, exec) {
+      try {
+        const agent = exec.agent
+        if (!agent) throw new Error('superteam_ticket_submit requires an agent context')
+        const root = await resolveProjectRoot(ctx, agent, exec.signal)
+        const store = new TeamStore(root)
+        const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+        const sessionId = agent.session?.id ?? agent.id
+        const binding = await store.getRoleChatBySession({ sessionId })
+        if (!binding) {
+          throw new TeamError('NOT_ROLE_CHAT', 'this session is not bound as a direct role chat; task workers must not submit tickets')
+        }
+        return await store.roleTicketCreate({
+          role: binding.role,
+          sessionId,
+          type: input.type,
+          title: input.title,
+          objective: input.objective,
+          acceptance: input.acceptance,
+          priority: input.priority,
+          severity: input.severity,
+          labels: input.labels,
+        })
+      } catch (error) {
+        if (error instanceof TeamError) throw new Error(error.message)
+        throw error
+      }
+    },
+  }
+  ctx.effect(() => ctx.tools.register(submitTool))
 }

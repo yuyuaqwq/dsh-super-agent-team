@@ -319,7 +319,7 @@ test('closing a needs_human ticket preserves its question and reopening restores
   assert.equal(ticket.reopen_status, 'pending')
 })
 
-test('active and version-owned tickets cannot be closed, and version cancellations cannot be reopened as tickets', async (t) => {
+test('active tickets cannot be closed; version-referenced tickets can close and reopen and cancel only detaches them', async (t) => {
   const { store } = await makeStore(t)
   const active = await store.taskCreate(taskInput({ title: 'Active work' }))
   const claim = await store.claim({ task_id: active.task_id })
@@ -331,38 +331,37 @@ test('active and version-owned tickets cannot be closed, and version cancellatio
 
   const versionStore = new TeamStore(store.root)
   await versionStore.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 2 })
+  const versionTicket = await versionStore.taskCreate({ title: 'Version ticket', objective: 'Do it.', acceptance: 'Done.', type: 'bug' })
   const version = await versionStore.versionCreate({
     title: 'Version with ticket',
     objective: 'Test version ownership.',
-    release_criteria: 'One item delivered.',
-    items: [{ id: 'I1', title: 'Version item', objective: 'Do it.', acceptance: 'Done.', steps: ['developer'] }],
+    release_criteria: 'One ticket delivered.',
+    ticket_ids: [versionTicket.task_id],
   })
   const activated = await versionStore.versionActivate({ version_id: version.version_id, expected_revision: version.revision })
-  const versionTaskId = activated.task_ids.I1
+  const versionTaskId = versionTicket.task_id
   let panel = await versionStore.panelSnapshot({ sessionId: 'pm-session' })
   const versionTask = panel.tasks.find(task => task.id === versionTaskId)
-  assert.equal(versionTask.type, 'task')
+  assert.equal(versionTask.type, 'bug')
+  assert.equal(versionTask.reporter_role, 'pm')
+  assert.equal(versionTask.assignee_role, 'developer')
   assert.equal(versionTask.severity, null)
   assert.deepEqual(versionTask.labels, [])
   assert.equal(versionTask.parent_id, null)
   assert.deepEqual(versionTask.relations, [])
   assert.equal(versionTask.resolution, null)
   assert.equal(versionTask.closed_by, null)
-  await assert.rejects(
-    () => versionStore.ticketClose({ task_id: versionTaskId, expected_revision: versionTask.revision, resolution: 'wontfix' }),
-    (error) => error instanceof TeamError && error.code === 'VERSION_TASK_LOCKED',
-  )
+  const closed = await versionStore.ticketClose({ task_id: versionTaskId, expected_revision: versionTask.revision, resolution: 'wontfix' })
+  assert.equal(closed.closed, true)
+  const reopened = await versionStore.ticketReopen({ task_id: versionTaskId, expected_revision: closed.revision })
+  assert.equal(reopened.reopened, true)
   const view = await versionStore.versionGet({ version_id: version.version_id })
   await versionStore.versionCancel({ version_id: version.version_id, expected_revision: view.version.revision, reason: 'test cancel' })
   panel = await versionStore.panelSnapshot({ sessionId: 'pm-session' })
-  const cancelled = panel.tasks.find(task => task.id === versionTaskId)
-  assert.equal(cancelled.status, 'cancelled')
-  assert.equal(cancelled.closed_by, 'version')
-  assert.equal(cancelled.resolution, 'cancelled')
-  await assert.rejects(
-    () => versionStore.ticketReopen({ task_id: versionTaskId, expected_revision: cancelled.revision }),
-    (error) => error instanceof TeamError && error.code === 'TASK_NOT_REOPENABLE',
-  )
+  const detached = panel.tasks.find(task => task.id === versionTaskId)
+  assert.equal(detached.status, 'pending')
+  assert.equal(detached.version_id, null)
+  assert.equal(detached.closed_by, null)
 })
 
 test('PM task and ticket tools expose ticket metadata, comments and close/reopen', async (t) => {

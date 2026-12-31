@@ -8,7 +8,7 @@ const MAX_SHARED_VIEWS = 100
 const TICKET_FIELD_KEY_RE = /^[a-z][a-z0-9_]{0,31}$/
 const TASK_VIEW_LAYOUTS = ['list', 'board']
 const TASK_VIEW_STATUSES = ['all', 'pending', 'active', 'delivering', 'ready_delivery', 'needs_human', 'delivered', 'cancelled']
-const TASK_TYPES = ['feature', 'bug', 'task', 'research', 'chore', 'epic']
+const TICKET_TYPE_KEY_RE = /^[a-z][a-z0-9_-]{0,31}$/
 const FILE_LOCKS = new Map()
 
 function nowIso() {
@@ -45,7 +45,7 @@ function normalizeViewFilters(raw, fail) {
   if (raw === undefined || raw === null) raw = {}
   if (typeof raw !== 'object' || Array.isArray(raw)) fail('view filters must be an object')
   const status = typeof raw.status === 'string' && TASK_VIEW_STATUSES.includes(raw.status) ? raw.status : 'all'
-  const type = typeof raw.type === 'string' && (raw.type === 'all' || TASK_TYPES.includes(raw.type)) ? raw.type : 'all'
+  const type = typeof raw.type === 'string' && (raw.type === 'all' || TICKET_TYPE_KEY_RE.test(raw.type)) ? raw.type : 'all'
   const label = typeof raw.label === 'string' && raw.label.trim() && raw.label.trim().length <= 40 ? raw.label.trim() : 'all'
   const query = typeof raw.query === 'string' ? raw.query.slice(0, 200) : ''
   const filters = { status, type, label, query }

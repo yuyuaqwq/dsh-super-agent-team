@@ -160,7 +160,7 @@ window.__ModuleLoader__.load({
       iterationPolicy: '策略',
       tabVersions: '版本',
       versionsTitle: '版本发布',
-      versionsIntro: '管理版本计划、需求与岗位流程；激活后每个需求生成一张工单，交付与发版状态在这里汇总。',
+      versionsIntro: '管理版本计划、工单类型与交付进度；版本只引用真实工单，激活不会创建或复制工单。',
       versionsEmpty: '暂无版本计划',
       versionsEmptyHint: '点击上方「新建版本」创建版本计划，或在 PM 对话里让 PM 创建，计划会显示在这里。',
       versionsLoading: '正在读取版本计划…',
@@ -204,11 +204,12 @@ window.__ModuleLoader__.load({
       versionPlanObjectivePlaceholder: '这个版本要解决什么问题？',
       versionPlanCriteria: '发版标准',
       versionPlanCriteriaPlaceholder: '满足哪些条件才算可发版？',
-      versionPlanHint: '版本计划只在「已排期」时可以编辑；激活后需求会生成普通工单，由对应岗位按流程推进。',
+      versionPlanHint: '版本只引用真实工单；已排期版本可以加入或移出工单，激活后版本计划只读；工单本身仍按普通工单流转。',
       versionPlanReadOnly: '当前版本已激活或已结束，版本计划只读。',
       versionPlanWriteHint: '只有主 PM 可以修改版本计划。',
       versionPlanRequired: '请填写版本标题、版本目标和发版标准。',
       versionPlanSavedNotice: '版本计划已保存。',
+      versionPlanCreatedNotice: '版本计划已创建。',
       versionItemCreatedNotice: '版本计划已创建。',
       versionItemAdd: '添加需求',
       versionItemEdit: '编辑',
@@ -225,6 +226,27 @@ window.__ModuleLoader__.load({
       versionItemRemoveConfirmText: '只从当前版本计划里移除该需求，不会删除已生成的工单。',
       versionItemRemoveNotice: '需求已从版本计划移除。',
       versionItemLastHint: '版本计划至少需要保留一个需求。',
+      versionTicketPickerTitle: '加入工单',
+      versionTicketPickerHint: '从真实工单里选择要放进这个版本的工单；需求、缺陷、任务都是工单。',
+      versionTicketPickerEmpty: '没有可加入的工单。先在「工单」页新建工单。',
+      versionTicketPickerSearch: '搜索待加入的工单…',
+      versionTicketPickerAdd: '加入版本',
+      versionTicketPickerSelected: '已选',
+      versionTicketNoTickets: '还没有关联工单',
+      versionTicketNoTicketsHint: '点击「加入工单」从工单列表里选择；激活前至少需要一张工单。',
+      versionTicketAddedNotice: '工单已加入版本。',
+      versionTicketRemovedNotice: '工单已移出版本，工单本身保留。',
+      versionTicketRemove: '移出',
+      versionTicketRemoveConfirmTitle: '移出这个工单？',
+      versionTicketRemoveConfirmText: '只解除它与当前版本的关联，工单本身不会被删除或取消。',
+      versionTicketColumnTicket: '工单',
+      versionTicketColumnType: '类型',
+      versionTicketColumnStatus: '状态',
+      versionTicketColumnAssignee: '负责人',
+      versionTicketColumnPriority: '优先级',
+      versionTicketColumnActions: '操作',
+      versionActivateEmptyHint: '版本还没有关联工单，至少加入一张工单后才能激活。',
+      versionTicketFlow: '流程岗位',
       versionItemTitle: '需求标题',
       versionItemTitlePlaceholder: '用一句话写清要做什么',
       versionItemObjective: '需求说明',
@@ -246,15 +268,15 @@ window.__ModuleLoader__.load({
       versionActivate: '激活版本',
       versionActivating: '正在激活…',
       versionActivateConfirmTitle: '激活这个版本？',
-      versionActivateConfirmText: '激活后会为每个需求生成一张工单，并按各需求勾选的岗位流程开始流转。',
+      versionActivateConfirmText: '激活后会按版本策略开始推进引用的工单并冻结本版本计划；不会创建或复制工单。',
       versionActivateConfirm: '确认激活',
-      versionActivateNotice: '版本已激活，已为需求生成工单。',
+      versionActivateNotice: '版本已激活，引用的工单开始按版本策略推进。',
       versionActivatePausedHint: '自主推进已暂停，先恢复自主再激活这个版本。',
       versionActivateCurrentHint: '当前版本结束后才能激活下一版。',
       versionActivateBudgetHint: '本次自主授权已用完，需要先更新授权。',
       versionCancelPlan: '取消计划',
       versionCancelPlanConfirmTitle: '取消这个版本计划？',
-      versionCancelPlanConfirmText: '版本计划会标记为已取消，不会生成工单；已取消的计划不能恢复。',
+      versionCancelPlanConfirmText: '版本计划会标记为已取消，只解除与工单的关联并取消未完成的发版门禁；普通工单保留。',
       versionCancelPlanConfirm: '确认取消计划',
       versionCancelPlanNotice: '版本计划已取消。',
       versionCancelPlanReason: '在版本面板取消计划',
@@ -283,6 +305,45 @@ window.__ModuleLoader__.load({
       ticketTypeResearch: '调研',
       ticketTypeChore: '杂项',
       ticketTypeEpic: '史诗',
+      ticketCreate: '新建工单',
+      ticketCreateTitle: '新建工单',
+      ticketCreateSave: '创建工单',
+      ticketCreating: '正在创建工单…',
+      ticketCreatedNotice: '工单已创建。',
+      ticketCreateRequired: '请填写工单标题、目标和验收标准。',
+      ticketTitleLabel: '工单标题',
+      ticketTitlePlaceholder: '用一句话写清要做什么',
+      ticketCreateObjectivePlaceholder: '要达成什么目标、为什么做',
+      ticketCreateAcceptancePlaceholder: '可检查的完成标准',
+      ticketReporter: '报告人',
+      ticketAssignee: '负责人',
+      ticketWorkflow: '流程岗位',
+      ticketWorkflowHint: '按执行顺序勾选；不勾选时使用该类型的默认流程。',
+      ticketTypeManager: '工单类型',
+      ticketTypeManagerHint: '类型决定新建工单的默认流程；已经被工单使用的类型不能删除。修改只影响之后新建的工单，已有工单的流程不变。',
+      ticketTypeKey: '类型键',
+      ticketTypeLabel: '显示名',
+      ticketTypeDescription: '说明',
+      ticketTypeSteps: '默认流程',
+      ticketTypeStepsHint: '按执行顺序勾选岗位；新建该类型工单时默认使用。',
+      ticketTypeSave: '保存类型',
+      ticketTypeSaving: '正在保存类型…',
+      ticketTypeDelete: '删除',
+      ticketTypeEdit: '编辑',
+      ticketTypeKeyLocked: '类型键创建后不可修改',
+      ticketTypeSavedNotice: '工单类型已保存。',
+      ticketTypeDeletedNotice: '工单类型已删除。',
+      ticketTypesRequired: '请填写类型键和显示名，并至少选择一个流程岗位。',
+      ticketTypeEmpty: '暂无工单类型',
+      ticketTypeAdd: '新建类型',
+      ticketAssignedFilterLabel: '按负责人筛选',
+      ticketAllAssignees: '全部负责人',
+      ticketReporterFilterLabel: '按报告人筛选',
+      ticketAllReporters: '全部报告人',
+      ticketMyTickets: '名下工单',
+      ticketReportedTickets: '提交的工单',
+      ticketNoAssigned: '名下暂无工单',
+      ticketNoReported: '暂无提交的工单',
       ticketSeverityBlocker: '阻塞',
       ticketSeverityCritical: '严重',
       ticketSeverityMajor: '重要',
@@ -649,6 +710,9 @@ window.__ModuleLoader__.load({
       templateAssignmentWarnings: '这些岗位仍被未交付任务引用，将保持可执行：',
       templateStepsBefore: '套用前默认流程',
       templateStepsAfter: '套用后默认流程',
+      templateTicketTypesAdded: '新增工单类型',
+      templateTicketTypesUpdated: '更新工单类型',
+      templateTicketTypesRemoved: '移除工单类型',
       templateConfirmApply: '确认套用模板',
     }
     const en = {
@@ -805,7 +869,7 @@ window.__ModuleLoader__.load({
       iterationPolicy: 'Policy',
       tabVersions: 'Releases',
       versionsTitle: 'Releases',
-      versionsIntro: 'Manage version plans, requirements, and role workflows; activation creates one ticket per requirement, and delivery and release status roll up here.',
+      versionsIntro: 'Manage version plans, ticket types, and delivery progress; versions reference real tickets and activation never creates or copies tickets.',
       versionsEmpty: 'No version plans yet',
       versionsEmptyHint: 'Use New version above, or ask the PM in the conversation to create a plan, and it will appear here.',
       versionsLoading: 'Loading version plans…',
@@ -849,11 +913,12 @@ window.__ModuleLoader__.load({
       versionPlanObjectivePlaceholder: 'What should this version solve?',
       versionPlanCriteria: 'Release criteria',
       versionPlanCriteriaPlaceholder: 'What makes this version releasable?',
-      versionPlanHint: 'A version plan can only be edited while Planned. Once activated, each requirement becomes a normal ticket that moves through its role workflow.',
+      versionPlanHint: 'Versions reference real tickets. A planned version can add or remove tickets; once activated the plan is read-only while the referenced tickets continue their normal workflow.',
       versionPlanReadOnly: 'This version is active or finished, so its plan is read-only.',
       versionPlanWriteHint: 'Only the primary PM can change the version plan.',
       versionPlanRequired: 'Fill in the version title, goal, and release criteria.',
       versionPlanSavedNotice: 'Version plan saved.',
+      versionPlanCreatedNotice: 'Version plan created.',
       versionItemCreatedNotice: 'Version plan created.',
       versionItemAdd: 'Add requirement',
       versionItemEdit: 'Edit',
@@ -870,6 +935,27 @@ window.__ModuleLoader__.load({
       versionItemRemoveConfirmText: 'This only removes the requirement from the current version plan; generated tickets are not deleted.',
       versionItemRemoveNotice: 'Requirement removed from the version plan.',
       versionItemLastHint: 'A version plan must keep at least one requirement.',
+      versionTicketPickerTitle: 'Add tickets',
+      versionTicketPickerHint: 'Pick real tickets to include in this version; features, bugs and tasks are all tickets.',
+      versionTicketPickerEmpty: 'No tickets available. Create one on the Tickets tab first.',
+      versionTicketPickerSearch: 'Search tickets to add…',
+      versionTicketPickerAdd: 'Add to version',
+      versionTicketPickerSelected: 'selected',
+      versionTicketNoTickets: 'No linked tickets yet',
+      versionTicketNoTicketsHint: 'Use Add tickets to pick from the ticket list; at least one ticket is required before activation.',
+      versionTicketAddedNotice: 'Tickets added to the version.',
+      versionTicketRemovedNotice: 'Ticket removed from the version and kept in the ledger.',
+      versionTicketRemove: 'Remove',
+      versionTicketRemoveConfirmTitle: 'Remove this ticket from the version?',
+      versionTicketRemoveConfirmText: 'Only the version reference is removed; the ticket itself is not deleted or closed.',
+      versionTicketColumnTicket: 'Ticket',
+      versionTicketColumnType: 'Type',
+      versionTicketColumnStatus: 'Status',
+      versionTicketColumnAssignee: 'Assignee',
+      versionTicketColumnPriority: 'Priority',
+      versionTicketColumnActions: 'Actions',
+      versionActivateEmptyHint: 'This version has no linked tickets. Add at least one before activation.',
+      versionTicketFlow: 'Workflow roles',
       versionItemTitle: 'Requirement title',
       versionItemTitlePlaceholder: 'Describe the work in one sentence',
       versionItemObjective: 'Requirement details',
@@ -891,15 +977,15 @@ window.__ModuleLoader__.load({
       versionActivate: 'Activate version',
       versionActivating: 'Activating…',
       versionActivateConfirmTitle: 'Activate this version?',
-      versionActivateConfirmText: 'Activation creates one ticket per requirement and starts each through its selected role workflow.',
+      versionActivateConfirmText: 'Activation starts the referenced tickets under the version policy and freezes this plan; no tickets are created or copied.',
       versionActivateConfirm: 'Activate',
-      versionActivateNotice: 'Version activated and tickets created for its requirements.',
+      versionActivateNotice: 'Version activated; its referenced tickets now run under the version policy.',
       versionActivatePausedHint: 'Autonomy is paused; resume it above before activating this version.',
       versionActivateCurrentHint: 'Finish the current version before activating the next one.',
       versionActivateBudgetHint: 'This autonomy grant is exhausted; update the grant first.',
       versionCancelPlan: 'Cancel plan',
       versionCancelPlanConfirmTitle: 'Cancel this version plan?',
-      versionCancelPlanConfirmText: 'The plan is marked cancelled without creating tickets; a cancelled plan cannot be restored.',
+      versionCancelPlanConfirmText: 'The plan is marked cancelled: referenced tickets are detached and an unfinished release gate is cancelled; ordinary tickets stay in the ledger.',
       versionCancelPlanConfirm: 'Cancel plan',
       versionCancelPlanNotice: 'Version plan cancelled.',
       versionCancelPlanReason: 'Cancelled from the Versions panel',
@@ -928,6 +1014,45 @@ window.__ModuleLoader__.load({
       ticketTypeResearch: 'Research',
       ticketTypeChore: 'Chore',
       ticketTypeEpic: 'Epic',
+      ticketCreate: 'New ticket',
+      ticketCreateTitle: 'New ticket',
+      ticketCreateSave: 'Create ticket',
+      ticketCreating: 'Creating ticket…',
+      ticketCreatedNotice: 'Ticket created.',
+      ticketCreateRequired: 'Fill in the ticket title, objective, and acceptance criteria.',
+      ticketTitleLabel: 'Ticket title',
+      ticketTitlePlaceholder: 'Describe the work in one sentence',
+      ticketCreateObjectivePlaceholder: 'What should be achieved and why',
+      ticketCreateAcceptancePlaceholder: 'Concrete, checkable acceptance criteria',
+      ticketReporter: 'Reporter',
+      ticketAssignee: 'Assignee',
+      ticketWorkflow: 'Workflow roles',
+      ticketWorkflowHint: 'Check roles in execution order; leave empty to use the type default workflow.',
+      ticketTypeManager: 'Ticket types',
+      ticketTypeManagerHint: 'Types choose the default workflow for new tickets; a type used by any ticket cannot be deleted. Changes apply to new tickets only and do not rewrite existing ticket steps.',
+      ticketTypeKey: 'Type key',
+      ticketTypeLabel: 'Display label',
+      ticketTypeDescription: 'Description',
+      ticketTypeSteps: 'Default workflow',
+      ticketTypeStepsHint: 'Check assignable roles in execution order; new tickets of this type use this workflow by default.',
+      ticketTypeSave: 'Save type',
+      ticketTypeSaving: 'Saving type…',
+      ticketTypeDelete: 'Delete',
+      ticketTypeEdit: 'Edit',
+      ticketTypeKeyLocked: 'Type key cannot change after creation',
+      ticketTypeSavedNotice: 'Ticket type saved.',
+      ticketTypeDeletedNotice: 'Ticket type deleted.',
+      ticketTypesRequired: 'Fill in the type key and label and choose at least one workflow role.',
+      ticketTypeEmpty: 'No ticket types yet',
+      ticketTypeAdd: 'New type',
+      ticketAssignedFilterLabel: 'Filter by assignee',
+      ticketAllAssignees: 'All assignees',
+      ticketReporterFilterLabel: 'Filter by reporter',
+      ticketAllReporters: 'All reporters',
+      ticketMyTickets: 'Assigned tickets',
+      ticketReportedTickets: 'Reported tickets',
+      ticketNoAssigned: 'No assigned tickets',
+      ticketNoReported: 'No reported tickets',
       ticketSeverityBlocker: 'Blocker',
       ticketSeverityCritical: 'Critical',
       ticketSeverityMajor: 'Major',
@@ -1294,6 +1419,9 @@ window.__ModuleLoader__.load({
       templateAssignmentWarnings: 'These roles are still referenced by undelivered tasks and stay assignable:',
       templateStepsBefore: 'Default flow before',
       templateStepsAfter: 'Default flow after',
+      templateTicketTypesAdded: 'Ticket types added',
+      templateTicketTypesUpdated: 'Ticket types updated',
+      templateTicketTypesRemoved: 'Ticket types removed',
       templateConfirmApply: 'Apply template',
     }
 
@@ -2138,14 +2266,16 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }
       }
 
-      function ticketTypeText(type, t) {
+      function ticketTypeText(type, t, ticketTypes = null) {
+        const definition = Array.isArray(ticketTypes) ? ticketTypes.find(item => item.key === type) : null
+        if (definition?.label) return definition.label
         switch (type) {
           case 'feature': return t('ticketTypeFeature')
           case 'bug': return t('ticketTypeBug')
           case 'research': return t('ticketTypeResearch')
           case 'chore': return t('ticketTypeChore')
           case 'epic': return t('ticketTypeEpic')
-          default: return t('ticketTypeTask')
+          default: return type && type.trim() ? type : t('ticketTypeTask')
         }
       }
 
@@ -2329,9 +2459,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             : null)
       }
 
-      function ticketMetaItems(task, t, ticketFieldDefs = []) {
+      function ticketMetaItems(task, t, ticketFieldDefs = [], ticketTypes = null) {
         const items = [
-          h('span', { key: 'ticket-type' }, `${t('ticketType')} · ${ticketTypeText(task.type, t)}`),
+          h('span', { key: 'ticket-type' }, `${t('ticketType')} · ${ticketTypeText(task.type, t, ticketTypes)}`),
         ]
         if (task.severity) items.push(h('span', { key: 'ticket-severity' }, `${t('ticketSeverity')} · ${ticketSeverityText(task.severity, t)}`))
         if (Array.isArray(task.labels) && task.labels.length > 0) {
@@ -2883,7 +3013,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const ticketFieldsEditable = Boolean(ticket) && !readOnly
           && ticketFieldDefs.length > 0
           && ['pending', 'needs_human'].includes(ticket.status)
-          && !ticket.version_id
+          && !ticket.version_gate
         const body = []
         if (!ticket) {
           if (!error) body.push(h('p', { key: 'loading', className: 'st-muted' }, loading ? t('ticketLoading') : t('ticketNoActivity')))
@@ -2892,7 +3022,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const metaItem = (key, label, value) => h('div', { key, className: 'st-meta-item' },
             h('span', { className: 'st-meta-label' }, label),
             h('span', { className: 'st-meta-value' }, value))
-          meta.push(metaItem('type', t('ticketType'), ticketTypeText(ticket.type, t)))
+          meta.push(metaItem('type', t('ticketType'), ticketTypeText(ticket.type, t, detail.ticket_types)))
+          if (ticket.assignee_role) meta.push(metaItem('assignee', t('ticketAssignee'), typeof displayName === 'function' ? displayName(ticket.assignee_role) : ticket.assignee_role))
+          if (ticket.reporter_role) meta.push(metaItem('reporter', t('ticketReporter'), typeof displayName === 'function' ? displayName(ticket.reporter_role) : ticket.reporter_role))
           if (ticket.severity) meta.push(metaItem('severity', t('ticketSeverity'), ticketSeverityText(ticket.severity, t)))
           if (Array.isArray(ticket.labels) && ticket.labels.length > 0) meta.push(metaItem('labels', t('ticketLabels'), ticket.labels.join(' / ')))
           if (ticket.parent) meta.push(metaItem('parent', t('ticketParent'), `${ticket.parent.task_id} · ${ticket.parent.title}`))
@@ -3596,6 +3728,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [open, setOpen] = React.useState(false)
         const [data, setData] = React.useState(null)
         const ticketFieldDefinitions = Array.isArray(data?.ticket_fields) ? data.ticket_fields : []
+        const ticketTypeDefinitions = Array.isArray(data?.ticket_types) ? data.ticket_types : []
         const [loading, setLoading] = React.useState(false)
         const [error, setError] = React.useState('')
         const [refreshFailed, setRefreshFailed] = React.useState(false)
@@ -3613,12 +3746,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [versionsBusy, setVersionsBusy] = React.useState('')
         const [selectedVersionId, setSelectedVersionId] = React.useState(null)
         const [versionPlanCreating, setVersionPlanCreating] = React.useState(false)
-        const [versionPlanForm, setVersionPlanForm] = React.useState({ label: '', title: '', objective: '', release_criteria: '', target_at: '', item_title: '', item_objective: '', item_acceptance: '', item_priority: 'normal', item_steps: [] })
+        const [versionPlanForm, setVersionPlanForm] = React.useState({ label: '', title: '', objective: '', release_criteria: '', target_at: '' })
         const [versionPlanEditingId, setVersionPlanEditingId] = React.useState(null)
         const [versionPlanEditForm, setVersionPlanEditForm] = React.useState({ label: '', title: '', objective: '', release_criteria: '', target_at: '' })
-        const [versionItemForm, setVersionItemForm] = React.useState(null)
-        const [versionItemEditingId, setVersionItemEditingId] = React.useState(null)
         const [versionConfirm, setVersionConfirm] = React.useState(null)
+        const [versionTicketPickerOpen, setVersionTicketPickerOpen] = React.useState(false)
+        const [versionTicketPickerQuery, setVersionTicketPickerQuery] = React.useState('')
+        const [versionTicketPickerIds, setVersionTicketPickerIds] = React.useState([])
         const [editing, setEditing] = React.useState(false)
         const [editingRole, setEditingRole] = React.useState(null)
       const [form, setForm] = React.useState({ role: '', name: '', codename: '', charter: '', assignable: true, inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30 })
@@ -3641,6 +3775,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [taskQuery, setTaskQuery] = React.useState('')
         const [taskStatusFilter, setTaskStatusFilter] = React.useState('all')
         const [taskTypeFilter, setTaskTypeFilter] = React.useState('all')
+        const [taskAssigneeFilter, setTaskAssigneeFilter] = React.useState('all')
+        const [taskReporterFilter, setTaskReporterFilter] = React.useState('all')
         const [taskLabelFilter, setTaskLabelFilter] = React.useState('all')
         const [taskFieldFilters, setTaskFieldFilters] = React.useState({})
         const [fieldFiltersOpen, setFieldFiltersOpen] = React.useState(false)
@@ -3663,12 +3799,34 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [ticketFieldBusy, setTicketFieldBusy] = React.useState(false)
         const [ticketFieldNotice, setTicketFieldNotice] = React.useState('')
         const [ticketFieldError, setTicketFieldError] = React.useState('')
+        const [ticketCreating, setTicketCreating] = React.useState(false)
+        const [ticketCreateForm, setTicketCreateForm] = React.useState({ type: 'task', title: '', objective: '', acceptance: '', priority: 'normal', reporter_role: 'pm', steps: [] })
+        const [ticketCreateBusy, setTicketCreateBusy] = React.useState(false)
+        const [ticketCreateError, setTicketCreateError] = React.useState('')
+        const [ticketCreateNotice, setTicketCreateNotice] = React.useState('')
+        const [ticketTypeForm, setTicketTypeForm] = React.useState({ key: '', label: '', description: '', steps: [] })
+        const [ticketTypeEditingKey, setTicketTypeEditingKey] = React.useState('')
+        const [ticketTypeBusy, setTicketTypeBusy] = React.useState(false)
+        const [ticketTypeNotice, setTicketTypeNotice] = React.useState('')
+        const [ticketTypeError, setTicketTypeError] = React.useState('')
         React.useEffect(() => {
           setTicketFieldEditingKey('')
           setTicketFieldForm(emptyTicketFieldForm())
           setTicketFieldBusy(false)
           setTicketFieldNotice('')
           setTicketFieldError('')
+          setTicketCreating(false)
+          setTicketCreateBusy(false)
+          setTicketCreateError('')
+          setTicketCreateNotice('')
+          setTicketTypeEditingKey('')
+          setTicketTypeForm({ key: '', label: '', description: '', steps: [] })
+          setTicketTypeBusy(false)
+          setTicketTypeNotice('')
+          setTicketTypeError('')
+          setVersionTicketPickerOpen(false)
+          setVersionTicketPickerIds([])
+          setVersionTicketPickerQuery('')
         }, [sessionId])
         const [templates, setTemplates] = React.useState(null)
         const [templatesLoading, setTemplatesLoading] = React.useState(false)
@@ -4662,18 +4820,6 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
         }
 
-        function versionItemPayload(item) {
-          const steps = Array.isArray(item.steps) && item.steps.length > 0 ? [...item.steps] : [...versionDefaultSteps()]
-          return { ...item, priority: item.priority ?? 'normal', steps }
-        }
-
-        function nextVersionItemId(items) {
-          const used = new Set((items ?? []).map(item => item.id))
-          let number = 1
-          while (used.has(`req-${number}`)) number += 1
-          return `req-${number}`
-        }
-
         function openVersionCreate() {
           setVersionPlanForm({
             label: '',
@@ -4681,17 +4827,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             objective: '',
             release_criteria: '',
             target_at: '',
-            item_title: '',
-            item_objective: '',
-            item_acceptance: '',
-            item_priority: 'normal',
-            item_steps: versionDefaultSteps(),
           })
           setVersionPlanCreating(true)
           setVersionPlanEditingId(null)
-          setVersionItemForm(null)
-          setVersionItemEditingId(null)
           setVersionConfirm(null)
+          setVersionTicketPickerOpen(false)
+          setVersionTicketPickerIds([])
           setVersionsError('')
           setVersionsNotice('')
         }
@@ -4707,37 +4848,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           })
           setVersionPlanEditingId(version.id)
           setVersionPlanCreating(false)
-          setVersionItemForm(null)
-          setVersionItemEditingId(null)
           setVersionConfirm(null)
+          setVersionTicketPickerOpen(false)
+          setVersionTicketPickerIds([])
           setVersionsError('')
           setVersionsNotice('')
-        }
-
-        function openVersionItemForm(item = null) {
-          const steps = Array.isArray(item?.steps) && item.steps.length > 0 ? [...item.steps] : versionDefaultSteps()
-          setVersionItemForm({
-            title: item?.title ?? '',
-            objective: item?.objective ?? '',
-            acceptance: item?.acceptance ?? '',
-            priority: item?.priority ?? 'normal',
-            steps,
-          })
-          setVersionItemEditingId(item?.id ?? null)
-          setVersionPlanCreating(false)
-          setVersionConfirm(null)
-          setVersionsError('')
-          setVersionsNotice('')
-        }
-
-        function toggleVersionItemStep(roleId) {
-          setVersionItemForm(previous => {
-            if (!previous) return previous
-            const steps = previous.steps.includes(roleId)
-              ? previous.steps.filter(id => id !== roleId)
-              : [...previous.steps, roleId]
-            return { ...previous, steps }
-          })
         }
 
         async function versionActionRequest(action, payload, busyKey, noticeKey, onSuccess) {
@@ -4767,22 +4882,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const title = form.title.trim()
           const objective = form.objective.trim()
           const criteria = form.release_criteria.trim()
-          const itemTitle = form.item_title.trim()
           if (!title || !objective || !criteria) {
             setVersionsError(t('versionPlanRequired'))
             return
-          }
-          if (!itemTitle || form.item_steps.length === 0) {
-            setVersionsError(t('versionItemRequired'))
-            return
-          }
-          const item = {
-            id: nextVersionItemId([]),
-            title: itemTitle,
-            objective: form.item_objective.trim() || itemTitle,
-            acceptance: form.item_acceptance.trim() || t('versionItemAcceptanceDefault'),
-            priority: form.item_priority || 'normal',
-            steps: form.item_steps.length > 0 ? [...form.item_steps] : versionDefaultSteps(),
           }
           await versionActionRequest('create', {
             label: form.label.trim() || null,
@@ -4790,8 +4892,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             objective,
             release_criteria: criteria,
             target_at: form.target_at || null,
-            items: [item],
-          }, 'create', 'versionItemCreatedNotice', result => {
+            ticket_ids: [],
+          }, 'create', 'versionPlanCreatedNotice', result => {
             const createdId = result?.version_result?.version_id
             if (createdId) setSelectedVersionId(createdId)
             setVersionPlanCreating(false)
@@ -4801,11 +4903,6 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               objective: '',
               release_criteria: '',
               target_at: '',
-              item_title: '',
-              item_objective: '',
-              item_acceptance: '',
-              item_priority: 'normal',
-              item_steps: versionDefaultSteps(),
             })
           })
         }
@@ -4831,51 +4928,42 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }, `plan:${version.id}`, 'versionPlanSavedNotice', () => setVersionPlanEditingId(null))
         }
 
-        async function saveVersionItem(version) {
-          if (!version || !versionItemForm) return
-          const form = versionItemForm
-          const title = form.title.trim()
-          if (!title || form.steps.length === 0) {
-            setVersionsError(t('versionItemRequired'))
-            return
+        function openVersionTicketPicker() {
+          setVersionTicketPickerOpen(true)
+          setVersionTicketPickerQuery('')
+          setVersionTicketPickerIds([])
+          setVersionConfirm(null)
+          setVersionsError('')
+          setVersionsNotice('')
+        }
+
+        async function addVersionTickets(version) {
+          if (!version) return
+          const ids = Array.isArray(version.ticket_ids) ? version.ticket_ids : []
+          const nextIds = [...ids]
+          for (const ticketId of versionTicketPickerIds) {
+            if (!nextIds.includes(ticketId)) nextIds.push(ticketId)
           }
-          const items = Array.isArray(version.items) ? version.items : []
-          const existing = versionItemEditingId ? items.find(item => item.id === versionItemEditingId) ?? null : null
-          const id = existing?.id ?? nextVersionItemId(items)
-          const nextItem = versionItemPayload({
-            ...(existing ?? {}),
-            id,
-            title,
-            objective: form.objective.trim() || title,
-            acceptance: form.acceptance.trim() || t('versionItemAcceptanceDefault'),
-            priority: form.priority || 'normal',
-            steps: form.steps.length > 0 ? [...form.steps] : versionDefaultSteps(),
-          })
-          const nextItems = existing
-            ? items.map(item => item.id === existing.id ? nextItem : item)
-            : [...items, nextItem]
+          if (nextIds.length === ids.length) return
           await versionActionRequest('update_plan', {
             version_id: version.id,
             expected_revision: version.revision,
-            items: nextItems.map(versionItemPayload),
-          }, `item:${version.id}`, 'versionItemSavedNotice', () => {
-            setVersionItemForm(null)
-            setVersionItemEditingId(null)
+            ticket_ids: nextIds,
+          }, `tickets:${version.id}`, 'versionTicketAddedNotice', () => {
+            setVersionTicketPickerOpen(false)
+            setVersionTicketPickerIds([])
+            setVersionTicketPickerQuery('')
           })
         }
 
-        async function removeVersionItem(version, item) {
-          if (!version || !item) return
-          const items = (Array.isArray(version.items) ? version.items : []).filter(candidate => candidate.id !== item.id)
-          if (items.length === 0) {
-            setVersionsError(t('versionItemLastHint'))
-            return
-          }
+        async function removeVersionTicket(version, ticketId) {
+          if (!version || !ticketId) return
+          const nextIds = (Array.isArray(version.ticket_ids) ? version.ticket_ids : []).filter(id => id !== ticketId)
           await versionActionRequest('update_plan', {
             version_id: version.id,
             expected_revision: version.revision,
-            items: items.map(versionItemPayload),
-          }, `remove:${version.id}:${item.id}`, 'versionItemRemoveNotice', () => setVersionConfirm(null))
+            ticket_ids: nextIds,
+          }, `remove:${version.id}:${ticketId}`, 'versionTicketRemovedNotice', () => setVersionConfirm(null))
         }
 
         async function activateVersionPlan(version) {
@@ -4938,6 +5026,164 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             }
           } finally {
             if (currentSessionRef.current === requestSession) setVersionsBusy('')
+          }
+        }
+
+        function ticketTypeDefinitionByKey(key) {
+          return ticketTypeDefinitions.find(item => item.key === key) ?? null
+        }
+
+        function ticketWorkflowForType(key) {
+          const definition = ticketTypeDefinitionByKey(key)
+          const steps = Array.isArray(definition?.steps) && definition.steps.length > 0
+            ? definition.steps
+            : (Array.isArray(data?.default_steps) ? data.default_steps : [])
+          return [...steps]
+        }
+
+        function openTicketCreateForm() {
+          const preferred = ticketTypeDefinitions.some(type => type.key === 'task')
+            ? 'task'
+            : (ticketTypeDefinitions[0]?.key ?? 'task')
+          setTicketCreateForm({
+            type: preferred,
+            title: '',
+            objective: '',
+            acceptance: '',
+            priority: 'normal',
+            reporter_role: 'pm',
+            steps: ticketWorkflowForType(preferred),
+          })
+          setTicketCreating(true)
+          setTicketCreateError('')
+          setTicketCreateNotice('')
+        }
+
+        function toggleTicketCreateStep(roleId) {
+          setTicketCreateForm(previous => ({
+            ...previous,
+            steps: previous.steps.includes(roleId)
+              ? previous.steps.filter(id => id !== roleId)
+              : [...previous.steps, roleId],
+          }))
+        }
+
+        async function createTicketFromForm() {
+          if (!sessionId || ticketCreateBusy) return
+          const form = ticketCreateForm
+          const title = form.title.trim()
+          const objective = form.objective.trim()
+          const acceptance = form.acceptance.trim()
+          if (!title || !objective || !acceptance) {
+            setTicketCreateError(t('ticketCreateRequired'))
+            return
+          }
+          setTicketCreateBusy(true)
+          setTicketCreateError('')
+          setTicketCreateNotice('')
+          const requestSession = sessionId
+          try {
+            const payload = {
+              sessionId,
+              type: form.type,
+              title,
+              objective,
+              acceptance,
+              priority: form.priority || 'normal',
+              reporter_role: form.reporter_role || 'pm',
+            }
+            if (form.steps.length > 0) payload.steps = form.steps
+            const result = await call('createTicket', payload)
+            if (currentSessionRef.current !== requestSession) return
+            if (result?.panel) setData(result.panel)
+            setTicketCreating(false)
+            setTicketCreateNotice(t('ticketCreatedNotice'))
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setTicketCreateError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setTicketCreateBusy(false)
+          }
+        }
+
+        function openTicketTypeEditor(type = null) {
+          setTicketTypeEditingKey(type?.key ?? '')
+          setTicketTypeForm({
+            key: type?.key ?? '',
+            label: type?.label ?? '',
+            description: type?.description ?? '',
+            steps: Array.isArray(type?.steps) ? [...type.steps] : [],
+          })
+          setTicketTypeError('')
+          setTicketTypeNotice('')
+        }
+
+        function toggleTicketTypeStep(roleId) {
+          setTicketTypeForm(previous => ({
+            ...previous,
+            steps: previous.steps.includes(roleId)
+              ? previous.steps.filter(id => id !== roleId)
+              : [...previous.steps, roleId],
+          }))
+        }
+
+        async function saveTicketTypeDef() {
+          if (!sessionId || ticketTypeBusy) return
+          const form = ticketTypeForm
+          const key = form.key.trim()
+          const label = form.label.trim()
+          if (!key || !label || form.steps.length === 0) {
+            setTicketTypeError(t('ticketTypesRequired'))
+            return
+          }
+          setTicketTypeBusy('save')
+          setTicketTypeError('')
+          setTicketTypeNotice('')
+          const requestSession = sessionId
+          try {
+            const result = await call('saveTicketType', {
+              sessionId,
+              key,
+              label,
+              description: form.description.trim(),
+              steps: form.steps,
+            })
+            if (currentSessionRef.current !== requestSession) return
+            if (result?.panel) setData(result.panel)
+            setTicketTypeNotice(t('ticketTypeSavedNotice'))
+            setTicketTypeEditingKey('')
+            setTicketTypeForm({ key: '', label: '', description: '', steps: [] })
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setTicketTypeError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setTicketTypeBusy(false)
+          }
+        }
+
+        async function deleteTicketTypeDef(key) {
+          if (!sessionId || ticketTypeBusy) return
+          setTicketTypeBusy('delete')
+          setTicketTypeError('')
+          setTicketTypeNotice('')
+          const requestSession = sessionId
+          try {
+            const result = await call('deleteTicketType', { sessionId, key })
+            if (currentSessionRef.current !== requestSession) return
+            if (result?.panel) setData(result.panel)
+            setTicketTypeNotice(t('ticketTypeDeletedNotice'))
+            if (ticketTypeEditingKey === key) {
+              setTicketTypeEditingKey('')
+              setTicketTypeForm({ key: '', label: '', description: '', steps: [] })
+            }
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setTicketTypeError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setTicketTypeBusy(false)
           }
         }
 
@@ -5101,11 +5347,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const moves = []
           if (task.status === 'pending') {
             moves.push({ action: 'escalate', target: 'needs_human' })
-            if (!task.version_id) moves.push({ action: 'close', target: 'cancelled' })
+            if (!task.version_gate) moves.push({ action: 'close', target: 'cancelled' })
           } else if (task.status === 'needs_human') {
             const resumeTarget = task.gate_resume_status === 'ready_delivery' ? 'ready_delivery' : 'pending'
             moves.push({ action: 'resume', target: resumeTarget })
-            if (!task.version_id && task.gate_resume_status !== 'ready_delivery') {
+            if (!task.version_gate && task.gate_resume_status !== 'ready_delivery') {
               moves.push({ action: 'close', target: 'cancelled' })
             }
           } else if (task.status === 'cancelled' && task.closed_by === 'ticket') {
@@ -5534,7 +5780,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             h('div', { className: 'st-item-meta' },
               task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
               task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
-              ...ticketMetaItems(task, t, ticketFieldDefinitions),
+              ...ticketMetaItems(task, t, ticketFieldDefinitions, (typeof data !== 'undefined' ? data?.ticket_types : team?.ticket_types) ?? []),
               h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen')),
               task.priority && task.priority !== 'normal' ? h('span', {}, priorityLabel(task.priority)) : null),
             task.question ? h('div', { className: 'st-task-question' },
@@ -5558,7 +5804,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 ? h('span', {}, `${t('delivered')} · ${dateLabel(task.delivered_at ?? task.updated_at)}`)
                 : h('span', {}, dateLabel(task.updated_at)),
               task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
-              ...ticketMetaItems(task, t, ticketFieldDefinitions),
+              ...ticketMetaItems(task, t, ticketFieldDefinitions, (typeof data !== 'undefined' ? data?.ticket_types : team?.ticket_types) ?? []),
               h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen'))),
             task.question ? h('div', { className: 'st-task-question' },
               h(Icon, { name: 'alert', size: 14 }),
@@ -5765,7 +6011,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('span', { className: 'st-meta-value' }, `${active.label || active.id} · ${active.title} · ${iterationVersionStatusText(active.status, t)}`)))
             rows.push(h('div', { key: 'progress', className: 'st-meta-item' },
               h('span', { className: 'st-meta-label' }, t('iterationProgress')),
-              h('span', { className: 'st-meta-value' }, `${active.items_delivered}/${active.items_total}`)))
+              h('span', { className: 'st-meta-value' }, `${active.tickets_delivered}/${active.tickets_total}`)))
             const gateText = !active.gate_task_id
               ? t('iterationGateNone')
               : active.gate_status === 'delivered'
@@ -6261,9 +6507,6 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               text: requiresApproval ? versionApprovalText(approval, t) : t('versionApprovalNotRequired'),
             }
           }
-          const versionItemStatus = (status) => status === 'no_task'
-            ? { tone: 'neutral', label: t('versionItemNoTask'), dot: false }
-            : { tone: statusTone(status), label: statusLabel(status), dot: true }
           const cell = (label, content) => h('div', { className: 'st-version-cell' },
             h('span', { className: 'st-version-cell-label' }, label),
             content)
@@ -6313,7 +6556,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               ? `${active.label || active.id} · ${active.title} · ${iterationVersionStatusText(active.status, t)}`
               : t('iterationNoPlan')),
             metaItem(t('versionProgressLabel'), active
-              ? `${active.items_delivered ?? 0} / ${active.items_total ?? 0}`
+              ? `${active.tickets_delivered ?? 0} / ${active.tickets_total ?? 0}`
               : '-'),
             metaItem(t('versionGate'), active?.gate_status ? statusLabel(active.gate_status) : t('iterationGateNone')),
           ]
@@ -6385,19 +6628,6 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   })),
                   field(t('versionPlanObjective'), textArea(versionPlanForm.objective, t('versionPlanObjectivePlaceholder'), value => setVersionPlanForm(previous => ({ ...previous, objective: value })), 2), true),
                   field(t('versionPlanCriteria'), textArea(versionPlanForm.release_criteria, t('versionPlanCriteriaPlaceholder'), value => setVersionPlanForm(previous => ({ ...previous, release_criteria: value })), 2), true)),
-                h('div', { className: 'st-form-head' },
-                  h('h4', { className: 'st-form-title' }, t('versionFirstItemTitle'))),
-                h('div', { className: 'st-form-grid' },
-                  field(t('versionItemTitle'), textInput(versionPlanForm.item_title, t('versionItemTitlePlaceholder'), value => setVersionPlanForm(previous => ({ ...previous, item_title: value })), { maxLength: 300 })),
-                  field(t('versionItemPriority'), prioritySelect(versionPlanForm.item_priority, value => setVersionPlanForm(previous => ({ ...previous, item_priority: value })))),
-                  field(t('versionItemSteps'), stepsEditor(versionPlanForm.item_steps, roleId => setVersionPlanForm(previous => ({
-                    ...previous,
-                    item_steps: previous.item_steps.includes(roleId)
-                      ? previous.item_steps.filter(id => id !== roleId)
-                      : [...previous.item_steps, roleId],
-                  }))), true),
-                  field(t('versionItemObjective'), textArea(versionPlanForm.item_objective, t('versionItemObjectivePlaceholder'), value => setVersionPlanForm(previous => ({ ...previous, item_objective: value })), 2), true),
-                  field(t('versionItemAcceptance'), textArea(versionPlanForm.item_acceptance, t('versionItemAcceptancePlaceholder'), value => setVersionPlanForm(previous => ({ ...previous, item_acceptance: value })), 2), true)),
                 h('div', { className: 'st-form-actions' },
                   h('button', {
                     type: 'button',
@@ -6439,8 +6669,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                         setSelectedVersionId(version.id)
                         setVersionPlanCreating(false)
                         setVersionPlanEditingId(null)
-                        setVersionItemForm(null)
-                        setVersionItemEditingId(null)
+                        setVersionTicketPickerOpen(false)
+                        setVersionTicketPickerIds([])
                         setVersionConfirm(null)
                         setVersionsError('')
                         setVersionsNotice('')
@@ -6451,7 +6681,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                         h('span', { className: 'st-version-row-title' }, version.label ? `${version.label} · ${version.title}` : version.title)),
                       cell(t('versionStatusColumn'), h(Badge, { tone: versionStatusTone(version.status) }, iterationVersionStatusText(version.status, t))),
                       cell(t('versionTargetColumn'), version.target_at ? dateLabel(version.target_at) : t('versionNoTarget')),
-                      cell(t('versionProgressColumn'), `${progress.items_delivered ?? 0} / ${progress.items_total ?? (Array.isArray(version.items) ? version.items.length : 0)}`),
+                      cell(t('versionProgressColumn'), `${progress.tickets_delivered ?? 0} / ${progress.tickets_total ?? 0}`),
                       cell(t('versionApprovalColumn'), approvalInfo.text))
                   })))
               items.push(versionListSection)
@@ -6462,7 +6692,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 const canManage = isPrimary && canWrite && isPlanned
                 const approvalInfo = versionApprovalInfo(version)
                 const pendingApproval = isPrimary && version.status === 'release_ready' && approvalInfo.requiresApproval && approvalInfo.approval === 'pending'
-                const itemsOfVersion = Array.isArray(version.items) ? version.items : []
+                const ticketsOfVersion = Array.isArray(version.tickets) ? version.tickets : []
                 const versionActions = []
                 if (canManage) {
                   versionActions.push(h('button', {
@@ -6475,7 +6705,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 }
                 if (isPrimary && canWrite && isPlanned) {
                   let activationBlocked = ''
-                  if (state === 'paused') activationBlocked = t('versionActivatePausedHint')
+                  if (ticketsOfVersion.length === 0) activationBlocked = t('versionActivateEmptyHint')
+                  else if (state === 'paused') activationBlocked = t('versionActivatePausedHint')
                   else if (active && active.id !== version.id) activationBlocked = t('versionActivateCurrentHint')
                   else if (state === 'active' && (iteration.grant?.remaining ?? 0) <= 0) activationBlocked = t('versionActivateBudgetHint')
                   versionActions.push(h('button', {
@@ -6505,8 +6736,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 }
                 const metaRows = [
                   metaItem(t('versionTarget'), version.target_at ? dateLabel(version.target_at) : t('versionNoTarget')),
-                  metaItem(t('versionItems'), String(progress.items_total ?? itemsOfVersion.length)),
-                  metaItem(t('versionProgressLabel'), `${progress.items_delivered ?? 0} / ${progress.items_total ?? itemsOfVersion.length}`),
+                  metaItem(t('versionItems'), String(progress.tickets_total ?? ticketsOfVersion.length)),
+                  metaItem(t('versionProgressLabel'), `${progress.tickets_delivered ?? 0} / ${progress.tickets_total ?? ticketsOfVersion.length}`),
                   metaItem(t('versionGate'), progress.gate_status ? statusLabel(progress.gate_status) : (progress.gate_task_id ? '-' : t('iterationGateNone'))),
                   metaItem(t('versionApproval'), approvalInfo.text),
                 ]
@@ -6560,12 +6791,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   : !isPrimary || !canWrite
                     ? t('versionPlanWriteHint')
                     : t('versionPlanHint')
-                const itemRows = itemsOfVersion.map(item => {
-                  const itemState = (progress.item_states ?? []).find(entry => entry.item_id === item.id) ?? null
-                  const taskId = itemState?.task_id ?? null
-                  const taskStatus = itemState?.status ?? 'no_task'
-                  const itemStatus = versionItemStatus(taskStatus)
-                  const steps = Array.isArray(item.steps) && item.steps.length > 0 ? item.steps : defaultSteps
+                const ticketRows = ticketsOfVersion.map(ticket => {
+                  const ticketStatus = { tone: statusTone(ticket.status), label: statusLabel(ticket.status), dot: true }
+                  const steps = Array.isArray(ticket.steps) ? ticket.steps : []
                   const roleFlow = steps.length === 0
                     ? h('span', { className: 'st-muted' }, '-')
                     : h('div', { className: 'st-version-role-flow' },
@@ -6573,85 +6801,116 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                           index > 0 ? h('span', { key: `arrow-${index}-${roleId}`, className: 'st-version-role-arrow' }, '→') : null,
                           h('span', { key: `role-${index}-${roleId}`, className: 'st-version-role-chip' }, versionRoleName(roleId)),
                         ]))
-                  const itemActions = canManage
+                  const ticketActions = canManage
                     ? h('div', { className: 'st-version-item-actions' },
+                        h('button', {
+                          type: 'button',
+                          className: 'st-btn st-btn--danger-ghost st-btn--sm',
+                          disabled: Boolean(versionsBusy),
+                          onClick: () => setVersionConfirm({ kind: 'remove-ticket', versionId: version.id, ticketId: ticket.ticket_id, ticketTitle: ticket.title }),
+                        }, t('versionTicketRemove')))
+                    : h('span', { className: 'st-muted' }, t('versionItemReadOnly'))
+                  return h('div', { key: ticket.ticket_id, className: 'st-version-item-row' },
+                    h('div', { className: 'st-version-item-main' },
+                      h('div', { className: 'st-version-item-title' },
+                        h('button', {
+                          type: 'button',
+                          className: 'st-id',
+                          title: t('ticketOpen'),
+                          onClick: () => setTicketTaskId(ticket.ticket_id),
+                        }, ticket.ticket_id),
+                        h('span', {}, ticket.title ?? '-'),
+                        h(Badge, { tone: 'neutral' }, ticketTypeText(ticket.type, t, ticketTypeDefinitions)))),
+                    cell(t('versionTicketColumnStatus'), h(Badge, { tone: ticketStatus.tone, dot: ticketStatus.dot }, ticketStatus.label)),
+                    cell(t('versionTicketColumnAssignee'), ticket.assignee_role ? versionRoleName(ticket.assignee_role) : '-'),
+                    cell(t('versionTicketFlow'), roleFlow),
+                    cell(t('versionTicketColumnPriority'), priorityLabel(ticket.priority ?? 'normal')),
+                    cell(t('versionTicketColumnActions'), ticketActions))
+                })
+                const pickerQuery = versionTicketPickerQuery.trim().toLowerCase()
+                const currentTicketIds = new Set(version.ticket_ids ?? [])
+                const selectableTickets = canManage && versionTicketPickerOpen
+                  ? tasks.filter(task => {
+                      if (task.version_gate || ['delivered', 'cancelled'].includes(task.status) || currentTicketIds.has(task.id)) return false
+                      if (task.version_id && task.version_id !== version.id) {
+                        const owner = versionSummaries.find(item => item.id === task.version_id)
+                        if (!owner || !['released', 'cancelled'].includes(owner.status)) return false
+                      }
+                      if (!pickerQuery) return true
+                      const haystack = `${task.id} ${task.title} ${task.type} ${ticketTypeText(task.type, t, ticketTypeDefinitions)} ${task.assignee_role ?? ''}`.toLowerCase()
+                      return haystack.includes(pickerQuery)
+                    })
+                  : []
+                const ticketPicker = canManage && versionTicketPickerOpen
+                  ? h('div', { className: 'st-form-card st-version-item-form' },
+                      h('div', { className: 'st-form-head' },
+                        h('h4', { className: 'st-form-title' }, t('versionTicketPickerTitle')),
                         h('button', {
                           type: 'button',
                           className: 'st-btn st-btn--ghost st-btn--sm',
                           disabled: Boolean(versionsBusy),
-                          onClick: () => openVersionItemForm(item),
-                        }, t('versionItemEdit')),
-                        h('button', {
-                          type: 'button',
-                          className: 'st-btn st-btn--danger-ghost st-btn--sm',
-                          disabled: Boolean(versionsBusy) || itemsOfVersion.length <= 1,
-                          title: itemsOfVersion.length <= 1 ? t('versionItemLastHint') : undefined,
-                          onClick: () => setVersionConfirm({ kind: 'remove-item', versionId: version.id, itemId: item.id, itemTitle: item.title }),
-                        }, t('versionItemRemove')))
-                    : h('span', { className: 'st-muted' }, t('versionItemReadOnly'))
-                  return h('div', { key: item.id, className: 'st-version-item-row' },
-                    h('div', { className: 'st-version-item-main' },
-                      h('div', { className: 'st-version-item-title' },
-                        h('span', { className: 'st-id' }, item.id),
-                        h('span', {}, item.title)),
-                      item.objective ? h('span', { className: 'st-version-item-sub' }, item.objective) : null),
-                    cell(t('versionItemTicket'), taskId
-                      ? h('button', {
-                          type: 'button',
-                          className: 'st-btn st-btn--ghost st-btn--sm',
-                          title: t('ticketOpen'),
-                          onClick: () => setTicketTaskId(taskId),
-                        }, taskId)
-                      : h('span', { className: 'st-muted' }, t('versionItemAfterActivate'))),
-                    cell(t('versionItemStatus'), h(Badge, { tone: itemStatus.tone, dot: itemStatus.dot }, itemStatus.label)),
-                    cell(t('versionItemRoles'), roleFlow),
-                    cell(t('versionItemPriority'), priorityLabel(item.priority ?? 'normal')),
-                    cell(t('versionItemActions'), itemActions))
-                })
-                const itemEditor = versionItemForm
-                  ? h('div', { className: 'st-form-card st-version-item-form' },
-                      h('div', { className: 'st-form-head' },
-                        h('h4', { className: 'st-form-title' }, versionItemEditingId ? t('versionItemEditTitle') : t('versionItemAddTitle'))),
-                      h('div', { className: 'st-form-grid' },
-                        field(t('versionItemTitle'), textInput(versionItemForm.title, t('versionItemTitlePlaceholder'), value => setVersionItemForm(previous => ({ ...previous, title: value })), { maxLength: 300 })),
-                        field(t('versionItemPriority'), prioritySelect(versionItemForm.priority, value => setVersionItemForm(previous => ({ ...previous, priority: value })))),
-                        field(t('versionItemSteps'), stepsEditor(versionItemForm.steps, toggleVersionItemStep), true),
-                        field(t('versionItemObjective'), textArea(versionItemForm.objective, t('versionItemObjectivePlaceholder'), value => setVersionItemForm(previous => ({ ...previous, objective: value })), 2), true),
-                        field(t('versionItemAcceptance'), textArea(versionItemForm.acceptance, t('versionItemAcceptancePlaceholder'), value => setVersionItemForm(previous => ({ ...previous, acceptance: value })), 2), true)),
+                          onClick: () => { setVersionTicketPickerOpen(false); setVersionTicketPickerIds([]) },
+                        }, t('cancel'))),
+                      h('p', { className: 'st-help' }, t('versionTicketPickerHint')),
+                      h('input', {
+                        className: 'st-input',
+                        type: 'search',
+                        value: versionTicketPickerQuery,
+                        placeholder: t('versionTicketPickerSearch'),
+                        onChange: event => setVersionTicketPickerQuery(event.target.value),
+                      }),
+                      selectableTickets.length === 0
+                        ? h('p', { className: 'st-muted' }, t('versionTicketPickerEmpty'))
+                        : h('div', { className: 'st-field-list' },
+                            ...selectableTickets.slice(0, 100).map(task => h('label', { key: task.id, className: 'st-check' },
+                              h('input', {
+                                type: 'checkbox',
+                                checked: versionTicketPickerIds.includes(task.id),
+                                onChange: () => setVersionTicketPickerIds(previous => previous.includes(task.id)
+                                  ? previous.filter(id => id !== task.id)
+                                  : [...previous, task.id]),
+                              }),
+                              h('span', {}, `${task.id} · ${ticketTypeText(task.type, t, ticketTypeDefinitions)} · ${task.title} · ${statusLabel(task.status)} · ${task.assignee_role ? versionRoleName(task.assignee_role) : '-'}`)))),
                       h('div', { className: 'st-form-actions' },
+                        h('span', { className: 'st-muted' }, `${t('versionTicketPickerSelected')} ${versionTicketPickerIds.length}`),
                         h('button', {
                           type: 'button',
                           className: 'st-btn st-btn--secondary st-btn--sm',
                           disabled: Boolean(versionsBusy),
-                          onClick: () => { setVersionItemForm(null); setVersionItemEditingId(null) },
-                        }, t('versionPlanCancel')),
+                          onClick: () => { setVersionTicketPickerOpen(false); setVersionTicketPickerIds([]) },
+                        }, t('cancel')),
                         h('button', {
                           type: 'button',
                           className: 'st-btn st-btn--primary st-btn--sm',
-                          disabled: Boolean(versionsBusy),
-                          onClick: () => { void saveVersionItem(version) },
-                        }, versionsBusy === `item:${version.id}` ? t('versionItemSaving') : t('versionItemSave'))))
+                          disabled: Boolean(versionsBusy) || versionTicketPickerIds.length === 0,
+                          onClick: () => { void addVersionTickets(version) },
+                        }, versionsBusy === `tickets:${version.id}` ? t('applying') : t('versionTicketPickerAdd'))))
                   : null
                 const itemsSection = h('div', { className: 'st-version-items' },
                   h('div', { className: 'st-form-head' },
                     h('h4', { className: 'st-form-title' }, t('versionItemsTitle')),
-                    canManage && !versionItemForm
+                    canManage && !versionTicketPickerOpen
                       ? h('button', {
                           type: 'button',
                           className: 'st-btn st-btn--secondary st-btn--sm',
                           disabled: Boolean(versionsBusy),
-                          onClick: () => openVersionItemForm(null),
-                        }, h(Icon, { name: 'plus', size: 14 }), t('versionItemAdd'))
+                          onClick: openVersionTicketPicker,
+                        }, h(Icon, { name: 'plus', size: 14 }), t('versionTicketPickerTitle'))
                       : null),
-                  h('div', { className: 'st-version-item-head', 'aria-hidden': true },
-                    h('span', {}, t('versionItemRequirement')),
-                    h('span', {}, t('versionItemTicket')),
-                    h('span', {}, t('versionItemStatus')),
-                    h('span', {}, t('versionItemRoles')),
-                    h('span', {}, t('versionItemPriority')),
-                    h('span', {}, t('versionItemActions'))),
-                  ...itemRows,
-                  itemEditor)
+                  ticketsOfVersion.length === 0
+                    ? h('div', { className: 'st-version-empty-tickets' },
+                        h('p', { className: 'st-muted' }, t('versionTicketNoTickets')),
+                        h('p', { className: 'st-help' }, t('versionTicketNoTicketsHint')))
+                    : h(React.Fragment, null,
+                        h('div', { className: 'st-version-item-head', 'aria-hidden': true },
+                          h('span', {}, t('versionTicketColumnTicket')),
+                          h('span', {}, t('versionTicketColumnStatus')),
+                          h('span', {}, t('versionTicketColumnAssignee')),
+                          h('span', {}, t('versionTicketFlow')),
+                          h('span', {}, t('versionTicketColumnPriority')),
+                          h('span', {}, t('versionTicketColumnActions'))),
+                        ...ticketRows),
+                  ticketPicker)
                 let confirmCard = null
                 if (versionConfirm && versionConfirm.versionId === version.id) {
                   let title = ''
@@ -6670,13 +6929,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     confirmLabel = t('versionCancelPlanConfirm')
                     confirmClass = 'st-btn st-btn--danger-ghost st-btn--sm'
                     onConfirm = () => { void cancelVersionPlan(version) }
-                  } else if (versionConfirm.kind === 'remove-item') {
-                    const item = itemsOfVersion.find(candidate => candidate.id === versionConfirm.itemId) ?? null
-                    title = t('versionItemRemoveConfirmTitle')
-                    text = item ? `${versionConfirm.itemTitle} · ${t('versionItemRemoveConfirmText')}` : t('versionItemRemoveConfirmText')
-                    confirmLabel = t('versionItemRemove')
+                  } else if (versionConfirm.kind === 'remove-ticket') {
+                    const ticket = ticketsOfVersion.find(candidate => candidate.ticket_id === versionConfirm.ticketId) ?? null
+                    title = t('versionTicketRemoveConfirmTitle')
+                    text = ticket ? `${ticket.ticket_id} · ${ticket.title} · ${t('versionTicketRemoveConfirmText')}` : t('versionTicketRemoveConfirmText')
+                    confirmLabel = t('versionTicketRemove')
                     confirmClass = 'st-btn st-btn--danger-ghost st-btn--sm'
-                    onConfirm = () => { void removeVersionItem(version, item) }
+                    onConfirm = () => { void removeVersionTicket(version, versionConfirm.ticketId) }
                   }
                   confirmCard = h('div', { className: 'st-confirm-card', role: 'alert' },
                     h('div', { className: 'st-confirm-title' }, title),
@@ -6805,11 +7064,225 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             ticketFieldNotice ? h('p', { className: 'st-muted', role: 'status' }, ticketFieldNotice) : null)
         }
 
+        function renderTicketTypeManager() {
+          if (!canWrite || !Array.isArray(data?.ticket_types)) return null
+          const roles = (data?.roles ?? []).filter(role => role.assignable !== false && role.role !== 'pm')
+          const form = ticketTypeForm
+          return h('details', { key: 'ticket-type-manager', className: 'st-field-manager' },
+            h('summary', { className: 'st-field-manager-summary' }, `${t('ticketTypeManager')} · ${ticketTypeDefinitions.length}`),
+            h('p', { className: 'st-muted' }, t('ticketTypeManagerHint')),
+            ticketTypeNotice ? h('p', { className: 'st-muted', role: 'status' }, ticketTypeNotice) : null,
+            ticketTypeError ? h('p', { className: 'st-gate-error', role: 'alert' }, ticketTypeError) : null,
+            h('div', { className: 'st-field-list' },
+              ticketTypeDefinitions.length === 0
+                ? h('p', { className: 'st-muted' }, t('ticketTypeEmpty'))
+                : ticketTypeDefinitions.map(type => h('div', { key: type.key, className: 'st-field-row' },
+                    h('div', { className: 'st-item-title' },
+                      h('span', { className: 'st-id' }, type.key),
+                      h('span', {}, type.label)),
+                    type.description ? h('span', { className: 'st-muted' }, type.description) : null,
+                    h('div', { className: 'st-version-role-flow' },
+                      ...type.steps.map((roleId, index) => h('span', { key: `${type.key}-${index}`, className: 'st-version-role-chip' }, versionRoleName(roleId)))),
+                    h('div', { className: 'st-field-actions' },
+                      h('button', {
+                        type: 'button',
+                        className: 'st-btn st-btn--ghost st-btn--sm',
+                        disabled: Boolean(ticketTypeBusy),
+                        onClick: () => openTicketTypeEditor(type),
+                      }, t('ticketTypeEdit')),
+                      h('button', {
+                        type: 'button',
+                        className: 'st-btn st-btn--ghost st-btn--sm',
+                        disabled: Boolean(ticketTypeBusy),
+                        onClick: () => { void deleteTicketTypeDef(type.key) },
+                      }, t('ticketTypeDelete')))))),
+            h('div', { className: 'st-field-form' },
+              h('div', { className: 'st-form-head' },
+                h('h4', { className: 'st-form-title' }, ticketTypeEditingKey ? `${t('ticketTypeEdit')} · ${ticketTypeEditingKey}` : t('ticketTypeAdd'))),
+              h('label', { className: 'st-move-field' },
+                h('span', { className: 'st-move-label' }, t('ticketTypeKey')),
+                h('input', {
+                  className: 'st-input',
+                  type: 'text',
+                  value: form.key,
+                  maxLength: 32,
+                  disabled: Boolean(ticketTypeEditingKey) || Boolean(ticketTypeBusy),
+                  placeholder: 'feature / bug / custom-type',
+                  onChange: event => setTicketTypeForm(previous => ({ ...previous, key: event.target.value })),
+                }),
+                ticketTypeEditingKey ? h('span', { className: 'st-mini-label' }, t('ticketTypeKeyLocked')) : null),
+              h('label', { className: 'st-move-field' },
+                h('span', { className: 'st-move-label' }, t('ticketTypeLabel')),
+                h('input', {
+                  className: 'st-input',
+                  type: 'text',
+                  value: form.label,
+                  maxLength: 60,
+                  placeholder: t('ticketTypeLabel'),
+                  onChange: event => setTicketTypeForm(previous => ({ ...previous, label: event.target.value })),
+                })),
+              h('label', { className: 'st-move-field' },
+                h('span', { className: 'st-move-label' }, t('ticketTypeDescription')),
+                h('input', {
+                  className: 'st-input',
+                  type: 'text',
+                  value: form.description,
+                  maxLength: 500,
+                  placeholder: t('ticketTypeDescription'),
+                  onChange: event => setTicketTypeForm(previous => ({ ...previous, description: event.target.value })),
+                })),
+              h('div', { className: 'st-move-field' },
+                h('span', { className: 'st-move-label' }, t('ticketTypeSteps')),
+                h('div', { className: 'st-version-steps-editor' },
+                  h('div', { className: 'st-version-role-flow' },
+                    form.steps.length === 0
+                      ? h('span', { className: 'st-muted' }, t('versionItemStepsEmpty'))
+                      : form.steps.map((roleId, index) => h('span', { key: `${roleId}-${index}`, className: 'st-version-role-chip' }, `${index + 1}. ${versionRoleName(roleId)}`))),
+                  h('div', { className: 'st-check-row' },
+                    ...roles.map(role => h('label', { key: role.role, className: 'st-check' },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: form.steps.includes(role.role),
+                        onChange: () => toggleTicketTypeStep(role.role),
+                      }),
+                      h('span', {}, displayName(role.role))))),
+                  h('p', { className: 'st-help' }, t('ticketTypeStepsHint')))),
+              h('div', { className: 'st-field-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  disabled: Boolean(ticketTypeBusy),
+                  onClick: () => openTicketTypeEditor(null),
+                }, t('cancel')),
+                h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--primary st-btn--sm',
+                  disabled: Boolean(ticketTypeBusy),
+                  onClick: () => { void saveTicketTypeDef() },
+                }, ticketTypeBusy === 'save' ? t('ticketTypeSaving') : t('ticketTypeSave')))))
+        }
+
+        function renderTicketCreateForm() {
+          if (!ticketCreating) return null
+          const roles = (data?.roles ?? []).filter(role => role.assignable !== false && role.role !== 'pm')
+          const form = ticketCreateForm
+          return h('section', { key: 'ticket-create-form', className: 'st-form-card' },
+            h('div', { className: 'st-form-head' },
+              h('h3', { className: 'st-form-title' }, t('ticketCreateTitle')),
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--ghost st-btn--sm',
+                disabled: ticketCreateBusy,
+                onClick: () => setTicketCreating(false),
+              }, t('cancel'))),
+            ticketCreateError ? h('p', { className: 'st-gate-error', role: 'alert' }, ticketCreateError) : null,
+            h('div', { className: 'st-form-grid' },
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('ticketType')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: form.type,
+                  disabled: ticketCreateBusy,
+                  onChange: event => {
+                    const type = event.target.value
+                    setTicketCreateForm(previous => ({ ...previous, type, steps: ticketWorkflowForType(type) }))
+                  },
+                }, ...ticketTypeDefinitions.map(type => h('option', { key: type.key, value: type.key }, type.label)))),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('ticketReporter')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: form.reporter_role,
+                  disabled: ticketCreateBusy,
+                  onChange: event => setTicketCreateForm(previous => ({ ...previous, reporter_role: event.target.value })),
+                }, ...(data?.roles ?? []).map(role => h('option', { key: role.role, value: role.role }, displayName(role.role))))),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('ticketPriority')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: form.priority,
+                  disabled: ticketCreateBusy,
+                  onChange: event => setTicketCreateForm(previous => ({ ...previous, priority: event.target.value })),
+                }, ...['high', 'normal', 'low'].map(priority => h('option', { key: priority, value: priority }, priorityLabel(priority))))),
+              h('label', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('ticketTitleLabel')),
+                h('input', {
+                  className: 'st-input',
+                  type: 'text',
+                  value: form.title,
+                  maxLength: 300,
+                  placeholder: t('ticketTitlePlaceholder'),
+                  disabled: ticketCreateBusy,
+                  onChange: event => setTicketCreateForm(previous => ({ ...previous, title: event.target.value })),
+                })),
+              h('label', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('ticketObjective')),
+                h('textarea', {
+                  className: 'st-input',
+                  rows: 2,
+                  value: form.objective,
+                  placeholder: t('ticketCreateObjectivePlaceholder'),
+                  disabled: ticketCreateBusy,
+                  onChange: event => setTicketCreateForm(previous => ({ ...previous, objective: event.target.value })),
+                })),
+              h('label', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('ticketAcceptance')),
+                h('textarea', {
+                  className: 'st-input',
+                  rows: 2,
+                  value: form.acceptance,
+                  placeholder: t('ticketCreateAcceptancePlaceholder'),
+                  disabled: ticketCreateBusy,
+                  onChange: event => setTicketCreateForm(previous => ({ ...previous, acceptance: event.target.value })),
+                })),
+              h('div', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('ticketWorkflow')),
+                h('div', { className: 'st-version-steps-editor' },
+                  h('div', { className: 'st-version-role-flow' },
+                    form.steps.length === 0
+                      ? h('span', { className: 'st-muted' }, t('versionItemStepsEmpty'))
+                      : form.steps.map((roleId, index) => h('span', { key: `${roleId}-${index}`, className: 'st-version-role-chip' }, `${index + 1}. ${versionRoleName(roleId)}`))),
+                  h('div', { className: 'st-check-row' },
+                    ...roles.map(role => h('label', { key: role.role, className: 'st-check' },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: form.steps.includes(role.role),
+                        disabled: ticketCreateBusy,
+                        onChange: () => toggleTicketCreateStep(role.role),
+                      }),
+                      h('span', {}, displayName(role.role))))),
+                  h('p', { className: 'st-help' }, t('ticketWorkflowHint'))))),
+            h('div', { className: 'st-form-actions' },
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                disabled: ticketCreateBusy,
+                onClick: () => setTicketCreating(false),
+              }, t('cancel')),
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--primary st-btn--sm',
+                disabled: ticketCreateBusy,
+                onClick: () => { void createTicketFromForm() },
+              }, ticketCreateBusy ? t('ticketCreating') : t('ticketCreateSave'))))
+        }
+
         function renderTasks() {
           if (tasks.length === 0) {
             return [
-              h('div', { key: 'empty-tasks' }, emptyState({ icon: 'list', title: t('noTasks'), text: t('noTasksHint') })),
+              renderTicketCreateForm(),
+              ticketCreateNotice ? h('p', { key: 'ticket-create-notice', className: 'st-muted', role: 'status' }, ticketCreateNotice) : null,
+              ticketCreateError ? banner('warn', 'alert', ticketCreateError, 'ticket-create-error') : null,
+              h('div', { key: 'empty-tasks' }, emptyState({
+                icon: 'list',
+                title: t('noTasks'),
+                text: t('noTasksHint'),
+                action: canWrite
+                  ? h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: openTicketCreateForm }, h(Icon, { name: 'plus', size: 14 }), t('ticketCreate'))
+                  : null,
+              })),
               renderTicketFieldManager(),
+              renderTicketTypeManager(),
             ]
           }
           const statusDefs = [
@@ -6822,16 +7295,19 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             ['cancelled', t('taskCancelled'), ''],
           ]
           const query = taskQuery.trim().toLowerCase()
-          const typeDefs = ['feature', 'bug', 'task', 'research', 'chore', 'epic']
+          const typeDefs = ticketTypeDefinitions.map(type => type.key)
           const labelOptions = [...new Set(tasks.flatMap(task => Array.isArray(task.labels) ? task.labels : []))].sort((a, b) => a.localeCompare(b))
           if (taskLabelFilter !== 'all' && !labelOptions.includes(taskLabelFilter)) labelOptions.push(taskLabelFilter)
           const fieldFilterCount = ticketFieldFilterCount(taskFieldFilters, ticketFieldDefinitions)
-          const filterActive = Boolean(query) || taskStatusFilter !== 'all' || taskTypeFilter !== 'all' || taskLabelFilter !== 'all' || fieldFilterCount > 0
+          const filterActive = Boolean(query) || taskStatusFilter !== 'all' || taskTypeFilter !== 'all' || taskLabelFilter !== 'all'
+            || taskAssigneeFilter !== 'all' || taskReporterFilter !== 'all' || fieldFilterCount > 0
           const visibleTasks = tasks.slice()
             .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || String(b.id ?? '').localeCompare(String(a.id ?? '')))
             .filter((task) => (taskStatusFilter === 'all' || task.status === taskStatusFilter)
               && (taskTypeFilter === 'all' || (task.type ?? 'task') === taskTypeFilter)
               && (taskLabelFilter === 'all' || (Array.isArray(task.labels) && task.labels.includes(taskLabelFilter)))
+              && (taskAssigneeFilter === 'all' || (task.assignee_role ?? task.current_role) === taskAssigneeFilter)
+              && (taskReporterFilter === 'all' || (task.reporter_role ?? 'pm') === taskReporterFilter)
               && taskMatchesCustomFieldFilters(task, taskFieldFilters, ticketFieldDefinitions)
               && taskMatchesQuery(task, query, data?.ticket_fields ?? []))
           const countLabel = filterActive
@@ -6850,7 +7326,17 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('span', { className: 'st-sr-only' }, t('ticketTypeFilterLabel')),
               h('select', { className: 'st-input st-select', value: taskTypeFilter, onChange: (event) => setTaskTypeFilter(event.target.value) },
                 h('option', { value: 'all' }, t('ticketAllTypes')),
-                ...typeDefs.map(type => h('option', { key: type, value: type }, ticketTypeText(type, t))))),
+                ...ticketTypeDefinitions.map(type => h('option', { key: type.key, value: type.key }, type.label)))),
+            h('label', { className: 'st-task-filter' },
+              h('span', { className: 'st-sr-only' }, t('ticketAssignedFilterLabel')),
+              h('select', { className: 'st-input st-select', value: taskAssigneeFilter, onChange: (event) => setTaskAssigneeFilter(event.target.value) },
+                h('option', { value: 'all' }, t('ticketAllAssignees')),
+                ...(data?.roles ?? []).map(role => h('option', { key: role.role, value: role.role }, displayName(role.role))))),
+            h('label', { className: 'st-task-filter' },
+              h('span', { className: 'st-sr-only' }, t('ticketReporterFilterLabel')),
+              h('select', { className: 'st-input st-select', value: taskReporterFilter, onChange: (event) => setTaskReporterFilter(event.target.value) },
+                h('option', { value: 'all' }, t('ticketAllReporters')),
+                ...(data?.roles ?? []).map(role => h('option', { key: role.role, value: role.role }, displayName(role.role))))),
             h('label', { className: 'st-task-filter' },
               h('span', { className: 'st-sr-only' }, t('ticketLabelFilterLabel')),
               h('select', { className: 'st-input st-select', value: taskLabelFilter, onChange: (event) => setTaskLabelFilter(event.target.value) },
@@ -7071,8 +7557,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               })),
             h('div', { key: 'list-head', className: 'st-section-head' },
               h('h3', { className: 'st-section-title' }, h(Icon, { name: 'list', size: 16 }), t('taskQueue')),
-              h('span', { className: 'st-muted' }, countLabel)),
+              h('div', { className: 'st-card-actions' },
+                h('span', { className: 'st-muted' }, countLabel),
+                canWrite
+                  ? h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: openTicketCreateForm }, h(Icon, { name: 'plus', size: 14 }), t('ticketCreate'))
+                  : null)),
             hostStale ? banner('warn', 'alert', t('hostRestartRequired'), 'host-stale') : null,
+            renderTicketCreateForm(),
+            ticketCreateNotice ? h('p', { key: 'ticket-create-notice', className: 'st-muted', role: 'status' }, ticketCreateNotice) : null,
+            ticketCreateError ? banner('warn', 'alert', ticketCreateError, 'ticket-create-error') : null,
             h('section', { key: 'ticket-controls', className: 'st-ticket-controls' },
               toolbar,
               fieldFilterPanel,
@@ -7081,6 +7574,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               viewStatus),
             list,
             renderTicketFieldManager(),
+            renderTicketTypeManager(),
           ]
         }
 
@@ -7139,6 +7633,20 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               recentTasks.length === 0
                 ? h('p', { className: 'st-muted' }, t('noActivity'))
                 : h('div', { className: 'st-focus-list' }, ...recentTasks.slice(0, 10).map(renderTaskFocusItem))),
+            h('section', { key: 'my-tickets', className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'list', size: 16 }), t('ticketMyTickets')),
+                h('span', { className: 'st-muted' }, String((activity.assigned_tickets ?? []).length))),
+              (activity.assigned_tickets ?? []).length === 0
+                ? h('p', { className: 'st-muted' }, t('ticketNoAssigned'))
+                : h('div', { className: 'st-focus-list' }, ...(activity.assigned_tickets ?? []).slice(0, 20).map(renderTaskFocusItem))),
+            (activity.reported_tickets ?? []).length > 0
+              ? h('section', { key: 'reported-tickets', className: 'st-card' },
+                  h('div', { className: 'st-card-head' },
+                    h('h3', { className: 'st-card-title' }, h(Icon, { name: 'list', size: 16 }), t('ticketReportedTickets')),
+                    h('span', { className: 'st-muted' }, String((activity.reported_tickets ?? []).length))),
+                  h('div', { className: 'st-focus-list' }, ...(activity.reported_tickets ?? []).slice(0, 20).map(renderTaskFocusItem)))
+              : null,
             renderDeleteZone(),
           ]
         }
@@ -7356,6 +7864,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             description: template.description || '',
             roles,
             default_steps: [...(template.default_steps ?? [])],
+            ticket_types: Array.isArray(template.ticket_types) ? structuredClone(template.ticket_types) : [],
           })
           setTemplateDraftError('')
           setTemplateRoleForm(null)
@@ -7381,6 +7890,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             description: '',
             roles,
             default_steps: [...(data.default_steps ?? [])],
+            ticket_types: Array.isArray(data.ticket_types) ? structuredClone(data.ticket_types) : [],
           })
           setTemplateDraftError('')
           setTemplateRoleForm(null)
@@ -7562,12 +8072,23 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               model: role.model ?? null,
             }
           }
+          const assignableRoleIds = new Set(templateDraft.roles.filter(role => role.role !== 'pm' && role.assignable !== false).map(role => role.role))
+          const draftTicketTypes = Array.isArray(templateDraft.ticket_types)
+            ? templateDraft.ticket_types.map(type => {
+                const steps = (Array.isArray(type.steps) ? type.steps : []).filter(roleId => assignableRoleIds.has(roleId))
+                return {
+                  ...type,
+                  steps: steps.length > 0 ? steps : [...templateDraft.default_steps].filter(roleId => assignableRoleIds.has(roleId)),
+                }
+              }).filter(type => type.steps.length > 0)
+            : null
           const payload = {
             sessionId,
             name: templateDraft.name.trim(),
             description: (templateDraft.description || '').trim(),
             roles,
             default_steps: [...templateDraft.default_steps],
+            ...(Array.isArray(draftTicketTypes) && draftTicketTypes.length > 0 ? { ticket_types: draftTicketTypes } : {}),
             ...(templateDraft.id ? { template_id: templateDraft.id } : {}),
           }
           setBusy('saveTemplate')
@@ -7655,8 +8176,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             null))
           const beforeSteps = (preview.default_steps_before ?? []).map((roleId) => chip(`before-${roleId}`, templateCurrentRoleName(roleId), null))
           const afterSteps = (preview.default_steps_after ?? []).map((roleId) => chip(`after-${roleId}`, previewRoleName(roleId), null))
+          const typeAdded = (preview.ticket_types_added ?? []).map((key) => chip(`type-add-${key}`, `+ ${key}`, 'add'))
+          const typeUpdated = (preview.ticket_types_updated ?? []).map((key) => chip(`type-update-${key}`, key, null))
+          const typeRemoved = (preview.ticket_types_removed ?? []).map((key) => chip(`type-remove-${key}`, `− ${key}`, 'remove'))
           const noDiff = added.length === 0 && removed.length === 0 && kept.length === 0 && changed.length === 0
             && JSON.stringify(preview.default_steps_before ?? []) === JSON.stringify(preview.default_steps_after ?? [])
+            && typeAdded.length === 0 && typeUpdated.length === 0 && typeRemoved.length === 0
           const diffRows = [
             renderTemplateDiffRow('added', t('templateDiffAdd'), added),
             renderTemplateDiffRow('updated', t('templateDiffUpdate'), changed),
@@ -7664,6 +8189,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             renderTemplateDiffRow('kept', t('templateDiffKeep'), kept),
             renderTemplateDiffRow('steps-before', t('templateStepsBefore'), beforeSteps),
             renderTemplateDiffRow('steps-after', t('templateStepsAfter'), afterSteps),
+            renderTemplateDiffRow('types-add', t('templateTicketTypesAdded'), typeAdded),
+            renderTemplateDiffRow('types-update', t('templateTicketTypesUpdated'), typeUpdated),
+            renderTemplateDiffRow('types-remove', t('templateTicketTypesRemoved'), typeRemoved),
           ].filter(Boolean)
           return h('section', { key: 'template-preview', className: 'st-card st-template-preview', 'aria-label': t('templatePreviewTitle') },
             h('div', { className: 'st-card-head' },
@@ -7765,6 +8293,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             h('div', { className: 'st-template-meta' },
               h('span', {}, `${t('defaultFlow')} ·`),
               ...stepChips),
+            (template.ticket_types ?? []).length > 0
+              ? h('div', { className: 'st-template-meta' },
+                  h('span', {}, `${t('ticketTypeManager')} ·`),
+                  ...(template.ticket_types ?? []).map(type => h('span', { key: type.key, className: 'st-template-chip' }, type.label)))
+              : null,
             confirmDelete
               ? h('div', { className: 'st-confirm-card', role: 'group', 'aria-label': t('templateDeleteConfirm') },
                   h('h3', { className: 'st-confirm-title' }, t('templateDeleteConfirm')),
@@ -8876,7 +9409,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             h('div', { className: 'st-item-meta' },
               task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
               task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
-              ...ticketMetaItems(task, t, ticketFieldDefinitions),
+              ...ticketMetaItems(task, t, ticketFieldDefinitions, (typeof data !== 'undefined' ? data?.ticket_types : team?.ticket_types) ?? []),
               h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen')),
               task.priority && task.priority !== 'normal' ? h('span', {}, priorityLabel(task.priority)) : null),
             task.question ? h('div', { className: 'st-task-question' },
@@ -8900,7 +9433,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 ? h('span', {}, `${t('delivered')} · ${dateLabel(task.delivered_at ?? task.updated_at)}`)
                 : h('span', {}, dateLabel(task.updated_at)),
               task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
-              ...ticketMetaItems(task, t, ticketFieldDefinitions),
+              ...ticketMetaItems(task, t, ticketFieldDefinitions, (typeof data !== 'undefined' ? data?.ticket_types : team?.ticket_types) ?? []),
               h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen'))),
             task.question ? h('div', { className: 'st-task-question' },
               h(Icon, { name: 'alert', size: 14 }),
@@ -9498,7 +10031,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('span', { className: 'st-meta-value' }, `${active.label || active.id} · ${active.title} · ${iterationVersionStatusText(active.status, t)}`)))
             rows.push(h('div', { key: 'progress', className: 'st-meta-item' },
               h('span', { className: 'st-meta-label' }, t('iterationProgress')),
-              h('span', { className: 'st-meta-value' }, `${active.items_delivered}/${active.items_total}`)))
+              h('span', { className: 'st-meta-value' }, `${active.tickets_delivered}/${active.tickets_total}`)))
           }
           rows.push(h('div', { key: 'queue', className: 'st-meta-item' },
             h('span', { className: 'st-meta-label' }, t('iterationQueue')),
@@ -9619,7 +10152,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             ['cancelled', t('taskCancelled'), ''],
           ]
           const query = taskQuery.trim().toLowerCase()
-          const typeDefs = ['feature', 'bug', 'task', 'research', 'chore', 'epic']
+          const typeDefs = (team?.ticket_types ?? []).map(type => type.key)
           const labelOptions = [...new Set(tasks.flatMap(task => Array.isArray(task.labels) ? task.labels : []))].sort((a, b) => a.localeCompare(b))
           if (taskLabelFilter !== 'all' && !labelOptions.includes(taskLabelFilter)) labelOptions.push(taskLabelFilter)
           const fieldFilterCount = ticketFieldFilterCount(taskFieldFilters, ticketFieldDefinitions)
@@ -9654,7 +10187,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('span', { className: 'st-sr-only' }, t('ticketTypeFilterLabel')),
               h('select', { className: 'st-input st-select', value: taskTypeFilter, onChange: (event) => setTaskTypeFilter(event.target.value) },
                 h('option', { value: 'all' }, t('ticketAllTypes')),
-                ...typeDefs.map(type => h('option', { key: type, value: type }, ticketTypeText(type, t))))),
+                ...(team?.ticket_types ?? []).map(type => h('option', { key: type.key, value: type.key }, type.label)))),
             h('label', { className: 'st-task-filter' },
               h('span', { className: 'st-sr-only' }, t('ticketLabelFilterLabel')),
               h('select', { className: 'st-input st-select', value: taskLabelFilter, onChange: (event) => setTaskLabelFilter(event.target.value) },

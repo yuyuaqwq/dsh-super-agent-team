@@ -1,7 +1,7 @@
 import { TeamError } from './team-errors.mjs'
 
 export const ITERATION_SCHEMA_VERSION = 1
-export const VERSION_SCHEMA_VERSION = 1
+export const VERSION_SCHEMA_VERSION = 2
 export const DEFAULT_ITERATION_PRESET = 'weekly_7d'
 export const ITERATION_PRESET_IDS = ['on_ready', 'weekly_7d', 'milestone_gate']
 export const VERSION_STATUSES = ['planned', 'active', 'verifying', 'release_ready', 'released', 'cancelled']
@@ -363,37 +363,36 @@ export function normalizeVersion(raw) {
     || !Number.isInteger(raw.revision) || raw.revision < 1) {
     throw new TeamError('VERSION_INVALID', 'version.json is malformed or has an unsupported schemaVersion')
   }
-  if (!Array.isArray(raw.items) || !VERSION_STATUSES.includes(raw.status)) {
+  if (!Array.isArray(raw.ticket_ids) || raw.ticket_ids.some(id => typeof id !== 'string' || !/^T\d+$/.test(id))
+    || new Set(raw.ticket_ids).size !== raw.ticket_ids.length || !VERSION_STATUSES.includes(raw.status)) {
     throw new TeamError('VERSION_INVALID', `version ${raw.id} is malformed`)
   }
   return clone(raw)
 }
 
-export function versionItemTasks(version, tasks) {
-  const list = []
-  for (const item of version.items) {
-    const task = tasks.find(t => t.version_id === version.id && t.version_item_id === item.id && !t.version_gate) ?? null
-    list.push({ item, task })
-  }
-  const gate = tasks.find(t => t.version_id === version.id && t.version_gate === true) ?? null
-  return { items: list, gate }
-}
-
 export function deriveVersionProgress(version, tasks) {
-  const linked = versionItemTasks(version, tasks)
-  const itemStates = linked.items.map(({ item, task }) => ({
-    item_id: item.id,
-    status: task ? task.status : 'no_task',
-    task_id: task?.id ?? null,
-  }))
-  const gate = linked.gate
+  const ticketIds = Array.isArray(version.ticket_ids) ? version.ticket_ids : []
+  const ticketStates = ticketIds.map(ticketId => {
+    const task = tasks.find(candidate => candidate.id === ticketId && !candidate.version_gate) ?? null
+    return {
+      ticket_id: ticketId,
+      status: task ? task.status : 'missing',
+      title: task?.title ?? null,
+      type: task?.type ?? null,
+      priority: task?.priority ?? null,
+      assignee_role: task?.assignee_role ?? task?.steps?.[task?.currentIndex ?? 0] ?? null,
+      reporter_role: task?.reporter_role ?? null,
+      steps: Array.isArray(task?.steps) ? [...task.steps] : [],
+    }
+  })
+  const gate = tasks.find(task => task.version_id === version.id && task.version_gate === true) ?? null
   return {
-    items_total: version.items.length,
-    items_delivered: itemStates.filter(item => item.status === 'delivered').length,
-    items_cancelled: itemStates.filter(item => item.status === 'cancelled').length,
-    items_missing_task: itemStates.filter(item => item.status === 'no_task').length,
-    item_states: itemStates,
-    all_items_delivered: version.items.length > 0 && itemStates.every(item => item.status === 'delivered'),
+    tickets_total: ticketIds.length,
+    tickets_delivered: ticketStates.filter(ticket => ticket.status === 'delivered').length,
+    tickets_cancelled: ticketStates.filter(ticket => ticket.status === 'cancelled').length,
+    tickets_missing: ticketStates.filter(ticket => ticket.status === 'missing').length,
+    ticket_states: ticketStates,
+    all_tickets_delivered: ticketIds.length > 0 && ticketStates.every(ticket => ticket.status === 'delivered'),
     gate_task_id: gate?.id ?? null,
     gate_status: gate?.status ?? null,
     gate_delivered: gate?.status === 'delivered',
@@ -470,11 +469,6 @@ export function computeNextAction({ iteration, versions, tasks, now = Date.now()
   return { action: 'budget_exhausted' }
 }
 
-export function activeItemsOf(version, tasks) {
-  const progress = deriveVersionProgress(version, tasks)
-  return progress.item_states
-}
-
 export function buildIterationSummary({ policy, iteration, versions, tasks, now = Date.now() }) {
   const sorted = sortVersions(versions)
   const current = currentVersionOf(sorted)
@@ -494,10 +488,11 @@ export function buildIterationSummary({ policy, iteration, versions, tasks, now 
       title: current.title,
       status: current.status,
       revision: current.revision,
-      items_total: progress.items_total,
-      items_delivered: progress.items_delivered,
-      items_cancelled: progress.items_cancelled,
-      items_missing_task: progress.items_missing_task,
+      ticket_ids: [...current.ticket_ids],
+      tickets_total: progress.tickets_total,
+      tickets_delivered: progress.tickets_delivered,
+      tickets_cancelled: progress.tickets_cancelled,
+      tickets_missing: progress.tickets_missing,
       gate_task_id: progress.gate_task_id,
       gate_status: progress.gate_status,
       release_approval: current.release_approval ? { ...current.release_approval } : { state: 'not_required' },
@@ -532,6 +527,7 @@ export function buildIterationSummary({ policy, iteration, versions, tasks, now 
       status: version.status,
       revision: version.revision,
       origin: version.origin,
+      ticket_count: version.ticket_ids.length,
     })),
     last_release: lastReleased ? {
       id: lastReleased.id,
@@ -560,18 +556,19 @@ export function summarizeVersion(version, { versions, tasks, iteration, now = Da
   return {
     ...clone(version),
     progress: {
-      items_total: progress.items_total,
-      items_delivered: progress.items_delivered,
-      items_cancelled: progress.items_cancelled,
-      items_missing_task: progress.items_missing_task,
-      item_states: progress.item_states,
-      all_items_delivered: progress.all_items_delivered,
+      tickets_total: progress.tickets_total,
+      tickets_delivered: progress.tickets_delivered,
+      tickets_cancelled: progress.tickets_cancelled,
+      tickets_missing: progress.tickets_missing,
+      ticket_states: progress.ticket_states,
+      all_tickets_delivered: progress.all_tickets_delivered,
       gate_task_id: progress.gate_task_id,
       gate_status: progress.gate_status,
       gate_delivered: progress.gate_delivered,
     },
+    tickets: progress.ticket_states,
     link: {
-      item_task_ids: tasks.filter(task => task.version_id === version.id && !task.version_gate).map(task => task.id),
+      ticket_ids: [...version.ticket_ids],
       gate_task_id: progress.gate_task_id,
     },
     ...(next ? { next_action: next.action } : {}),

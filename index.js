@@ -625,13 +625,14 @@ async function previewTemplateValue(ctx, library, store, sessionId, templateId) 
     template: resolved.template,
     currentRoles,
     currentDefaultSteps: snapshot.default_steps ?? [],
+    currentTicketTypes: snapshot.ticket_types ?? [],
     tasks: snapshot.tasks ?? [],
   })
   const added = new Set(plan.roles_added)
   const modelFallbacks = plan.mode === 'replace'
     ? resolved.fallbacks
     : resolved.fallbacks.filter((fallback) => added.has(fallback.role))
-  const { next_roles: _nextRoles, next_default_steps: _nextDefaultSteps, ...preview } = plan
+  const { next_roles: _nextRoles, next_default_steps: _nextDefaultSteps, next_ticket_types: _nextTicketTypes, ...preview } = plan
   return {
     template_id: template.id,
     template_name: template.name,
@@ -2376,6 +2377,7 @@ export function apply(ctx, options = {}) {
             description: payload.description,
             roles: source.roles,
             default_steps: source.default_steps,
+            ...(source.ticket_types ? { ticket_types: source.ticket_types } : {}),
           })
           return success({ template })
         }
@@ -2384,6 +2386,7 @@ export function apply(ctx, options = {}) {
           description: payload.description,
           roles: payload.roles,
           default_steps: payload.default_steps,
+          ...(payload.ticket_types !== undefined ? { ticket_types: payload.ticket_types } : {}),
         }
         const template = payload.template_id !== undefined
           ? await templateLibrary.update(payload.template_id, input)
@@ -2560,8 +2563,8 @@ export function apply(ctx, options = {}) {
             title: payload.title,
             objective: payload.objective,
             release_criteria: payload.release_criteria,
-            items: payload.items,
           }
+          if (payload.ticket_ids !== undefined) args.ticket_ids = payload.ticket_ids
           if (payload.label !== undefined) args.label = payload.label
           if (payload.target_at !== undefined) args.target_at = payload.target_at
           result = await store.versionCreate(args)
@@ -2571,7 +2574,7 @@ export function apply(ctx, options = {}) {
             version_id: payload.version_id,
             expected_revision: payload.expected_revision,
           }
-          for (const key of ['title', 'objective', 'release_criteria', 'label', 'target_at', 'items']) {
+          for (const key of ['title', 'objective', 'release_criteria', 'label', 'target_at', 'ticket_ids']) {
             if (payload[key] !== undefined) args[key] = payload[key]
           }
           result = await store.versionUpdatePlan(args)
@@ -2594,6 +2597,64 @@ export function apply(ctx, options = {}) {
         }
         const panel = await panelValue(ctx, store, sessionId, preset)
         return success({ version_result: result, panel })
+      }
+
+      if (endpoint === 'createTicket') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const args = { sessionId }
+        for (const key of [
+          'title', 'objective', 'acceptance', 'context', 'steps', 'priority', 'type', 'severity',
+          'labels', 'parent_id', 'relations', 'write_scopes', 'depends_on', 'model_overrides',
+          'budget', 'memory_filter', 'custom_fields', 'reporter_role', 'goal',
+        ]) {
+          if (payload[key] !== undefined) args[key] = payload[key]
+        }
+        const result = await store.taskCreate(args)
+        const panel = await panelValue(ctx, store, sessionId, preset)
+        return success({ ticket_result: result, panel })
+      }
+
+      if (endpoint === 'updateTicket') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const args = {
+          sessionId,
+          task_id: payload.task_id,
+          expected_revision: payload.expected_revision,
+        }
+        for (const key of [
+          'title', 'objective', 'acceptance', 'context', 'steps', 'priority', 'type', 'severity',
+          'labels', 'parent_id', 'relations', 'write_scopes', 'depends_on', 'model_overrides',
+          'budget', 'memory_filter', 'custom_fields', 'reporter_role',
+        ]) {
+          if (payload[key] !== undefined) args[key] = payload[key]
+        }
+        const result = await store.taskUpdate(args)
+        const panel = await panelValue(ctx, store, sessionId, preset)
+        return success({ ticket_result: result, panel })
+      }
+
+      if (endpoint === 'saveTicketType') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.saveTicketType({
+          sessionId,
+          key: payload.key,
+          label: payload.label,
+          description: payload.description,
+          steps: payload.steps,
+        })
+        const panel = await panelValue(ctx, store, sessionId, preset)
+        return success({ type_result: result, panel })
+      }
+
+      if (endpoint === 'deleteTicketType') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.deleteTicketType({ sessionId, key: payload.key })
+        const panel = await panelValue(ctx, store, sessionId, preset)
+        return success({ type_result: result, panel })
       }
 
       if (endpoint === 'adopt') {

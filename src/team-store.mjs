@@ -7,6 +7,14 @@ import { TeamError } from './team-errors.mjs'
 import { buildTeamTemplateApplyPlan } from './team-templates.mjs'
 import { SharedViewLibrary, defaultSharedViewsFile } from './shared-views.mjs'
 import {
+  MAX_TICKET_TYPES,
+  TICKET_TYPE_KEY_RE,
+  defaultTicketTypes,
+  normalizeTicketTypeDefinition,
+  normalizeTicketTypes,
+  repairTicketTypesForRoles,
+} from './ticket-types.mjs'
+import {
   DEFAULT_ITERATION_PRESET,
   ITERATION_PRESET_IDS,
   ITERATION_PRESETS,
@@ -27,7 +35,6 @@ import {
   summarizeVersion,
   validateIterationPolicyForRoles,
   versionIdNumber,
-  versionItemTasks,
 } from './iteration.mjs'
 
 export { TeamError } from './team-errors.mjs'
@@ -329,10 +336,11 @@ function normalizeTaskBudget(raw) {
   return Object.keys(budget).length > 0 ? budget : null
 }
 
-function normalizeTaskType(value) {
+function normalizeTaskType(value, ticketTypes) {
   const chosen = value === undefined || value === null || value === '' ? 'task' : value
-  if (typeof chosen !== 'string' || !TASK_TYPES.includes(chosen)) {
-    throw new TeamError('INVALID_ARGS', `type must be one of ${TASK_TYPES.join(', ')}`)
+  const allowed = Array.isArray(ticketTypes) ? ticketTypes.map(type => type.key) : TASK_TYPES
+  if (typeof chosen !== 'string' || !allowed.includes(chosen)) {
+    throw new TeamError('INVALID_ARGS', `type must be one of ${allowed.join(', ')}`)
   }
   return chosen
 }
@@ -590,6 +598,7 @@ function makeDefaultConfig(projectName, { codenames = true } = {}) {
     },
     iteration: normalizeIterationPolicy({ preset: DEFAULT_ITERATION_PRESET }),
     roles,
+    ticket_types: defaultTicketTypes(roles, DEFAULT_STEPS),
   }
 }
 
@@ -665,6 +674,11 @@ function normalizeConfig(raw, projectName) {
   const defaultSteps = configuredSteps.length > 0
     ? configuredSteps
     : Object.entries(roles).filter(([, role]) => role.assignable).map(([roleId]) => roleId).slice(0, MAX_STEPS)
+  const ticketTypes = repairTicketTypesForRoles(
+    Array.isArray(raw.ticket_types) ? raw.ticket_types : defaultTicketTypes(roles, defaultSteps),
+    roles,
+    defaultSteps,
+  )
   const maxParallelWorkers = Number.isInteger(rawSettings.maxParallelWorkers)
     ? Math.min(MAX_PARALLEL_WORKERS, Math.max(1, rawSettings.maxParallelWorkers))
     : defaults.settings.maxParallelWorkers
@@ -733,6 +747,7 @@ function normalizeConfig(raw, projectName) {
     iteration: normalizeIterationPolicy(raw.iteration),
     settings,
     roles,
+    ticket_types: ticketTypes,
   }
 }
 
@@ -1341,9 +1356,12 @@ export class TeamStore {
     }
     const { schemaVersion, ...task } = raw
     task.version_id = typeof task.version_id === 'string' && task.version_id.trim() ? task.version_id.trim() : null
-    task.version_item_id = typeof task.version_item_id === 'string' && task.version_item_id.trim() ? task.version_item_id.trim() : null
     task.version_gate = task.version_gate === true
-    task.type = TASK_TYPES.includes(task.type) ? task.type : 'task'
+    task.type = typeof task.type === 'string' && task.type.trim() ? task.type.trim() : 'task'
+    task.reporter_role = typeof task.reporter_role === 'string' && task.reporter_role.trim() ? task.reporter_role.trim() : 'pm'
+    task.assignee_role = typeof task.assignee_role === 'string' && task.assignee_role.trim()
+      ? task.assignee_role.trim()
+      : (task.steps?.[task.currentIndex] ?? task.steps?.[0] ?? null)
     task.severity = TASK_SEVERITIES.includes(task.severity) ? task.severity : null
     task.labels = Array.isArray(task.labels)
       ? [...new Set(task.labels.filter(label => typeof label === 'string' && label.trim()).map(label => label.trim()))].slice(0, 20)
@@ -2040,7 +2058,8 @@ export class TeamStore {
       if (!['high', 'normal', 'low'].includes(priority)) {
         throw new TeamError('INVALID_ARGS', 'priority must be high, normal, or low')
       }
-      const type = normalizeTaskType(args.type)
+      const type = normalizeTaskType(args.type, config.ticket_types)
+      const typeDefinition = config.ticket_types.find(item => item.key === type) ?? null
       const severity = normalizeTaskSeverity(args.severity)
       const labels = normalizeTaskLabels(args.labels)
       const parentId = validateTaskParent(args.parent_id ?? null, null, state.tasks)
@@ -2057,13 +2076,10 @@ export class TeamStore {
         if (!dependency) {
           throw new TeamError('INVALID_ARGS', `depends_on references unknown task ${dependencyId}`)
         }
-        if (dependency.version_id) {
-          throw new TeamError('CROSS_SCOPE_DEPENDENCY', `an ordinary task cannot depend on version task ${dependencyId}; version tasks only depend on items in the same version`)
-        }
       }
       let steps = assertStringArray(args.steps, 'steps', { maxItems: MAX_STEPS })
       if (steps.length === 0) {
-        steps = [...config.settings.defaultSteps]
+        steps = [...(typeDefinition?.steps ?? config.settings.defaultSteps)]
       }
       for (const roleId of steps) {
         const role = this._role(config, roleId)
@@ -2075,6 +2091,10 @@ export class TeamStore {
       for (const keyword of memoryFilter) {
         if (keyword.length > 80) throw new TeamError('INVALID_ARGS', 'memory_filter entries must be at most 80 characters')
       }
+      const reporterRole = args.reporter_role === undefined || args.reporter_role === null || args.reporter_role === ''
+        ? 'pm'
+        : assertString(args.reporter_role, 'reporter_role', { max: 32 })
+      if (!config.roles[reporterRole]) throw new TeamError('INVALID_ARGS', `reporter_role ${JSON.stringify(reporterRole)} is not a role in this team`)
       const id = `T${String(state.nextTaskNumber).padStart(4, '0')}`
       const at = nowIso()
       state.nextTaskNumber += 1
@@ -2108,8 +2128,9 @@ export class TeamStore {
         deliveredAt: null,
         deliveryPath: null,
         version_id: null,
-        version_item_id: null,
         version_gate: false,
+        reporter_role: reporterRole,
+        assignee_role: steps[0],
         type,
         severity,
         labels,
@@ -2123,7 +2144,7 @@ export class TeamStore {
       state.tasks.push(task)
       await this._writeJson(this.configFile, config)
       await this._saveState(config, state)
-      await this._appendEvent({ event: 'task_created', taskId: id, role: 'pm', steps, priority, type, labels, title })
+      await this._appendEvent({ event: 'task_created', taskId: id, role: 'pm', steps, priority, type, labels, title, reporterRole })
       return {
         task_id: id,
         revision: task.revision,
@@ -2131,6 +2152,8 @@ export class TeamStore {
         status: 'pending',
         steps,
         current_role: steps[0],
+        assignee_role: steps[0],
+        reporter_role: reporterRole,
         priority,
         type,
         severity,
@@ -2148,6 +2171,103 @@ export class TeamStore {
     })
   }
 
+  async roleTicketCreate(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const roleId = assertString(args.role, 'role', { max: 32 })
+      const role = this._role(config, roleId)
+      if (roleId === 'pm' || !role.assignable) {
+        throw new TeamError('ROLE_NOT_ASSIGNABLE', `role ${roleId} cannot submit tickets from a role seat`)
+      }
+      const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
+      const chat = await this._readRoleChatUnsafe(roleId)
+      if (!chat || chat.sessionId !== sessionId) {
+        throw new TeamError('NOT_ROLE_CHAT', `this session is not the direct chat for role ${roleId}`)
+      }
+      const type = normalizeTaskType(args.type, config.ticket_types)
+      const typeDefinition = config.ticket_types.find(item => item.key === type) ?? null
+      const steps = [...(typeDefinition?.steps ?? config.settings.defaultSteps)]
+      if (steps.length === 0) throw new TeamError('INVALID_ARGS', `ticket type ${type} has no workflow`)
+      for (const stepRole of steps) {
+        if (!config.roles[stepRole]?.assignable) {
+          throw new TeamError('INVALID_ARGS', `ticket type ${type} references unavailable role ${stepRole}`)
+        }
+      }
+      const title = assertString(args.title, 'title', { max: 300 })
+      const objective = assertString(args.objective, 'objective', { max: 12000 })
+      const acceptance = assertString(args.acceptance, 'acceptance', { max: 12000 })
+      const priority = args.priority === undefined ? 'normal' : args.priority
+      if (!['high', 'normal', 'low'].includes(priority)) {
+        throw new TeamError('INVALID_ARGS', 'priority must be high, normal, or low')
+      }
+      const severity = normalizeTaskSeverity(args.severity)
+      const labels = normalizeTaskLabels(args.labels)
+      const id = `T${String(state.nextTaskNumber).padStart(4, '0')}`
+      const at = nowIso()
+      state.nextTaskNumber += 1
+      const task = {
+        id,
+        revision: 1,
+        title,
+        objective,
+        acceptance,
+        context: '',
+        priority,
+        write_scopes: [],
+        depends_on: [],
+        model_overrides: {},
+        budget: null,
+        memory_filter: [],
+        steps,
+        currentIndex: 0,
+        status: 'pending',
+        active: null,
+        results: {},
+        failures: 0,
+        feedback: [],
+        decisions: [],
+        history: [],
+        gate: null,
+        createdAt: at,
+        updatedAt: at,
+        createdBy: roleId,
+        deliveredAt: null,
+        deliveryPath: null,
+        version_id: null,
+        version_gate: false,
+        reporter_role: roleId,
+        assignee_role: steps[0],
+        type,
+        severity,
+        labels,
+        parent_id: null,
+        relations: [],
+        resolution: null,
+        closed_by: null,
+        closed_gate: null,
+        custom_fields: {},
+      }
+      state.tasks.push(task)
+      await this._saveState(config, state)
+      await this._appendEvent({ event: 'task_created', taskId: id, role: roleId, steps, priority, type, labels, title, reporterRole: roleId })
+      return {
+        task_id: id,
+        revision: task.revision,
+        title,
+        status: 'pending',
+        steps,
+        current_role: steps[0],
+        assignee_role: steps[0],
+        reporter_role: roleId,
+        priority,
+        type,
+        severity,
+        labels,
+        hint: 'Ticket submitted by this role seat. A ticket is not claimed by submitting it; the PM/team loop will dispatch it according to its type workflow.',
+      }
+    })
+  }
+
   async taskUpdate(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
@@ -2159,8 +2279,8 @@ export class TeamStore {
         throw new TeamError('INVALID_ARGS', 'expected_revision is required for superteam_task_update and must be a positive integer')
       }
       this._assertTaskRevision(task, args.expected_revision)
-      if (task.version_id) {
-        throw new TeamError('VERSION_TASK_LOCKED', `task ${taskId} belongs to version ${task.version_id}; its scope and steps are frozen by the version plan`)
+      if (task.version_gate) {
+        throw new TeamError('VERSION_TASK_LOCKED', `task ${taskId} is the automatic release-gate ticket; its scope and steps are frozen by the version plan`)
       }
       if (['active', 'delivering'].includes(task.status)) {
         throw new TeamError('TASK_BUSY', `task ${taskId} is ${task.status}; finish or interrupt the active step before editing the task`)
@@ -2194,8 +2314,13 @@ export class TeamStore {
         if (args.priority !== task.priority) { next.priority = args.priority; fields.push('priority') }
       }
       if (args.type !== undefined) {
-        const value = normalizeTaskType(args.type)
+        const value = normalizeTaskType(args.type, config.ticket_types)
         if (value !== task.type) { next.type = value; fields.push('type') }
+      }
+      if (args.reporter_role !== undefined) {
+        const value = assertString(args.reporter_role, 'reporter_role', { max: 32 })
+        if (!config.roles[value]) throw new TeamError('INVALID_ARGS', `reporter_role ${JSON.stringify(value)} is not a role in this team`)
+        if (value !== (task.reporter_role ?? 'pm')) { next.reporter_role = value; fields.push('reporter_role') }
       }
       if (args.severity !== undefined) {
         const value = normalizeTaskSeverity(args.severity)
@@ -2227,9 +2352,6 @@ export class TeamStore {
           const dependency = state.tasks.find(item => item.id === dependencyId)
           if (!dependency) {
             throw new TeamError('INVALID_ARGS', `depends_on references unknown task ${dependencyId}`)
-          }
-          if (Boolean(dependency.version_id) !== Boolean(task.version_id)) {
-            throw new TeamError('CROSS_SCOPE_DEPENDENCY', `task ${task.id} and dependency ${dependencyId} must both be ordinary tasks or belong to the same version scope`)
           }
         }
         if (hasDependencyCycle(state.tasks, task.id, value)) {
@@ -2278,6 +2400,10 @@ export class TeamStore {
         if (JSON.stringify(value) !== JSON.stringify(task.steps)) {
           next.steps = value
           fields.push('steps')
+          if (value[0] !== task.assignee_role) {
+            next.assignee_role = value[0]
+            fields.push('assignee_role')
+          }
         }
       }
       if (args.model_overrides !== undefined || next.steps !== undefined) {
@@ -2318,6 +2444,8 @@ export class TeamStore {
         title: task.title,
         priority: task.priority,
         type: task.type,
+        reporter_role: task.reporter_role ?? 'pm',
+        assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
         severity: task.severity,
         labels: [...(task.labels ?? [])],
         parent_id: task.parent_id ?? null,
@@ -2413,6 +2541,7 @@ export class TeamStore {
           model: resolvedModel,
         }
         task.status = 'active'
+        task.assignee_role = roleId
         task.updatedAt = at
         const instruction = await this._prepareWorkPacket(config, task)
         await this._saveState(config, state)
@@ -2970,6 +3099,7 @@ export class TeamStore {
         model: resolvedModel,
       }
       task.status = 'active'
+      task.assignee_role = roleId
       task.updatedAt = at
       const instructionBase = await this._prepareWorkPacket(config, task)
       await this._rememberRoleSessionUnsafe(roleId, sessionId)
@@ -3570,6 +3700,9 @@ export class TeamStore {
       }
       task.currentIndex = nextIndex
       task.status = nextStatus
+      if (['pending', 'active', 'needs_human'].includes(nextStatus)) {
+        task.assignee_role = task.steps[nextIndex] ?? task.steps[task.currentIndex] ?? task.assignee_role ?? null
+      }
       task.gate = gate
       task.active = null
       task.updatedAt = at
@@ -3675,7 +3808,6 @@ export class TeamStore {
         pm_memory_recorded: pmMemoryRecorded,
         worktree_cleanup: worktreeCleanup,
         version_id: task.version_id ?? null,
-        version_item_id: task.version_item_id ?? null,
         version_gate: task.version_gate === true,
         iteration: iterationContext.summary,
         hint: task.version_id
@@ -3730,6 +3862,7 @@ export class TeamStore {
       const gate = task.gate ?? { question: '', resumeStatus: 'pending' }
       task.decisions.push({ at, question: gate.question, answer })
       task.status = gate.resumeStatus === 'ready_delivery' ? 'ready_delivery' : 'pending'
+      if (task.status === 'pending') task.assignee_role = task.steps[task.currentIndex] ?? task.assignee_role ?? null
       task.gate = null
       task.failures = 0
       task.updatedAt = at
@@ -4451,10 +4584,6 @@ export class TeamStore {
         if (gateVersions.length > 0) {
           throw new TeamError('ROLE_IN_USE', `cannot delete ${roleId}; active version gate/review policy references this role: ${gateVersions.join(', ')}`)
         }
-        const plannedVersions = this._plannedVersionRoleUse(roleId, versions)
-        if (plannedVersions.length > 0) {
-          throw new TeamError('ROLE_IN_USE', `cannot delete ${roleId}; planned version items reference this role in steps: ${plannedVersions.join(', ')}`)
-        }
         const referencingTasks = state.tasks.filter(task => !['delivered', 'cancelled'].includes(task.status) && task.steps.includes(roleId))
         if (referencingTasks.length > 0) {
           throw new TeamError('ROLE_IN_USE', `cannot delete ${roleId}; undelivered tasks reference this role in their steps: ${referencingTasks.map(task => task.id).join(', ')}`)
@@ -4462,6 +4591,7 @@ export class TeamStore {
         delete config.roles[roleId]
         const defaultSteps = config.settings.defaultSteps.filter(id => config.roles[id]?.assignable)
         config.settings.defaultSteps = defaultSteps.length > 0 ? defaultSteps : remainingAssignable.slice(0, MAX_STEPS)
+        config.ticket_types = repairTicketTypesForRoles(config.ticket_types, config.roles, config.settings.defaultSteps)
         await this._writeJson(this.configFile, config)
         await this._writeBoard(config, state)
         await this._appendEvent({ event: 'role_deleted', role: 'pm', deletedRole: roleId })
@@ -4531,10 +4661,6 @@ export class TeamStore {
         if (gateVersions.length > 0) {
           throw new TeamError('ROLE_IN_USE', `cannot disable ${roleId}; active version gate/review policy references this role: ${gateVersions.join(', ')}`)
         }
-        const plannedVersions = this._plannedVersionRoleUse(roleId, versions)
-        if (plannedVersions.length > 0) {
-          throw new TeamError('ROLE_IN_USE', `cannot disable ${roleId}; planned version items reference this role in steps: ${plannedVersions.join(', ')}`)
-        }
         const referencingTasks = state.tasks.filter(task => !['delivered', 'cancelled'].includes(task.status) && task.steps.includes(roleId))
         if (referencingTasks.length > 0) {
           throw new TeamError('ROLE_IN_USE', `cannot disable ${roleId}; undelivered tasks reference this role in their steps: ${referencingTasks.map(task => task.id).join(', ')}`)
@@ -4543,6 +4669,7 @@ export class TeamStore {
       config.roles[roleId] = { name, assignable, charter, model, codename, wake }
       const defaultSteps = config.settings.defaultSteps.filter(id => config.roles[id]?.assignable)
       config.settings.defaultSteps = defaultSteps.length > 0 ? defaultSteps : remainingAssignable.slice(0, MAX_STEPS)
+      config.ticket_types = repairTicketTypesForRoles(config.ticket_types, config.roles, config.settings.defaultSteps)
       await this._ensureRoles(config)
       await this._writeJson(this.configFile, config)
       const existingChat = await this._readRoleChatUnsafe(roleId)
@@ -4692,12 +4819,12 @@ export class TeamStore {
         template,
         currentRoles: config.roles,
         currentDefaultSteps: config.settings.defaultSteps,
+        currentTicketTypes: config.ticket_types,
         tasks: state.tasks,
       })
       const allVersions = await this._listVersionsUnsafe()
       const activeVersions = allVersions
         .filter(version => ['active', 'verifying', 'release_ready'].includes(version.status))
-      const plannedVersions = allVersions.filter(version => version.status === 'planned')
       for (const version of activeVersions) {
         const protectedRoles = new Set([
           ...(version.policy?.gate_steps ?? []),
@@ -4706,14 +4833,6 @@ export class TeamStore {
         for (const roleId of protectedRoles) {
           if (!plan.next_roles[roleId]?.assignable) {
             throw new TeamError('ROLE_IN_USE', `cannot apply this template while ${version.id} is active; it needs ${roleId} as an assignable gate/review role`)
-          }
-        }
-      }
-      for (const version of plannedVersions) {
-        const protectedRoles = new Set(version.items.flatMap(item => Array.isArray(item.steps) ? item.steps : []))
-        for (const roleId of protectedRoles) {
-          if (!plan.next_roles[roleId]?.assignable) {
-            throw new TeamError('ROLE_IN_USE', `cannot apply this template while planned version ${version.id} needs ${roleId} in its item steps`)
           }
         }
       }
@@ -4733,6 +4852,7 @@ export class TeamStore {
           ...config.settings,
           defaultSteps: plan.next_default_steps,
         },
+        ticket_types: plan.next_ticket_types,
       }, config.project.name)
       await this._ensureRoles(nextConfig)
       await this._writeJson(this.configFile, nextConfig)
@@ -4748,6 +4868,9 @@ export class TeamStore {
         rolesRemoved: plan.roles_removed,
         rolesKept: plan.roles_kept,
         assignmentWarnings: plan.assignment_warnings,
+        ticketTypesAdded: plan.ticket_types_added,
+        ticketTypesUpdated: plan.ticket_types_updated,
+        ticketTypesRemoved: plan.ticket_types_removed,
       })
       return {
         template_id: template.id,
@@ -4761,6 +4884,11 @@ export class TeamStore {
         assignment_warnings: plan.assignment_warnings,
         default_steps_before: plan.default_steps_before,
         default_steps: [...plan.next_default_steps],
+        ticket_types: structuredClone(plan.next_ticket_types),
+        ticket_types_added: plan.ticket_types_added,
+        ticket_types_updated: plan.ticket_types_updated,
+        ticket_types_removed: plan.ticket_types_removed,
+        ticket_types_kept: plan.ticket_types_kept,
         title: office.title,
       }
     })
@@ -4850,6 +4978,11 @@ export class TeamStore {
       title: task.title,
       status: task.status,
       priority: task.priority,
+      type: task.type ?? 'task',
+      reporter_role: task.reporter_role ?? 'pm',
+      assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
+      version_id: task.version_id ?? null,
+      version_gate: task.version_gate === true,
       steps: [...task.steps],
       current_index: task.currentIndex,
       current_role: currentRole,
@@ -4903,17 +5036,25 @@ export class TeamStore {
 
   _roleActivity(state, roleId, recentLimit = 10) {
     const tasks = state.tasks
-      .filter(task => roleId === 'pm' || task.steps.includes(roleId) || task.history?.some(entry => entry.role === roleId))
+      .filter(task => roleId === 'pm'
+        || task.steps.includes(roleId)
+        || task.history?.some(entry => entry.role === roleId)
+        || (task.assignee_role ?? task.steps[task.currentIndex]) === roleId
+        || (task.reporter_role ?? 'pm') === roleId)
       .map(task => this._roleTaskSummary(task))
       .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || a.id.localeCompare(b.id))
     const currentTasks = tasks.filter(task => task.active_worker && task.current_role === roleId)
     const waiting = tasks.some(task => !['delivered', 'cancelled'].includes(task.status) && task.current_role === roleId)
+    const assignedTickets = tasks.filter(task => task.assignee_role === roleId && !task.version_gate)
+    const reportedTickets = tasks.filter(task => task.reporter_role === roleId && task.assignee_role !== roleId && !task.version_gate)
     return {
       status: currentTasks.length > 0 ? 'working' : waiting ? 'waiting' : 'idle',
       task_count: tasks.length,
       open_task_count: tasks.filter(task => !['delivered', 'cancelled'].includes(task.status)).length,
       current_tasks: currentTasks,
       recent_tasks: tasks.slice(0, recentLimit),
+      assigned_tickets: assignedTickets.slice(0, 50),
+      reported_tickets: reportedTickets.slice(0, 50),
       last_activity_at: tasks[0]?.updated_at ?? null,
     }
   }
@@ -5015,7 +5156,7 @@ export class TeamStore {
     })
   }
 
-  _normalizeTaskView(raw, fieldDefinitions = []) {
+  _normalizeTaskView(raw, fieldDefinitions = [], ticketTypeKeys = null) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
     const id = typeof raw.id === 'string' && TASK_VIEW_ID_RE.test(raw.id) ? raw.id : null
     const name = compactString(raw.name)
@@ -5023,7 +5164,11 @@ export class TeamStore {
     const layout = TASK_VIEW_LAYOUTS.includes(raw.layout) ? raw.layout : 'list'
     const source = raw.filters && typeof raw.filters === 'object' && !Array.isArray(raw.filters) ? raw.filters : {}
     const status = typeof source.status === 'string' && TASK_VIEW_STATUSES.includes(source.status) ? source.status : 'all'
-    const type = typeof source.type === 'string' && (source.type === 'all' || TASK_TYPES.includes(source.type)) ? source.type : 'all'
+    const allowedTypes = Array.isArray(ticketTypeKeys) ? ticketTypeKeys : null
+    const type = typeof source.type === 'string'
+      && (source.type === 'all' || (allowedTypes ? allowedTypes.includes(source.type) : TICKET_TYPE_KEY_RE.test(source.type)))
+      ? source.type
+      : 'all'
     const label = typeof source.label === 'string' && source.label.trim() && source.label.trim().length <= 40
       ? source.label.trim()
       : 'all'
@@ -5041,7 +5186,7 @@ export class TeamStore {
     }
   }
 
-  async _readTaskViewsUnsafe(fieldDefinitions = null) {
+  async _readTaskViewsUnsafe(fieldDefinitions = null, ticketTypeKeys = null) {
     const fields = fieldDefinitions ?? await this._readTicketFieldsUnsafe()
     const raw = await this._readJson(this.taskViewsFile, () => ({ schemaVersion: 1, views: [] }))
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)
@@ -5052,7 +5197,7 @@ export class TeamStore {
     const views = []
     const seen = new Set()
     for (const entry of raw.views ?? []) {
-      const view = this._normalizeTaskView(entry, fields)
+      const view = this._normalizeTaskView(entry, fields, ticketTypeKeys)
       if (!view || seen.has(view.id)) continue
       seen.add(view.id)
       views.push(view)
@@ -5075,8 +5220,9 @@ export class TeamStore {
         throw new TeamError('INVALID_ARGS', `filters.status must be one of ${TASK_VIEW_STATUSES.join(', ')}`)
       }
       const type = rawFilters.type === undefined ? 'all' : rawFilters.type
-      if (type !== 'all' && !TASK_TYPES.includes(type)) {
-        throw new TeamError('INVALID_ARGS', `filters.type must be all or one of ${TASK_TYPES.join(', ')}`)
+      const typeKeys = config.ticket_types.map(item => item.key)
+      if (type !== 'all' && !typeKeys.includes(type)) {
+        throw new TeamError('INVALID_ARGS', `filters.type must be all or one of ${typeKeys.join(', ')}`)
       }
       const label = rawFilters.label === undefined || rawFilters.label === null || rawFilters.label === ''
         ? 'all'
@@ -5086,7 +5232,7 @@ export class TeamStore {
       const customFieldFilters = normalizeTaskViewCustomFieldFilters(rawFilters.custom_fields, fieldDefinitions)
       const filters = { status, type, label, query }
       if (Object.keys(customFieldFilters).length > 0) filters.custom_fields = customFieldFilters
-      const views = await this._readTaskViewsUnsafe(fieldDefinitions)
+      const views = await this._readTaskViewsUnsafe(fieldDefinitions, typeKeys)
       const at = nowIso()
       const index = views.findIndex(view => view.name.toLowerCase() === name.toLowerCase())
       let view
@@ -5119,7 +5265,7 @@ export class TeamStore {
       await this._requirePrimaryUnsafe(config, args)
       const viewId = assertString(args.view_id, 'view_id', { max: 40 })
       if (!TASK_VIEW_ID_RE.test(viewId)) throw new TeamError('INVALID_ARGS', 'view_id must look like W0001')
-      const views = await this._readTaskViewsUnsafe()
+      const views = await this._readTaskViewsUnsafe(null, config.ticket_types.map(type => type.key))
       const remaining = views.filter(view => view.id !== viewId)
       if (remaining.length === views.length) throw new TeamError('TASK_VIEW_NOT_FOUND', `no saved view ${viewId}`)
       await this._writeJson(this.taskViewsFile, { schemaVersion: 1, views: remaining })
@@ -5135,7 +5281,7 @@ export class TeamStore {
       if (!TASK_VIEW_ID_RE.test(viewId)) throw new TeamError('INVALID_ARGS', 'view_id must look like W0001')
       const direction = args.direction
       if (!['up', 'down'].includes(direction)) throw new TeamError('INVALID_ARGS', 'direction must be up or down')
-      const views = await this._readTaskViewsUnsafe()
+      const views = await this._readTaskViewsUnsafe(null, config.ticket_types.map(type => type.key))
       const index = views.findIndex(view => view.id === viewId)
       if (index < 0) throw new TeamError('TASK_VIEW_NOT_FOUND', `no saved view ${viewId}`)
       const swapWith = direction === 'up' ? index - 1 : index + 1
@@ -5149,11 +5295,15 @@ export class TeamStore {
     })
   }
 
-  _publicSharedViewsUnsafe(rawViews, fieldDefinitions) {
+  _publicSharedViewsUnsafe(rawViews, fieldDefinitions, ticketTypeKeys = null) {
     return rawViews.map(view => {
+      const allowedTypes = Array.isArray(ticketTypeKeys) ? ticketTypeKeys : null
+      const type = view.filters.type === 'all' || !allowedTypes || allowedTypes.includes(view.filters.type)
+        ? view.filters.type
+        : 'all'
       const filters = {
         status: view.filters.status,
-        type: view.filters.type,
+        type,
         label: view.filters.label,
         query: view.filters.query,
       }
@@ -5172,16 +5322,16 @@ export class TeamStore {
     })
   }
 
-  async _readSharedTaskViewsUnsafe(fieldDefinitions) {
+  async _readSharedTaskViewsUnsafe(fieldDefinitions, ticketTypeKeys = null) {
     const library = new SharedViewLibrary({ file: this.sharedViewsFile })
-    return this._publicSharedViewsUnsafe(await library.list(), fieldDefinitions)
+    return this._publicSharedViewsUnsafe(await library.list(), fieldDefinitions, ticketTypeKeys)
   }
 
   async listSharedTaskViews() {
     return this._lock(async () => {
-      await this._initUnsafe()
+      const { config } = await this._initUnsafe()
       const fieldDefinitions = await this._readTicketFieldsUnsafe()
-      return { shared_task_views: await this._readSharedTaskViewsUnsafe(fieldDefinitions) }
+      return { shared_task_views: await this._readSharedTaskViewsUnsafe(fieldDefinitions, config.ticket_types.map(type => type.key)) }
     })
   }
 
@@ -5192,12 +5342,13 @@ export class TeamStore {
       const viewId = assertString(args.view_id, 'view_id', { max: 40 })
       if (!TASK_VIEW_ID_RE.test(viewId)) throw new TeamError('INVALID_ARGS', 'view_id must look like W0001')
       const fieldDefinitions = await this._readTicketFieldsUnsafe()
-      const views = await this._readTaskViewsUnsafe(fieldDefinitions)
+      const typeKeys = config.ticket_types.map(type => type.key)
+      const views = await this._readTaskViewsUnsafe(fieldDefinitions, typeKeys)
       const view = views.find(item => item.id === viewId)
       if (!view) throw new TeamError('TASK_VIEW_NOT_FOUND', `no saved view ${viewId}`)
       const library = new SharedViewLibrary({ file: this.sharedViewsFile })
       const result = await library.publish(view, { originRoot: this.root, originProject: config.project.name })
-      const shared = this._publicSharedViewsUnsafe(result.views, fieldDefinitions)
+      const shared = this._publicSharedViewsUnsafe(result.views, fieldDefinitions, typeKeys)
       return {
         created: result.created,
         shared_view: shared.find(item => item.id === result.view.id) ?? null,
@@ -5217,7 +5368,7 @@ export class TeamStore {
       const result = await library.remove(viewId, { originRoot: this.root })
       return {
         removed: result.removed.id,
-        shared_task_views: this._publicSharedViewsUnsafe(result.views, fieldDefinitions),
+        shared_task_views: this._publicSharedViewsUnsafe(result.views, fieldDefinitions, config.ticket_types.map(type => type.key)),
       }
     })
   }
@@ -5286,7 +5437,7 @@ export class TeamStore {
             throw new TeamError('TICKET_FIELD_INCOMPATIBLE', `existing value of field "${field.key}" on ${task.id} no longer fits the updated definition; clear it before changing the type or options`)
           }
         }
-        for (const view of await this._readTaskViewsUnsafe(fields)) {
+        for (const view of await this._readTaskViewsUnsafe(fields, config.ticket_types.map(type => type.key))) {
           const condition = view.filters.custom_fields?.[field.key]
           if (condition === undefined) continue
           try {
@@ -5321,7 +5472,7 @@ export class TeamStore {
       const inUse = state.tasks.filter(task => task.custom_fields
         && typeof task.custom_fields === 'object'
         && Object.prototype.hasOwnProperty.call(task.custom_fields, key))
-      const viewsUsingField = (await this._readTaskViewsUnsafe(fields))
+      const viewsUsingField = (await this._readTaskViewsUnsafe(fields, config.ticket_types.map(type => type.key)))
         .filter(view => view.filters.custom_fields && Object.prototype.hasOwnProperty.call(view.filters.custom_fields, key))
       if (inUse.length > 0 || viewsUsingField.length > 0) {
         const references = []
@@ -5332,6 +5483,59 @@ export class TeamStore {
       const remaining = fields.filter(field => field.key !== key)
       await this._writeJson(this.ticketFieldsFile, { schemaVersion: 1, fields: remaining })
       return { deleted: key, fields: remaining }
+    })
+  }
+
+  async saveTicketType(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const type = normalizeTicketTypeDefinition({
+        key: args.key,
+        label: args.label,
+        description: args.description,
+        steps: args.steps,
+      }, config.roles, config.settings.defaultSteps, { errorCode: 'INVALID_ARGS' })
+      const ticketTypes = [...config.ticket_types]
+      const index = ticketTypes.findIndex(item => item.key === type.key)
+      const created = index < 0
+      if (created) {
+        if (ticketTypes.length >= MAX_TICKET_TYPES) {
+          throw new TeamError('TICKET_TYPE_LIMIT', `at most ${MAX_TICKET_TYPES} ticket types are supported`)
+        }
+        ticketTypes.push(type)
+      } else {
+        ticketTypes[index] = type
+      }
+      config.ticket_types = ticketTypes
+      await this._writeJson(this.configFile, config)
+      await this._appendEvent({ event: 'ticket_type_saved', role: 'pm', key: type.key, created })
+      return { type, created, ticket_types: ticketTypes }
+    })
+  }
+
+  async deleteTicketType(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const key = typeof args.key === 'string' ? args.key.trim() : ''
+      if (!TICKET_TYPE_KEY_RE.test(key)) throw new TeamError('INVALID_ARGS', 'key must be an existing ticket type key')
+      const ticketTypes = Array.isArray(config.ticket_types) ? config.ticket_types : []
+      if (!ticketTypes.some(item => item.key === key)) {
+        throw new TeamError('TICKET_TYPE_NOT_FOUND', `no ticket type "${key}"`)
+      }
+      if (ticketTypes.length <= 1) {
+        throw new TeamError('TICKET_TYPE_LAST', 'at least one ticket type must remain')
+      }
+      const inUse = state.tasks.filter(task => (task.type ?? 'task') === key)
+      if (inUse.length > 0) {
+        throw new TeamError('TICKET_TYPE_IN_USE', `ticket type "${key}" is used by ${inUse.map(task => task.id).join(', ')}; change those tickets before deleting it`)
+      }
+      const remaining = ticketTypes.filter(item => item.key !== key)
+      config.ticket_types = remaining
+      await this._writeJson(this.configFile, config)
+      await this._appendEvent({ event: 'ticket_type_deleted', role: 'pm', key })
+      return { deleted: key, ticket_types: remaining }
     })
   }
 
@@ -5353,9 +5557,10 @@ export class TeamStore {
       const panelIteration = await this._readIterationStateUnsafe(config)
       const panelVersions = await this._listVersionsUnsafe()
       const panelTicketFields = await this._readTicketFieldsUnsafe()
-      const panelTaskViews = await this._readTaskViewsUnsafe(panelTicketFields)
+      const panelTicketTypeKeys = config.ticket_types.map(type => type.key)
+      const panelTaskViews = await this._readTaskViewsUnsafe(panelTicketFields, panelTicketTypeKeys)
       const panelSharedTaskViews = args.include_shared_views === true
-        ? await this._readSharedTaskViewsUnsafe(panelTicketFields)
+        ? await this._readSharedTaskViewsUnsafe(panelTicketFields, panelTicketTypeKeys)
         : null
       const iterationSummary = buildIterationSummary({
         policy: config.iteration,
@@ -5407,8 +5612,9 @@ export class TeamStore {
           delivered_at: task.deliveredAt ?? null,
           delivery_path: task.deliveryPath ?? null,
           version_id: task.version_id ?? null,
-          version_item_id: task.version_item_id ?? null,
           version_gate: task.version_gate === true,
+          reporter_role: task.reporter_role ?? 'pm',
+          assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
           cancelled_at: task.cancelled_at ?? null,
           type: task.type ?? 'task',
           severity: task.severity ?? null,
@@ -5472,6 +5678,7 @@ export class TeamStore {
         task_views: panelTaskViews,
         ...(panelSharedTaskViews ? { shared_task_views: panelSharedTaskViews } : {}),
         ticket_fields: panelTicketFields,
+        ticket_types: structuredClone(config.ticket_types),
         summary,
         iteration: iterationSummary,
         memory,
@@ -5559,186 +5766,73 @@ export class TeamStore {
     }
   }
 
-  _normalizeVersionItemsUnsafe(config, rawItems, { maxItems = undefined, defaultOrigin = 'user' } = {}) {
-    if (!Array.isArray(rawItems)) throw new TeamError('VERSION_ITEM_INVALID', 'items must be an array')
-    if (rawItems.length === 0) throw new TeamError('VERSION_EMPTY', 'a version must contain at least one item')
-    const limit = maxItems === null || maxItems === undefined ? config.iteration.scope.max_items_per_version : maxItems
-    if (Number.isInteger(limit) && rawItems.length > limit) {
-      throw new TeamError('VERSION_TOO_LARGE', `a version may contain at most ${limit} items`)
+  _normalizeVersionTicketIdsUnsafe(config, state, rawTicketIds, { maxTickets = undefined } = {}) {
+    if (!Array.isArray(rawTicketIds)) throw new TeamError('VERSION_TICKET_INVALID', 'ticket_ids must be an array')
+    const limit = maxTickets === null || maxTickets === undefined ? config.iteration.scope.max_items_per_version : maxTickets
+    if (Number.isInteger(limit) && rawTicketIds.length > limit) {
+      throw new TeamError('VERSION_TOO_LARGE', `a version may contain at most ${limit} tickets`)
     }
-    const items = []
+    const ticketIds = []
     const seen = new Set()
-    for (const raw of rawItems) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        throw new TeamError('VERSION_ITEM_INVALID', 'each version item must be an object')
-      }
-      const id = assertString(raw.id, 'item.id', { max: 40 })
-      if (!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(id)) {
-        throw new TeamError('VERSION_ITEM_INVALID', `invalid item id ${JSON.stringify(id)}; use a letter followed by letters, digits, "_" or "-"`)
-      }
-      if (seen.has(id)) throw new TeamError('VERSION_ITEM_INVALID', `duplicate item id ${id}`)
+    for (const raw of rawTicketIds) {
+      const id = assertString(raw, 'ticket_ids[]', { max: 40 })
+      if (!/^T\d+$/.test(id)) throw new TeamError('VERSION_TICKET_INVALID', `invalid ticket id ${JSON.stringify(id)}`)
+      if (seen.has(id)) throw new TeamError('VERSION_TICKET_INVALID', `duplicate ticket id ${id}`)
       seen.add(id)
-      const title = assertString(raw.title, `item ${id} title`, { max: 300 })
-      const objective = assertString(raw.objective, `item ${id} objective`, { max: 12000 })
-      const acceptance = assertString(raw.acceptance, `item ${id} acceptance`, { max: 12000 })
-      const priority = raw.priority === undefined ? 'normal' : raw.priority
-      if (!['high', 'normal', 'low'].includes(priority)) {
-        throw new TeamError('VERSION_ITEM_INVALID', `item ${id} priority must be high, normal, or low`)
-      }
-      const origin = raw.origin === undefined ? defaultOrigin : raw.origin
-      if (!['user', 'pm'].includes(origin)) {
-        throw new TeamError('VERSION_ITEM_INVALID', `item ${id} origin must be user or pm`)
-      }
-      let steps
-      if (raw.steps !== undefined) {
-        steps = assertStringArray(raw.steps, `item ${id} steps`, { maxItems: MAX_STEPS })
-        if (steps.length === 0) throw new TeamError('VERSION_ITEM_INVALID', `item ${id} steps must contain at least one assignable role`)
-        for (const roleId of steps) {
-          const role = this._role(config, roleId)
-          if (!role.assignable) throw new TeamError('VERSION_ITEM_INVALID', `item ${id} role ${roleId} cannot execute task steps`)
-        }
-      }
-      const effectiveSteps = steps ?? config.settings.defaultSteps
-      const writeScopes = raw.write_scopes === undefined ? [] : assertStringArray(raw.write_scopes, `item ${id} write_scopes`, { maxItems: 50 })
-      const dependsOnItems = raw.depends_on_items === undefined
-        ? []
-        : [...new Set(assertStringArray(raw.depends_on_items, `item ${id} depends_on_items`, { maxItems: 32 }))]
-      const budget = normalizeTaskBudget(raw.budget)
-      const modelOverrides = normalizeTaskModelOverrides(raw.model_overrides, effectiveSteps, config)
-      const memoryFilter = raw.memory_filter === undefined
-        ? []
-        : [...new Set(assertStringArray(raw.memory_filter, `item ${id} memory_filter`, { maxItems: 10 }))]
-      for (const keyword of memoryFilter) {
-        if (keyword.length > 80) throw new TeamError('VERSION_ITEM_INVALID', `item ${id} memory_filter entries must be at most 80 characters`)
-      }
-      const item = {
-        id,
-        title,
-        objective,
-        acceptance,
-        priority,
-        origin,
-        write_scopes: writeScopes,
-        depends_on_items: dependsOnItems,
-        budget,
-        model_overrides: modelOverrides,
-        memory_filter: memoryFilter,
-      }
-      if (steps !== undefined) item.steps = steps
-      items.push(item)
+      const task = state.tasks.find(item => item.id === id)
+      if (!task) throw new TeamError('VERSION_TICKET_NOT_FOUND', `ticket ${id} does not exist`)
+      ticketIds.push(id)
     }
-    const byId = new Map(items.map(item => [item.id, item]))
-    for (const item of items) {
-      for (const dependencyId of item.depends_on_items) {
-        if (dependencyId === item.id) throw new TeamError('VERSION_DEPENDENCY_INVALID', `item ${item.id} cannot depend on itself`)
-        if (!byId.has(dependencyId)) throw new TeamError('VERSION_DEPENDENCY_INVALID', `item ${item.id} depends on unknown item ${dependencyId}`)
-      }
-    }
-    const colors = new Map()
-    const visit = (id) => {
-      const color = colors.get(id) ?? 0
-      if (color === 1) throw new TeamError('VERSION_DEPENDENCY_INVALID', `version item dependencies contain a cycle at ${id}`)
-      if (color === 2) return
-      colors.set(id, 1)
-      for (const dependencyId of byId.get(id).depends_on_items) visit(dependencyId)
-      colors.set(id, 2)
-    }
-    for (const item of items) visit(item.id)
-    return items
+    return ticketIds
   }
 
-  _materializeVersionTasksUnsafe(config, state, version, now = nowIso()) {
-    const items = this._normalizeVersionItemsUnsafe(config, version.items, { maxItems: null, defaultOrigin: version.origin ?? 'user' })
-    const existingByItem = new Map()
-    for (const task of state.tasks) {
-      if (task.version_id === version.id && task.version_item_id && !task.version_gate) {
-        existingByItem.set(task.version_item_id, task)
-      }
-    }
-    const taskIdByItem = new Map()
-    let nextNumber = state.nextTaskNumber
-    for (const item of items) {
-      const existing = existingByItem.get(item.id)
-      if (existing) {
-        taskIdByItem.set(item.id, existing.id)
-        continue
-      }
-      const taskId = `T${String(nextNumber).padStart(4, '0')}`
-      nextNumber += 1
-      taskIdByItem.set(item.id, taskId)
-    }
-    state.nextTaskNumber = nextNumber
-    const created = []
-    const updated = []
-    for (const item of items) {
-      const expectedDepends = item.depends_on_items.map(itemId => taskIdByItem.get(itemId))
-      const existing = existingByItem.get(item.id)
-      if (existing) {
-        if (existing.status === 'pending' && (existing.history ?? []).length === 0
-          && JSON.stringify(existing.depends_on ?? []) !== JSON.stringify(expectedDepends)) {
-          existing.depends_on = expectedDepends
-          existing.updatedAt = now
-          updated.push(existing.id)
+  _assertVersionTicketsAttachableUnsafe(state, version, ticketIds, versions = []) {
+    for (const ticketId of ticketIds) {
+      const task = state.tasks.find(item => item.id === ticketId)
+      if (!task) throw new TeamError('VERSION_TICKET_NOT_FOUND', `ticket ${ticketId} does not exist`)
+      if (task.version_gate) throw new TeamError('VERSION_TICKET_INVALID', `ticket ${ticketId} is a release-gate task and cannot be added to a version plan`)
+      if (task.version_id && task.version_id !== version.id) {
+        const owner = versions.find(item => item.id === task.version_id)
+        if (!owner || !['released', 'cancelled'].includes(owner.status)) {
+          throw new TeamError('TICKET_ALREADY_VERSIONED', `ticket ${ticketId} already belongs to version ${task.version_id}; remove it there first`)
         }
-        continue
       }
-      const steps = item.steps ?? config.settings.defaultSteps
-      for (const roleId of steps) {
-        const role = config.roles[roleId]
-        if (!role?.assignable) throw new TeamError('VERSION_ITEM_INVALID', `item ${item.id} references unavailable role ${roleId} in steps`)
+      if (task.status === 'cancelled') {
+        throw new TeamError('VERSION_TICKET_INVALID', `ticket ${ticketId} is cancelled and cannot be added to a version plan`)
       }
-      const task = {
-        id: taskIdByItem.get(item.id),
-        revision: 1,
-        title: item.title,
-        objective: item.objective,
-        acceptance: item.acceptance,
-        context: '',
-        priority: item.priority,
-        write_scopes: [...item.write_scopes],
-        depends_on: expectedDepends,
-        model_overrides: { ...item.model_overrides },
-        budget: item.budget ? { ...item.budget } : null,
-        memory_filter: [...item.memory_filter],
-        steps: [...steps],
-        currentIndex: 0,
-        status: 'pending',
-        active: null,
-        results: {},
-        failures: 0,
-        feedback: [],
-        decisions: [],
-        history: [],
-        gate: null,
-        createdAt: now,
-        updatedAt: now,
-        createdBy: 'pm',
-        deliveredAt: null,
-        deliveryPath: null,
-        version_id: version.id,
-        version_item_id: item.id,
-        version_gate: false,
-        type: 'task',
-        severity: null,
-        labels: [],
-        parent_id: null,
-        relations: [],
-        resolution: null,
-        closed_by: null,
-        closed_gate: null,
-      }
-      state.tasks.push(task)
-      created.push(task.id)
     }
-    return { created, updated, task_ids: Object.fromEntries(taskIdByItem) }
+  }
+
+  _applyVersionTicketLinksUnsafe(state, version, ticketIds, now = nowIso()) {
+    const next = new Set(ticketIds)
+    const attached = []
+    const detached = []
+    for (const task of state.tasks) {
+      if (task.version_id !== version.id || task.version_gate) continue
+      if (!next.has(task.id)) {
+        task.version_id = null
+        task.updatedAt = now
+        detached.push(task.id)
+      }
+    }
+    for (const ticketId of ticketIds) {
+      const task = state.tasks.find(item => item.id === ticketId)
+      if (!task) continue
+      if (task.version_id !== version.id) {
+        task.version_id = version.id
+        task.updatedAt = now
+        attached.push(task.id)
+      }
+    }
+    return { attached, detached }
   }
 
   _createVersionGateTaskUnsafe(config, state, version, now = nowIso()) {
     const existing = state.tasks.find(task => task.version_id === version.id && task.version_gate === true) ?? null
     if (existing) return { task: existing, created: false }
     const progress = deriveVersionProgress(version, state.tasks)
-    if (!progress.all_items_delivered) {
-      throw new TeamError('VERSION_GATE_NOT_READY', `version ${version.id} still has undelivered items; the release gate cannot be created yet`)
+    if (!progress.all_tickets_delivered) {
+      throw new TeamError('VERSION_GATE_NOT_READY', `version ${version.id} still has undelivered tickets; the release gate cannot be created yet`)
     }
     const steps = version.policy?.gate_steps ?? config.iteration.release.gate_steps
     if (!Array.isArray(steps) || steps.length === 0) {
@@ -5780,9 +5874,10 @@ export class TeamStore {
       deliveredAt: null,
       deliveryPath: null,
       version_id: version.id,
-      version_item_id: null,
       version_gate: true,
-      type: 'task',
+      reporter_role: 'pm',
+      assignee_role: steps[0],
+      type: config.ticket_types.some(type => type.key === 'task') ? 'task' : (config.ticket_types[0]?.key ?? 'task'),
       severity: null,
       labels: [],
       parent_id: null,
@@ -5802,19 +5897,12 @@ export class TeamStore {
       .map(version => version.id)
   }
 
-  _plannedVersionRoleUse(roleId, versions) {
-    return versions
-      .filter(version => version.status === 'planned')
-      .filter(version => version.items.some(item => Array.isArray(item.steps) && item.steps.includes(roleId)))
-      .map(version => version.id)
-  }
-
   _versionPendingTaskAllowed(task, state, iteration, versions) {
     if (!task.version_id) return true
     if (iteration.state === 'paused') return false
     const version = versions.find(item => item.id === task.version_id)
     if (!version || !['active', 'verifying'].includes(version.status)) return false
-    if (task.version_gate) return deriveVersionProgress(version, state.tasks).all_items_delivered
+    if (task.version_gate) return deriveVersionProgress(version, state.tasks).all_tickets_delivered
     return true
   }
 
@@ -5832,8 +5920,8 @@ export class TeamStore {
     }
     if (task.version_gate) {
       const progress = deriveVersionProgress(version, state.tasks)
-      if (!progress.all_items_delivered) {
-        throw new TeamError('VERSION_GATE_NOT_READY', `release gate ${task.id} cannot run until every item of ${version.id} is delivered`)
+      if (!progress.all_tickets_delivered) {
+        throw new TeamError('VERSION_GATE_NOT_READY', `release gate ${task.id} cannot run until every ticket of ${version.id} is delivered`)
       }
     }
   }
@@ -5863,12 +5951,10 @@ export class TeamStore {
         let versionChanged = false
         if (active.status === 'active' || active.status === 'verifying') {
           let progress = deriveVersionProgress(active, state.tasks)
-          if (progress.items_missing_task > 0) {
-            const materialized = this._materializeVersionTasksUnsafe(config, state, active, nowText)
-            if (materialized.created.length > 0 || materialized.updated.length > 0) tasksChanged = true
-            progress = deriveVersionProgress(active, state.tasks)
+          if (progress.tickets_missing > 0 || progress.tickets_total === 0) {
+            throw new TeamError('VERSION_TICKET_MISSING', `version ${active.id} has missing or unattached tickets; repair the version plan before continuing`)
           }
-          if (progress.all_items_delivered && !progress.gate_task_id) {
+          if (progress.all_tickets_delivered && !progress.gate_task_id) {
             const gate = this._createVersionGateTaskUnsafe(config, state, active, nowText)
             if (gate.created) {
               tasksChanged = true
@@ -5880,7 +5966,7 @@ export class TeamStore {
             }
           }
           progress = deriveVersionProgress(active, state.tasks)
-          if (active.status === 'active' && progress.all_items_delivered && progress.gate_task_id) {
+          if (active.status === 'active' && progress.all_tickets_delivered && progress.gate_task_id) {
             active.status = 'verifying'
             active.gate_requested_at = active.gate_requested_at ?? nowText
             versionChanged = true
@@ -5893,7 +5979,10 @@ export class TeamStore {
         } else if (active.status === 'release_ready') {
           const progress = deriveVersionProgress(active, state.tasks)
           if (!progress.gate_delivered) {
-            if (progress.all_items_delivered) {
+            if (progress.tickets_missing > 0 || progress.tickets_total === 0) {
+              throw new TeamError('VERSION_TICKET_MISSING', `version ${active.id} has missing or unattached tickets; repair the version plan before continuing`)
+            }
+            if (progress.all_tickets_delivered) {
               if (!progress.gate_task_id) {
                 const gate = this._createVersionGateTaskUnsafe(config, state, active, nowText)
                 if (gate.created) tasksChanged = true
@@ -6315,7 +6404,9 @@ export class TeamStore {
       const objective = assertString(args.objective, 'objective', { max: 12000 })
       const releaseCriteria = assertString(args.release_criteria, 'release_criteria', { max: 12000 })
       const itemOrigin = args.origin === 'pm' ? 'pm' : 'user'
-      const items = this._normalizeVersionItemsUnsafe(config, args.items, { defaultOrigin: itemOrigin })
+      const ticketIds = args.ticket_ids === undefined
+        ? []
+        : this._normalizeVersionTicketIdsUnsafe(config, state, args.ticket_ids)
       if (itemOrigin === 'pm') {
         if (context.iteration.state !== 'active' || context.iteration.mode !== 'goal_autonomous') {
           throw new TeamError('VERSION_QUEUE_NOT_EMPTY', 'origin="pm" versions can only be proposed while autonomous goal mode is active')
@@ -6336,7 +6427,7 @@ export class TeamStore {
         origin: itemOrigin,
         status: 'planned',
         target_at: targetAt,
-        items,
+        ticket_ids: ticketIds,
         policy: null,
         release_approval: { state: 'not_required' },
         created_at: at,
@@ -6347,13 +6438,18 @@ export class TeamStore {
         cancelled_at: null,
         release: null,
       }
+      this._assertVersionTicketsAttachableUnsafe(state, version, ticketIds, context.versions)
+      const links = this._applyVersionTicketLinksUnsafe(state, version, ticketIds, at)
+      if (ticketIds.length > 0) await this._saveState(config, state)
       await this._writeVersionUnsafe(version)
-      await this._appendEvent({ event: 'version_created', role: 'pm', versionId: version.id, origin: version.origin, title: version.title })
+      await this._appendEvent({ event: 'version_created', role: 'pm', versionId: version.id, origin: version.origin, title: version.title, ticketIds: [...ticketIds] })
       const nextIteration = buildIterationSummary({ policy: config.iteration, iteration: context.iteration, versions: [...context.versions, version], tasks: state.tasks })
       return {
         created: true,
         version_id: version.id,
         revision: version.revision,
+        ticket_ids: [...version.ticket_ids],
+        attached_ticket_ids: links.attached,
         version: summarizeVersion(version, { versions: [...context.versions, version], tasks: state.tasks, iteration: context.iteration }),
         iteration: nextIteration,
       }
@@ -6378,39 +6474,19 @@ export class TeamStore {
       if (args.release_criteria !== undefined) next.release_criteria = assertString(args.release_criteria, 'release_criteria', { max: 12000 })
       if (args.label !== undefined) next.label = this._parseVersionLabel(args.label)
       if (args.target_at !== undefined) next.target_at = this._parseTargetAt(args.target_at)
-      if (args.items !== undefined) {
-        next.items = this._normalizeVersionItemsUnsafe(config, args.items, { defaultOrigin: version.origin ?? 'user' })
+      if (args.ticket_ids !== undefined) {
+        const ticketIds = this._normalizeVersionTicketIdsUnsafe(config, state, args.ticket_ids)
+        this._assertVersionTicketsAttachableUnsafe(state, version, ticketIds, context.versions)
+        next.ticket_ids = ticketIds
       }
       const fields = Object.keys(next).filter(key => JSON.stringify(version[key]) !== JSON.stringify(next[key]))
       if (fields.length === 0) {
         return { updated: false, version_id: versionId, revision: version.revision, fields: [] }
       }
-      // A failed activation may have materialized item tasks while the version
-      // is still planned. If the plan's items are edited, those old tasks no
-      // longer describe the version; cancel them so they can never become
-      // claimable after the version is activated.
-      if (next.items !== undefined) {
-        const residual = state.tasks.filter(task => task.version_id === versionId && !['delivered', 'cancelled'].includes(task.status))
-        const busyResidual = residual.filter(task => ['active', 'delivering'].includes(task.status))
-        if (busyResidual.length > 0) {
-          throw new TeamError('VERSION_PLAN_DIRTY', `planned version ${versionId} has active residual tasks (${busyResidual.map(task => task.id).join(', ')}); stop them before editing the plan`)
-        }
-        if (residual.length > 0) {
-          const at = nowIso()
-          for (const task of residual) {
-            task.status = 'cancelled'
-            task.active = null
-            task.gate = null
-            task.cancelled_at = at
-            task.cancel_reason = 'version plan changed before activation'
-            task.resolution = 'cancelled'
-            task.closed_by = 'version'
-            task.updatedAt = at
-            task.history = Array.isArray(task.history) ? task.history : []
-            task.history.push({ at, index: null, role: 'pm', outcome: 'cancelled', summary: 'version plan changed before activation' })
-          }
-          await this._saveState(config, state)
-        }
+      let links = { attached: [], detached: [] }
+      if (next.ticket_ids !== undefined) {
+        links = this._applyVersionTicketLinksUnsafe(state, version, next.ticket_ids)
+        if (links.attached.length > 0 || links.detached.length > 0) await this._saveState(config, state)
       }
       Object.assign(version, Object.fromEntries(fields.map(key => [key, next[key]])))
       version.revision += 1
@@ -6423,6 +6499,8 @@ export class TeamStore {
         version_id: versionId,
         revision: version.revision,
         fields,
+        attached_ticket_ids: links.attached,
+        detached_ticket_ids: links.detached,
         version: summarizeVersion(version, { versions: context.versions, tasks: state.tasks, iteration: context.iteration }),
         iteration: buildIterationSummary({ policy: config.iteration, iteration: context.iteration, versions: updatedVersions, tasks: state.tasks }),
       }
@@ -6453,18 +6531,14 @@ export class TeamStore {
           throw new TeamError('AUTONOMY_BUDGET_EXHAUSTED', `this autonomy grant has already activated ${started}/${context.iteration.max_versions} versions; renew the grant before starting another`)
         }
       }
-      let materialized
       try {
         validateIterationPolicyForRoles(config.iteration, config.roles)
-        const items = this._normalizeVersionItemsUnsafe(config, version.items, {
-          maxItems: config.iteration.scope.max_items_per_version,
-          defaultOrigin: version.origin ?? 'user',
-        })
-        version.items = items
-        materialized = this._materializeVersionTasksUnsafe(config, state, version)
-        if (materialized.created.length > 0 || materialized.updated.length > 0) {
-          await this._saveState(config, state)
+        if (!Array.isArray(version.ticket_ids) || version.ticket_ids.length === 0) {
+          throw new TeamError('VERSION_EMPTY', 'a version needs at least one ticket before it can be activated')
         }
+        this._assertVersionTicketsAttachableUnsafe(state, version, version.ticket_ids, context.versions)
+        const links = this._applyVersionTicketLinksUnsafe(state, version, version.ticket_ids)
+        if (links.attached.length > 0 || links.detached.length > 0) await this._saveState(config, state)
       } catch (error) {
         await this._pauseIterationForRepairUnsafe(config, context.iteration, versionId, error)
         throw error
@@ -6479,13 +6553,13 @@ export class TeamStore {
       version.updated_at = at
       version.revision += 1
       await this._writeVersionUnsafe(version)
-      await this._appendEvent({ event: 'version_activated', role: 'pm', versionId, taskIds: materialized.task_ids })
+      await this._appendEvent({ event: 'version_activated', role: 'pm', versionId, ticketIds: [...version.ticket_ids] })
       const after = await this._reconcileIterationUnsafe(config, state)
       return {
         activated: true,
         version_id: versionId,
         revision: version.revision,
-        task_ids: materialized.task_ids,
+        ticket_ids: [...version.ticket_ids],
         version: summarizeVersion(version, { versions: after.versions, tasks: state.tasks, iteration: after.iteration }),
         iteration: after.summary,
       }
@@ -6505,11 +6579,11 @@ export class TeamStore {
         throw new TeamError('VERSION_ALREADY_RELEASED', `version ${versionId} was already released`)
       }
       if (version.status !== 'release_ready') {
-        throw new TeamError('VERSION_NOT_RELEASE_READY', `version ${versionId} is ${version.status}; finish all items, the release gate, and any pending approval before releasing`)
+        throw new TeamError('VERSION_NOT_RELEASE_READY', `version ${versionId} is ${version.status}; finish all tickets, the release gate, and any pending approval before releasing`)
       }
       const progress = deriveVersionProgress(version, state.tasks)
-      if (!progress.all_items_delivered || !progress.gate_delivered) {
-        const error = new TeamError('RELEASE_GATE_REQUIRED', `version ${versionId} has not delivered every item and its release gate`)
+      if (!progress.all_tickets_delivered || !progress.gate_delivered) {
+        const error = new TeamError('RELEASE_GATE_REQUIRED', `version ${versionId} has not delivered every ticket and its release gate`)
         await this._pauseIterationForRepairUnsafe(config, context.iteration, versionId, error)
         throw error
       }
@@ -6647,26 +6721,35 @@ export class TeamStore {
       const reason = args.reason === undefined ? 'cancelled by PM' : assertString(args.reason, 'reason', { max: 1000 })
       const priorCurrent = ['active', 'verifying', 'release_ready'].includes(version.status)
       const linked = state.tasks.filter(task => task.version_id === version.id)
-      const activeWork = linked.filter(task => task.status === 'active' && task.active?.kind === 'work')
+      const activeWork = linked.filter(task => task.version_gate === true && task.status === 'active' && task.active?.kind === 'work')
       if (activeWork.length > 0) {
         throw new TeamError('VERSION_HAS_ACTIVE_TASKS', `version ${versionId} still has active work tasks: ${activeWork.map(task => task.id).join(', ')}; stop them with superteam_worker_control before cancelling the version`)
       }
       const at = nowIso()
-      const cancellable = linked.filter(task => ['pending', 'ready_delivery', 'needs_human', 'delivering'].includes(task.status))
-      for (const task of cancellable) {
-        if (task.status === 'active') continue
-        task.status = 'cancelled'
-        task.active = null
-        task.gate = null
-        task.cancelled_at = at
-        task.cancel_reason = reason
-        task.resolution = 'cancelled'
-        task.closed_by = 'version'
+      const detached = []
+      for (const ticketId of version.ticket_ids) {
+        const task = state.tasks.find(item => item.id === ticketId)
+        if (!task || task.version_id !== version.id) continue
+        task.version_id = null
         task.updatedAt = at
-        task.history = Array.isArray(task.history) ? task.history : []
-        task.history.push({ at, index: null, role: 'pm', outcome: 'cancelled', summary: reason })
+        detached.push(task.id)
       }
-      if (cancellable.length > 0) await this._saveState(config, state)
+      const gate = state.tasks.find(task => task.version_id === version.id && task.version_gate === true) ?? null
+      let cancelledGateTaskId = null
+      if (gate && !['delivered', 'cancelled'].includes(gate.status)) {
+        gate.status = 'cancelled'
+        gate.active = null
+        gate.gate = null
+        gate.cancelled_at = at
+        gate.cancel_reason = `version ${versionId} cancelled: ${reason}`.slice(0, 1000)
+        gate.resolution = 'cancelled'
+        gate.closed_by = 'version'
+        gate.updatedAt = at
+        gate.history = Array.isArray(gate.history) ? gate.history : []
+        gate.history.push({ at, index: null, role: 'pm', outcome: 'cancelled', summary: `Version ${versionId} cancelled: ${reason}` })
+        cancelledGateTaskId = gate.id
+      }
+      if (detached.length > 0 || cancelledGateTaskId) await this._saveState(config, state)
       version.status = 'cancelled'
       version.cancelled_at = at
       version.updated_at = at
@@ -6686,7 +6769,8 @@ export class TeamStore {
         event: 'version_cancelled',
         role: 'pm',
         versionId,
-        cancelledTaskIds: cancellable.map(task => task.id),
+        detachedTicketIds: detached,
+        cancelledGateTaskId,
         reason,
       })
       const after = await this._reconcileIterationUnsafe(config, state)
@@ -6695,7 +6779,9 @@ export class TeamStore {
         changed: true,
         version_id: versionId,
         revision: version.revision,
-        cancelled_task_ids: cancellable.map(task => task.id),
+        detached_ticket_ids: detached,
+        cancelled_gate_task_id: cancelledGateTaskId,
+        ticket_ids: [...version.ticket_ids],
         iteration: after.summary,
       }
     })
@@ -6721,8 +6807,9 @@ export class TeamStore {
       priority: task.priority,
       depends_on: [...(task.depends_on ?? [])],
       version_id: task.version_id ?? null,
-      version_item_id: task.version_item_id ?? null,
       version_gate: task.version_gate === true,
+      reporter_role: task.reporter_role ?? 'pm',
+      assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
       current_role: currentRole,
       gate_question: task.gate?.question ?? null,
       created_at: task.createdAt ?? null,
@@ -6804,6 +6891,7 @@ export class TeamStore {
         comments_count: comments.length,
         history,
         ticket_fields: ticketFields,
+        ticket_types: structuredClone(config.ticket_types),
         project: config.project.name,
       }
     })
@@ -6811,7 +6899,7 @@ export class TeamStore {
 
   async ticketList(args = {}) {
     return this._lock(async () => {
-      const { state } = await this._initUnsafe()
+      const { config, state } = await this._initUnsafe()
       const limit = args.limit === undefined ? 50 : args.limit
       if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
         throw new TeamError('INVALID_ARGS', 'limit must be an integer between 1 and 200')
@@ -6827,16 +6915,23 @@ export class TeamStore {
         if (![...openStatuses, ...closedStatuses].includes(args.status)) throw new TeamError('INVALID_ARGS', 'status filter must be open, closed, or a task status')
         statusFilter = (task) => task.status === args.status
       }
-      if (args.type !== undefined && !TASK_TYPES.includes(args.type)) throw new TeamError('INVALID_ARGS', `type filter must be one of ${TASK_TYPES.join(', ')}`)
+      const typeKeys = config.ticket_types.map(type => type.key)
+      if (args.type !== undefined && !typeKeys.includes(args.type)) throw new TeamError('INVALID_ARGS', `type filter must be one of ${typeKeys.join(', ')}`)
       const label = args.label === undefined ? null : assertString(args.label, 'label', { max: 40 })
       const parentId = args.parent_id === undefined || args.parent_id === null || args.parent_id === '' ? null : assertString(args.parent_id, 'parent_id', { max: 40 })
       const versionId = args.version_id === undefined || args.version_id === null || args.version_id === '' ? null : this._assertVersionId(args.version_id)
+      const assigneeRole = args.assignee_role === undefined || args.assignee_role === null || args.assignee_role === '' ? null : assertString(args.assignee_role, 'assignee_role', { max: 32 })
+      const reporterRole = args.reporter_role === undefined || args.reporter_role === null || args.reporter_role === '' ? null : assertString(args.reporter_role, 'reporter_role', { max: 32 })
+      if (assigneeRole && !config.roles[assigneeRole]) throw new TeamError('INVALID_ARGS', `assignee_role ${JSON.stringify(assigneeRole)} is not a role in this team`)
+      if (reporterRole && !config.roles[reporterRole]) throw new TeamError('INVALID_ARGS', `reporter_role ${JSON.stringify(reporterRole)} is not a role in this team`)
       let tasks = state.tasks.filter(task => {
         if (statusFilter && !statusFilter(task)) return false
         if (args.type !== undefined && (task.type ?? 'task') !== args.type) return false
         if (label && !(task.labels ?? []).includes(label)) return false
         if (parentId && task.parent_id !== parentId) return false
         if (versionId && task.version_id !== versionId) return false
+        if (assigneeRole && (task.assignee_role ?? task.steps[task.currentIndex] ?? null) !== assigneeRole) return false
+        if (reporterRole && (task.reporter_role ?? 'pm') !== reporterRole) return false
         return true
       })
       tasks = tasks.sort((a, b) => Number(b.id.slice(1)) - Number(a.id.slice(1)))
@@ -6913,8 +7008,8 @@ export class TeamStore {
         throw new TeamError('INVALID_ARGS', 'expected_revision is required for ticket close and must be a positive integer')
       }
       this._assertTaskRevision(task, args.expected_revision)
-      if (task.version_id) {
-        throw new TeamError('VERSION_TASK_LOCKED', `task ${taskId} belongs to version ${task.version_id}; close the version with superteam_version cancel instead`)
+      if (task.version_gate) {
+        throw new TeamError('VERSION_TASK_LOCKED', `task ${taskId} is a release-gate ticket; close or cancel its version instead`)
       }
       if (task.status === 'delivered') throw new TeamError('TASK_ALREADY_DELIVERED', `task ${taskId} was already delivered and is resolved as completed`)
       if (task.status === 'cancelled') throw new TeamError('TICKET_ALREADY_CLOSED', `task ${taskId} is already cancelled/closed`)
@@ -6975,12 +7070,13 @@ export class TeamStore {
         throw new TeamError('INVALID_ARGS', 'expected_revision is required for ticket reopen and must be a positive integer')
       }
       this._assertTaskRevision(task, args.expected_revision)
-      if (task.version_id || task.status !== 'cancelled' || task.closed_by !== 'ticket') {
+      if (task.version_gate || task.status !== 'cancelled' || task.closed_by !== 'ticket') {
         throw new TeamError('TASK_NOT_REOPENABLE', `task ${taskId} was not closed as a ticket and cannot be reopened here`)
       }
       const at = nowIso()
       const restoredGate = task.closed_gate && typeof task.closed_gate === 'object' ? { ...task.closed_gate } : null
       task.status = restoredGate ? 'needs_human' : 'pending'
+      task.assignee_role = task.steps[task.currentIndex] ?? task.assignee_role ?? null
       task.active = null
       task.gate = restoredGate
       task.closed_gate = null

@@ -475,6 +475,9 @@ test('project config can change the default workflow without changing plugin cod
     charter: 'Collect evidence and report findings before implementation.',
   }
   config.settings.defaultSteps = ['researcher', 'developer', 'tester']
+  for (const type of config.ticket_types ?? []) {
+    if (type.key === 'task') type.steps = ['researcher', 'developer', 'tester']
+  }
   await fs.writeFile(configFile, JSON.stringify(config, null, 2))
   const created = await createTask(store)
   assert.deepEqual(created.steps, ['researcher', 'developer', 'tester'])

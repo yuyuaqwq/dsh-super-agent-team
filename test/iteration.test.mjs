@@ -53,28 +53,38 @@ async function finishTask(store, taskId) {
 }
 
 async function createSimpleVersion(store, overrides = {}) {
+  const { items, ticket_ids, ...rest } = overrides
+  let resolvedTicketIds = ticket_ids
+  if (!Array.isArray(resolvedTicketIds)) {
+    const specs = Array.isArray(items) && items.length > 0
+      ? items
+      : [{ title: 'First item', objective: 'Deliver the first item.', acceptance: 'The item works.', steps: ['developer'] }]
+    resolvedTicketIds = []
+    for (const spec of specs) {
+      const created = await store.taskCreate({
+        title: spec.title,
+        objective: spec.objective,
+        acceptance: spec.acceptance,
+        priority: spec.priority ?? 'normal',
+        steps: spec.steps ?? ['developer'],
+        ...(spec.type ? { type: spec.type } : {}),
+      })
+      resolvedTicketIds.push(created.task_id)
+    }
+  }
   return store.versionCreate({
     title: 'Version one',
     objective: 'Deliver version one.',
     release_criteria: 'The item is delivered and the release gate passes.',
-    items: [
-      {
-        id: 'I1',
-        title: 'First item',
-        objective: 'Deliver the first item.',
-        acceptance: 'The item works.',
-        priority: 'normal',
-        steps: ['developer'],
-      },
-    ],
-    ...overrides,
+    ticket_ids: resolvedTicketIds,
+    ...rest,
   })
 }
 
 async function completeGateAndRelease(store, versionId, report = 'Release report') {
   const gate = await store.versionGet({ version_id: versionId })
   const gateTaskId = gate.version.progress.gate_task_id
-  assert.ok(gateTaskId, 'gate task should be auto-created after items are delivered')
+  assert.ok(gateTaskId, 'gate task should be auto-created after tickets are delivered')
   await finishTask(store, gateTaskId)
   const afterGate = await store.versionGet({ version_id: versionId })
   assert.equal(afterGate.version.status, 'release_ready')
@@ -110,7 +120,7 @@ test('iteration policy presets resolve against the team and degrade safely', () 
   )
 })
 
-test('autonomy enables a version, materializes its items, runs the gate, releases and starts the next version', async (t) => {
+test('autonomy enables a version from real tickets, runs the gate, releases and starts the next version', async (t) => {
   const { store } = await makeStore(t)
   const enabled = await store.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 2 })
   assert.equal(enabled.state, 'active')
@@ -140,19 +150,19 @@ test('autonomy enables a version, materializes its items, runs the gate, release
   const activated = await store.versionActivate({ version_id: 'V0001', expected_revision: created.revision })
   assert.equal(activated.activated, true)
   assert.equal(activated.version.status, 'active')
-  assert.deepEqual(Object.values(activated.task_ids).sort(), ['T0001', 'T0002'])
+  assert.deepEqual(activated.ticket_ids, ['T0001', 'T0002'])
   assert.equal(activated.iteration.next_action, 'drive_tasks')
 
   const before = await store.versionGet({ version_id: 'V0001' })
-  const itemTasks = before.version.progress.item_states.map(item => item.task_id)
-  assert.deepEqual(itemTasks, ['T0001', 'T0002'])
+  const ticketStates = before.version.progress.ticket_states.map(item => item.ticket_id)
+  assert.deepEqual(ticketStates, ['T0001', 'T0002'])
 
   await finishTask(store, 'T0001')
   await finishTask(store, 'T0002')
   const withGate = await store.versionGet({ version_id: 'V0001' })
   assert.equal(withGate.version.status, 'verifying')
   assert.ok(withGate.version.progress.gate_task_id)
-  assert.equal(withGate.version.progress.items_delivered, 2)
+  assert.equal(withGate.version.progress.tickets_delivered, 2)
 
   const second = await createSimpleVersion(store, {
     title: 'Version two',
@@ -175,7 +185,7 @@ test('autonomy enables a version, materializes its items, runs the gate, release
   assert.equal(activatedSecond.iteration.active.id, 'V0002')
 })
 
-test('pause blocks version task claims while active work can still finish, and cancel makes tasks terminal', async (t) => {
+test('pause blocks version ticket claims, active work can finish, and cancel detaches tickets without cancelling them', async (t) => {
   const { store } = await makeStore(t)
   await store.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 3 })
   const created = await createSimpleVersion(store)
@@ -210,16 +220,16 @@ test('pause blocks version task claims while active work can still finish, and c
   const beforeCancel = await store.versionGet({ version_id: 'V0001' })
   const cancel = await store.versionCancel({ version_id: 'V0001', expected_revision: beforeCancel.version.revision, reason: 'test stop' })
   assert.equal(cancel.cancelled, true)
-  assert.equal(cancel.cancelled_task_ids.includes('T0001'), true)
+  assert.deepEqual(cancel.detached_ticket_ids, ['T0001'])
+  assert.equal(cancel.ticket_ids.includes('T0001'), true)
   const final = await store.status()
   const panel = await store.panelSnapshot({ sessionId: 'pm-session' })
-  assert.equal(panel.tasks.find(task => task.id === 'T0001').status, 'cancelled')
+  const detached = panel.tasks.find(task => task.id === 'T0001')
+  assert.equal(detached.status, 'pending')
+  assert.equal(detached.version_id, null)
   assert.equal(final.iteration.state, 'paused')
-  await assert.rejects(() => store.claim({ task_id: 'T0001' }), (error) => error instanceof TeamError)
-  await assert.rejects(
-    () => store.escalate({ task_id: 'T0001', expected_revision: 999, question: 'q' }),
-    (error) => error instanceof TeamError && /cancelled|TASK_CANCELLED|stale/i.test(error.message),
-  )
+  const ordinaryClaim = await store.claim({ task_id: 'T0001' })
+  assert.equal(ordinaryClaim.kind, 'work')
 })
 
 test('milestone_gate requires a human approval before release', async (t) => {
@@ -275,7 +285,8 @@ test('watchdog stays quiet while waiting for the weekly release window, then pau
     items: [{ id: 'I1', title: 'Second item', objective: 'Do the second item.', acceptance: 'It works.', steps: ['developer'] }],
   })
   const activatedSecond = await store.versionActivate({ version_id: 'V0002', expected_revision: second.revision })
-  await finishTask(store, activatedSecond.task_ids.I1)
+  assert.deepEqual(activatedSecond.ticket_ids, second.ticket_ids)
+  await finishTask(store, second.ticket_ids[0])
   const secondView = await store.versionGet({ version_id: 'V0002' })
   await finishTask(store, secondView.version.progress.gate_task_id)
   const ready = await store.versionGet({ version_id: 'V0002' })
@@ -291,78 +302,67 @@ test('watchdog stays quiet while waiting for the weekly release window, then pau
   assert.ok(['stalled', 'version_timeout'].includes(lateScan.pause_reason))
 })
 
-test('version tasks are terminal on cancel and cross-scope dependencies are rejected', async (t) => {
+test('version-referenced tickets stay ordinary tickets, allow dependencies, and detach on cancel', async (t) => {
   const { store } = await makeStore(t)
   await store.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 3 })
   const created = await createSimpleVersion(store)
   await store.versionActivate({ version_id: 'V0001', expected_revision: created.revision })
-  await assert.rejects(
-    () => store.taskCreate({
-      title: 'Ordinary dependent',
-      objective: 'Must not depend on version work.',
-      acceptance: 'Rejected.',
-      depends_on: ['T0001'],
-    }),
-    (error) => error instanceof TeamError && error.code === 'CROSS_SCOPE_DEPENDENCY',
-  )
-  const claim = await store.claim({ task_id: 'T0001' })
-  await store.complete({
-    task_id: 'T0001',
-    token: claim.token,
-    outcome: 'done',
-    summary: 'Ready to deliver.',
-    evidence: 'done',
+  const dependent = await store.taskCreate({
+    title: 'Ordinary dependent',
+    objective: 'May depend on a version-referenced ticket.',
+    acceptance: 'Created.',
+    depends_on: ['T0001'],
   })
-  const delivery = await store.claim({ task_id: 'T0001' })
-  assert.equal(delivery.kind, 'delivery')
+  assert.ok(dependent.task_id)
+  const ticket = await store.ticketGet({ task_id: 'T0001' })
+  const closed = await store.ticketClose({ task_id: 'T0001', expected_revision: ticket.ticket.revision, resolution: 'obsolete' })
+  assert.equal(closed.closed, true)
   const view = await store.versionGet({ version_id: 'V0001' })
+  assert.equal(view.version.progress.tickets_cancelled, 1)
+  const reopened = await store.ticketReopen({ task_id: 'T0001', expected_revision: closed.revision })
+  assert.equal(reopened.reopened, true)
+  const beforeCancel = await store.versionGet({ version_id: 'V0001' })
   const cancelled = await store.versionCancel({
     version_id: 'V0001',
-    expected_revision: view.version.revision,
-    reason: 'abort delivery',
+    expected_revision: beforeCancel.version.revision,
+    reason: 'detach tickets',
   })
   assert.equal(cancelled.cancelled, true)
-  await assert.rejects(
-    () => store.deliver({ task_id: 'T0001', token: delivery.token, report: 'too late' }),
-    (error) => error instanceof TeamError && /cancelled|not being delivered|not delivering/i.test(error.message),
-  )
+  assert.deepEqual(cancelled.detached_ticket_ids, ['T0001'])
   const panel = await store.panelSnapshot({ sessionId: 'pm-session' })
-  assert.equal(panel.tasks.find(task => task.id === 'T0001').status, 'cancelled')
-  await assert.rejects(
-    () => store.escalate({ task_id: 'T0001', expected_revision: 999, question: 'q' }),
-    (error) => error instanceof TeamError,
-  )
-  await assert.rejects(
-    () => store.resume({ task_id: 'T0001', expected_revision: 999, answer: 'x' }),
-    (error) => error instanceof TeamError,
-  )
+  const detached = panel.tasks.find(task => task.id === 'T0001')
+  assert.equal(detached.status, 'pending')
+  assert.equal(detached.version_id, null)
 })
 
-test('editing a planned version with residual activation tasks cancels them before the next activation', async (t) => {
+test('editing a planned version only changes ticket references and leaves ticket content untouched', async (t) => {
   const { store } = await makeStore(t)
   await store.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 2 })
-  const created = await createSimpleVersion(store)
-  // Simulate a crash after item tasks were written but before the version
-  // status was committed as active.
-  await store._lock(async () => {
-    const { config, state } = await store._initUnsafe()
-    const version = (await store._listVersionsUnsafe()).find(item => item.id === 'V0001')
-    store._materializeVersionTasksUnsafe(config, state, version)
-    await store._saveState(config, state)
+  await createSimpleVersion(store)
+  const replacement = await store.taskCreate({
+    title: 'Replacement ticket',
+    objective: 'Do the replacement.',
+    acceptance: 'It works.',
+    steps: ['developer'],
   })
   const before = await store.versionGet({ version_id: 'V0001' })
-  assert.equal(before.version.status, 'planned')
+  const original = await store.ticketDetail({ task_id: 'T0001' })
   const updated = await store.versionUpdatePlan({
     version_id: 'V0001',
     expected_revision: before.version.revision,
-    items: [{ id: 'I2', title: 'Replacement item', objective: 'Do the replacement.', acceptance: 'It works.', steps: ['developer'] }],
+    ticket_ids: [replacement.task_id],
   })
+  assert.deepEqual(updated.version.ticket_ids, [replacement.task_id])
   const panelBeforeActivation = await store.panelSnapshot({ sessionId: 'pm-session' })
-  assert.equal(panelBeforeActivation.tasks.find(task => task.id === 'T0001').status, 'cancelled')
+  const oldTicket = panelBeforeActivation.tasks.find(task => task.id === 'T0001')
+  assert.equal(oldTicket.status, 'pending')
+  assert.equal(oldTicket.version_id, null)
+  assert.deepEqual(oldTicket.steps, original.ticket.steps)
+  assert.equal(oldTicket.title, original.ticket.title)
+  const replacementTicket = panelBeforeActivation.tasks.find(task => task.id === replacement.task_id)
+  assert.equal(replacementTicket.version_id, 'V0001')
   const activated = await store.versionActivate({ version_id: 'V0001', expected_revision: updated.revision })
-  assert.equal(activated.task_ids.I2, 'T0002')
-  const panel = await store.panelSnapshot({ sessionId: 'pm-session' })
-  assert.equal(panel.tasks.find(task => task.id === 'T0002').version_item_id, 'I2')
+  assert.deepEqual(activated.ticket_ids, [replacement.task_id])
 })
 
 test('active version gate roles are protected from deletion or disabling', async (t) => {
@@ -391,6 +391,10 @@ test('a structural activation failure auto-pauses autonomy for repair instead of
   const configFile = path.join(root, '.super-team', 'config.json')
   const config = JSON.parse(await fs.readFile(configFile, 'utf8'))
   delete config.roles.auditor
+  for (const type of config.ticket_types ?? []) {
+    type.steps = type.steps.filter(roleId => roleId !== 'auditor')
+    if (type.steps.length === 0) type.steps = ['developer']
+  }
   await fs.writeFile(configFile, JSON.stringify(config, null, 2))
   await assert.rejects(
     () => store.versionActivate({ version_id: 'V0001', expected_revision: created.revision }),
@@ -427,12 +431,18 @@ test('pausing autonomy also hides version work from autonomous role wake scans',
 test('goal mode proposes a next version only when no active/planned version exists', async (t) => {
   const { store } = await makeStore(t)
   await store.autonomyEnable({ mode: 'goal_autonomous', preset: 'on_ready', max_versions: 2 })
+  const proposalTicket = await store.taskCreate({
+    title: 'Proposal ticket',
+    objective: 'Do one thing.',
+    acceptance: 'It works.',
+    steps: ['developer'],
+  })
   const first = await store.versionCreate({
     origin: 'pm',
     title: 'Proposed version',
     objective: 'Continue toward the goal.',
     release_criteria: 'Proposed work is verified.',
-    items: [{ id: 'I1', title: 'Proposal item', objective: 'Do one thing.', acceptance: 'It works.', steps: ['developer'] }],
+    ticket_ids: [proposalTicket.task_id],
   })
   assert.equal(first.version.origin, 'pm')
   await assert.rejects(
@@ -441,7 +451,7 @@ test('goal mode proposes a next version only when no active/planned version exis
       title: 'Second proposal',
       objective: 'Should be rejected while first is planned.',
       release_criteria: 'n/a',
-      items: [{ id: 'I1', title: 'x', objective: 'x', acceptance: 'x', steps: ['developer'] }],
+      ticket_ids: [proposalTicket.task_id],
     }),
     (error) => error instanceof TeamError && error.code === 'VERSION_QUEUE_NOT_EMPTY',
   )
@@ -453,7 +463,7 @@ test('goal mode proposes a next version only when no active/planned version exis
       title: 'No grant',
       objective: 'n/a',
       release_criteria: 'n/a',
-      items: [{ id: 'I1', title: 'x', objective: 'x', acceptance: 'x', steps: ['developer'] }],
+      ticket_ids: [proposalTicket.task_id],
     }),
     (error) => error instanceof TeamError && error.code === 'VERSION_QUEUE_NOT_EMPTY',
   )
@@ -530,13 +540,20 @@ test('PM tools register autonomy and version controls, and enable refreshes the 
   const tick = [...scheduleTasks.values()][0]
   assert.equal(tick.everySeconds, 900)
   assert.match(tick.prompt, /Autonomous iteration branch/)
+  const taskTool = tools.get('superteam_task_create')
+  const toolTicket = await taskTool.execute({
+    title: 'Tool ticket',
+    objective: 'Verify tool plumbing.',
+    acceptance: 'Done.',
+  }, exec)
+  assert.equal(toolTicket.type, 'task')
   const versionTool = tools.get('superteam_version')
   const created = await versionTool.execute({
     action: 'create',
     title: 'Tool-created version',
     objective: 'Verify tool plumbing.',
-    release_criteria: 'Tasks are materialized.',
-    items: [{ id: 'I1', title: 'Tool item', objective: 'Do it.', acceptance: 'Done.', steps: ['developer'] }],
+    release_criteria: 'Tickets are delivered.',
+    ticket_ids: [toolTicket.task_id],
   }, exec)
   assert.equal(created.version_id, 'V0001')
   const activated = await versionTool.execute({
@@ -545,7 +562,7 @@ test('PM tools register autonomy and version controls, and enable refreshes the 
     expected_revision: created.revision,
   }, exec)
   assert.equal(activated.activated, true)
-  assert.equal(activated.task_ids.I1, 'T0001')
+  assert.deepEqual(activated.ticket_ids, [toolTicket.task_id])
   scheduleTasks.clear()
   const lostTick = await tools.get('superteam_autonomy').execute({ action: 'status' }, exec)
   assert.equal(lostTick.state, 'paused')

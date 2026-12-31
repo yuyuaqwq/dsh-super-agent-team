@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { TeamError } from './team-errors.mjs'
+import { defaultTicketTypes, normalizeTicketTypes } from './ticket-types.mjs'
 
 const ROLE_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/
 const TEMPLATE_ID_RE = /^[a-z][a-z0-9_-]{0,47}$/
@@ -107,6 +108,12 @@ export function normalizeTeamTemplate(raw, options = {}) {
     if (!defaultSteps.includes(step)) defaultSteps.push(step)
   }
   if (defaultSteps.length > MAX_STEPS) throw new TeamError('TEMPLATE_INVALID', `template ${id} has more than ${MAX_STEPS} default steps`)
+  const ticketTypes = normalizeTicketTypes(
+    Array.isArray(raw.ticket_types) ? raw.ticket_types : defaultTicketTypes(roles, defaultSteps),
+    roles,
+    defaultSteps,
+    { errorCode: 'TEMPLATE_INVALID' },
+  )
   return {
     id,
     name,
@@ -114,6 +121,7 @@ export function normalizeTeamTemplate(raw, options = {}) {
     builtin: Boolean(options.builtin),
     roles,
     default_steps: defaultSteps,
+    ticket_types: ticketTypes,
     created_at: typeof options.created_at === 'string' ? options.created_at : null,
     updated_at: typeof options.updated_at === 'string' ? options.updated_at : null,
   }
@@ -227,10 +235,14 @@ export function templateRolesFromSnapshot(snapshot) {
       model: role.model ?? null,
     }
   }
-  return { roles, default_steps: [...(snapshot.default_steps ?? [])] }
+  return {
+    roles,
+    default_steps: [...(snapshot.default_steps ?? [])],
+    ...(Array.isArray(snapshot.ticket_types) ? { ticket_types: structuredClone(snapshot.ticket_types) } : {}),
+  }
 }
 
-export function buildTeamTemplateApplyPlan({ template, currentRoles = {}, currentDefaultSteps = [], tasks = [] }) {
+export function buildTeamTemplateApplyPlan({ template, currentRoles = {}, currentDefaultSteps = [], currentTicketTypes = [], tasks = [] }) {
   if (!template || typeof template !== 'object' || !template.roles) {
     throw new TeamError('TEMPLATE_INVALID', 'template roles are required')
   }
@@ -290,12 +302,33 @@ export function buildTeamTemplateApplyPlan({ template, currentRoles = {}, curren
       throw new TeamError('TEMPLATE_INVALID', `template default step ${roleId} is not an assignable role after applying`)
     }
   }
+  const templateTicketTypes = normalizeTicketTypes(
+    Array.isArray(template.ticket_types) ? template.ticket_types : defaultTicketTypes(nextRoles, nextDefaultSteps),
+    nextRoles,
+    nextDefaultSteps,
+  )
+  const templateTypeKeys = new Set(templateTicketTypes.map(type => type.key))
+  const keptTicketTypes = mode === 'merge'
+    ? (Array.isArray(currentTicketTypes) ? currentTicketTypes : [])
+      .filter(type => type && typeof type.key === 'string' && !templateTypeKeys.has(type.key))
+    : []
+  const nextTicketTypes = [...templateTicketTypes, ...keptTicketTypes]
+  const currentByKey = new Map((Array.isArray(currentTicketTypes) ? currentTicketTypes : []).map(type => [type.key, type]))
+  const ticketTypesAdded = templateTicketTypes.filter(type => !currentByKey.has(type.key)).map(type => type.key)
+  const ticketTypesUpdated = templateTicketTypes
+    .filter(type => currentByKey.has(type.key) && JSON.stringify(currentByKey.get(type.key)) !== JSON.stringify(type))
+    .map(type => type.key)
+  const ticketTypesRemoved = (Array.isArray(currentTicketTypes) ? currentTicketTypes : [])
+    .filter(type => !templateTypeKeys.has(type.key) && mode === 'replace')
+    .map(type => type.key)
+  const ticketTypesKept = keptTicketTypes.map(type => type.key)
   return {
     mode,
     has_tasks: hasTasks,
     task_count: tasks.length,
     next_roles: nextRoles,
     next_default_steps: nextDefaultSteps,
+    next_ticket_types: nextTicketTypes,
     roles_added: rolesAdded,
     roles_updated: rolesUpdated,
     roles_removed: rolesRemoved,
@@ -303,6 +336,10 @@ export function buildTeamTemplateApplyPlan({ template, currentRoles = {}, curren
     assignment_warnings: assignmentWarnings,
     default_steps_before: [...currentDefaultSteps],
     default_steps_after: [...nextDefaultSteps],
+    ticket_types_added: ticketTypesAdded,
+    ticket_types_updated: ticketTypesUpdated,
+    ticket_types_removed: ticketTypesRemoved,
+    ticket_types_kept: ticketTypesKept,
   }
 }
 

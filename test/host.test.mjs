@@ -2066,29 +2066,42 @@ test('Host version RPCs expose release data read-only and approve only for the p
 test('Host version plan RPCs create, edit, activate and cancel only for the primary PM', async (t) => {
   const host = await makeHost(t)
   await host.store.status({ sessionId: 'session-pm-a' })
-  const item = {
-    id: 'req-1',
-    title: 'Requirement one',
-    objective: 'Deliver requirement one',
-    acceptance: 'Reviewed and delivered',
-    priority: 'high',
-    steps: ['planner', 'developer'],
+  const createTicket = async (title, type = 'feature') => {
+    const result = await host.call('createTicket', {
+      sessionId: 'session-pm-a',
+      title,
+      objective: `Deliver ${title}`,
+      acceptance: 'Reviewed and delivered',
+      priority: 'high',
+      type,
+    })
+    assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
+    return result.value.ticket_result
   }
+  const firstTicket = await createTicket('Requirement one')
+  const secondTicket = await createTicket('Requirement two')
+  const thirdTicket = await createTicket('Requirement three', 'bug')
+  assert.equal(firstTicket.type, 'feature')
+  assert.equal(firstTicket.assignee_role, 'planner')
+  assert.equal(thirdTicket.type, 'bug')
+  assert.equal(thirdTicket.assignee_role, 'developer')
   const created = await host.call('versionAction', {
     sessionId: 'session-pm-a',
     action: 'create',
     label: 'v2.0',
     title: 'Plan from the panel',
     objective: 'Test the version workbench write route',
-    release_criteria: 'All requirements are delivered',
+    release_criteria: 'All tickets are delivered',
     target_at: '2027-02-01',
-    items: [item, { ...item, id: 'req-2', title: 'Requirement two' }],
+    ticket_ids: [firstTicket.task_id, secondTicket.task_id],
   })
   assert.equal(created.ok, true, JSON.stringify(created.error ?? null))
   const versionId = created.value.version_result.version_id
   let revision = created.value.version_result.revision
   assert.equal(created.value.version_result.version.status, 'planned')
-  assert.deepEqual(created.value.version_result.version.items[0].steps, ['planner', 'developer'])
+  assert.deepEqual(created.value.version_result.version.ticket_ids, [firstTicket.task_id, secondTicket.task_id])
+  assert.equal(created.value.version_result.version.tickets[0].title, 'Requirement one')
+  assert.equal(created.value.version_result.version.tickets[0].type, 'feature')
   assert.ok(created.value.panel?.initialized)
 
   const denied = await host.call('versionAction', {
@@ -2107,17 +2120,13 @@ test('Host version plan RPCs create, edit, activate and cancel only for the prim
     version_id: versionId,
     expected_revision: revision,
     target_at: '2027-02-15',
-    items: [
-      { ...item, title: 'Requirement one edited', steps: ['planner', 'developer', 'tester'] },
-      { ...item, id: 'req-2', title: 'Requirement two' },
-      { ...item, id: 'req-3', title: 'Requirement three', steps: ['developer', 'auditor'] },
-    ],
+    ticket_ids: [firstTicket.task_id, secondTicket.task_id, thirdTicket.task_id],
   })
   assert.equal(updated.ok, true, JSON.stringify(updated.error ?? null))
   revision = updated.value.version_result.revision
-  assert.equal(updated.value.version_result.version.items.length, 3)
-  assert.equal(updated.value.version_result.version.items[0].title, 'Requirement one edited')
-  assert.deepEqual(updated.value.version_result.version.items[2].steps, ['developer', 'auditor'])
+  assert.deepEqual(updated.value.version_result.version.ticket_ids, [firstTicket.task_id, secondTicket.task_id, thirdTicket.task_id])
+  assert.equal(updated.value.version_result.version.tickets.length, 3)
+  assert.equal(updated.value.version_result.version.tickets[2].type, 'bug')
 
   const stale = await host.call('versionAction', {
     sessionId: 'session-pm-a',
@@ -2137,7 +2146,8 @@ test('Host version plan RPCs create, edit, activate and cancel only for the prim
   })
   assert.equal(activated.ok, true, JSON.stringify(activated.error ?? null))
   assert.equal(activated.value.version_result.activated, true)
-  assert.equal(Object.keys(activated.value.version_result.task_ids).length, 3)
+  assert.deepEqual(activated.value.version_result.ticket_ids, [firstTicket.task_id, secondTicket.task_id, thirdTicket.task_id])
+  assert.equal(activated.value.panel.tasks.find(task => task.id === firstTicket.task_id).version_id, versionId)
   revision = activated.value.version_result.revision
 
   const activatedUpdate = await host.call('versionAction', {
@@ -2159,7 +2169,10 @@ test('Host version plan RPCs create, edit, activate and cancel only for the prim
   })
   assert.equal(cancelled.ok, true, JSON.stringify(cancelled.error ?? null))
   assert.equal(cancelled.value.version_result.cancelled, true)
-  assert.equal(cancelled.value.version_result.cancelled_task_ids.length, 3)
+  assert.equal(cancelled.value.version_result.detached_ticket_ids.length, 3)
+  const detached = cancelled.value.panel.tasks.find(task => task.id === firstTicket.task_id)
+  assert.equal(detached.status, 'pending')
+  assert.equal(detached.version_id, null)
 
   const invalid = await host.call('versionAction', {
     sessionId: 'session-pm-a',
@@ -2169,4 +2182,71 @@ test('Host version plan RPCs create, edit, activate and cancel only for the prim
   })
   assert.equal(invalid.ok, false)
   assert.equal(invalid.error.code, 'superteam/invalid-args')
+})
+
+test('Host ticket type and manual ticket RPCs enforce primary-PM writes and dynamic types', async (t) => {
+  const host = await makeHost(t)
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const savedType = await host.call('saveTicketType', {
+    sessionId: 'session-pm-a',
+    key: 'incident',
+    label: '事故',
+    description: 'Production incident',
+    steps: ['developer', 'tester'],
+  })
+  assert.equal(savedType.ok, true, JSON.stringify(savedType.error ?? null))
+  assert.equal(savedType.value.panel.ticket_types.some(type => type.key === 'incident'), true)
+
+  const created = await host.call('createTicket', {
+    sessionId: 'session-pm-a',
+    type: 'bug',
+    title: 'Broken invite link',
+    objective: 'Open the invite link.',
+    acceptance: 'Invite resolves.',
+    reporter_role: 'tester',
+    priority: 'high',
+  })
+  assert.equal(created.ok, true, JSON.stringify(created.error ?? null))
+  const ticket = created.value.ticket_result
+  assert.equal(ticket.type, 'bug')
+  assert.equal(ticket.reporter_role, 'tester')
+  assert.equal(ticket.assignee_role, 'developer')
+  assert.deepEqual(ticket.steps, ['developer', 'tester', 'auditor'])
+
+  const denied = await host.call('createTicket', {
+    sessionId: 'session-pm-b',
+    title: 'Not allowed',
+    objective: 'x',
+    acceptance: 'y',
+  })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'superteam/not-primary-pm')
+
+  const updated = await host.call('updateTicket', {
+    sessionId: 'session-pm-a',
+    task_id: ticket.task_id,
+    expected_revision: ticket.revision,
+    title: 'Incident after upgrade',
+    type: 'incident',
+    reporter_role: 'planner',
+  })
+  assert.equal(updated.ok, true, JSON.stringify(updated.error ?? null))
+  assert.equal(updated.value.ticket_result.type, 'incident')
+  assert.equal(updated.value.ticket_result.reporter_role, 'planner')
+  assert.equal(updated.value.ticket_result.assignee_role, 'developer')
+
+  const inUse = await host.call('deleteTicketType', { sessionId: 'session-pm-a', key: 'incident' })
+  assert.equal(inUse.ok, false)
+  assert.equal(inUse.error.code, 'superteam/ticket-type-in-use')
+
+  const unused = await host.call('saveTicketType', {
+    sessionId: 'session-pm-a',
+    key: 'temporary',
+    label: '临时',
+    steps: ['developer'],
+  })
+  assert.equal(unused.ok, true)
+  const deleted = await host.call('deleteTicketType', { sessionId: 'session-pm-a', key: 'temporary' })
+  assert.equal(deleted.ok, true, JSON.stringify(deleted.error ?? null))
+  assert.equal(deleted.value.panel.ticket_types.some(type => type.key === 'temporary'), false)
 })
