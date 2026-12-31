@@ -1820,11 +1820,17 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-task-expand:focus-visible{outline:2px solid var(--st-accent);outline-offset:1px}
 .st-task-link{appearance:none;padding:0;border:0;background:transparent;color:var(--st-accent);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .st-task-link:hover{color:var(--st-text)}
-.st-task-expanded{display:flex;flex-direction:column;gap:9px;min-width:0;padding-top:10px;border-top:1px solid var(--st-line-soft);margin-top:2px}
+.st-task-expanded{display:flex;flex-direction:column;gap:10px;min-width:0;margin-top:2px;padding:12px;border:1px solid color-mix(in srgb,var(--st-accent) 18%,var(--st-line-soft));border-radius:10px;background:color-mix(in srgb,var(--st-card) 82%,var(--st-surface))}
 .st-task-expanded-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
 .st-task-expanded .st-record-field{padding:8px 10px;background:var(--st-surface)}
-.st-task-expanded-meta{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px 14px}
+.st-task-expanded-meta{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.st-task-expanded-meta .st-meta-item{padding:9px 11px;border:1px solid var(--st-line-soft);border-radius:9px;background:color-mix(in srgb,var(--st-card) 70%,var(--st-surface))}
+.st-task-expanded-meta .st-meta-label{font-size:10.5px;letter-spacing:.02em}
 .st-task-expanded-block{display:flex;flex-direction:column;gap:5px;min-width:0}
+.st-task-label-list{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
+.st-task-label{display:inline-flex;align-items:center;min-height:22px;padding:1px 8px;border:1px solid var(--st-line-soft);border-radius:999px;background:color-mix(in srgb,var(--st-text) 5%,transparent);font-size:11px;line-height:1.4;color:var(--st-sub);white-space:nowrap}
+.st-task-version-link{appearance:none;font-family:inherit;font-weight:500;cursor:pointer}
+.st-task-version-link:hover{border-color:color-mix(in srgb,var(--st-accent) 45%,var(--st-line));background:color-mix(in srgb,var(--st-accent) 14%,transparent)}
 .st-task-row .st-item-meta{font-size:11.5px;gap:4px 8px}
 .st-task-row .st-item-meta .st-btn{margin-left:auto}
 .st-version-tag{display:inline-flex;align-items:center;min-height:24px;padding:1px 8px;border:1px solid color-mix(in srgb,var(--st-accent) 26%,var(--st-line));border-radius:999px;background:color-mix(in srgb,var(--st-accent) 8%,transparent);color:var(--st-text);font-size:11px;line-height:1.5;white-space:nowrap}
@@ -1903,11 +1909,14 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-version-item-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:13.5px;font-weight:600;line-height:1.5;color:var(--st-text);overflow-wrap:anywhere}
 .st-version-ticket-title{overflow-wrap:anywhere}
 .st-version-ticket-tags{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
-.st-version-type-pill,.st-version-priority-pill{display:inline-flex;align-items:center;min-height:22px;padding:1px 8px;border:1px solid transparent;border-radius:999px;font-size:11px;font-weight:500;line-height:1.4;white-space:nowrap}
+.st-version-type-pill,.st-version-priority-pill,.st-version-severity-pill{display:inline-flex;align-items:center;min-height:22px;padding:1px 8px;border:1px solid transparent;border-radius:999px;font-size:11px;font-weight:500;line-height:1.4;white-space:nowrap}
 .st-version-type-pill{color:color-mix(in srgb,var(--st-accent) 78%,var(--st-text));background:color-mix(in srgb,var(--st-accent) 10%,transparent);border-color:color-mix(in srgb,var(--st-accent) 18%,transparent)}
 .st-version-priority-pill--high{color:var(--st-error-text);background:color-mix(in srgb,var(--st-error) 13%,transparent);border-color:color-mix(in srgb,var(--st-error) 22%,transparent)}
 .st-version-priority-pill--normal{color:var(--st-sub);background:color-mix(in srgb,var(--st-text) 6%,transparent);border-color:var(--st-line-soft)}
 .st-version-priority-pill--low{color:color-mix(in srgb,var(--st-idle) 65%,var(--st-text));background:color-mix(in srgb,var(--st-idle) 10%,transparent);border-color:color-mix(in srgb,var(--st-idle) 18%,transparent)}
+.st-version-severity-pill--blocker,.st-version-severity-pill--critical{color:var(--st-error-text);background:color-mix(in srgb,var(--st-error) 13%,transparent);border-color:color-mix(in srgb,var(--st-error) 22%,transparent)}
+.st-version-severity-pill--major{color:var(--st-warn-text);background:color-mix(in srgb,var(--st-warn) 12%,transparent);border-color:color-mix(in srgb,var(--st-warn) 22%,transparent)}
+.st-version-severity-pill--minor,.st-version-severity-pill--trivial{color:var(--st-sub);background:color-mix(in srgb,var(--st-text) 6%,transparent);border-color:var(--st-line-soft)}
 .st-version-status-pill{display:inline-flex;align-items:center}
 .st-version-ticket-meta{display:flex;align-items:flex-start;gap:8px 20px;flex-wrap:wrap;min-width:0;padding-top:9px;border-top:1px solid var(--st-line-soft)}
 .st-version-ticket-field{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 130px}
@@ -3146,7 +3155,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const metaItem = (key, label, value) => h('div', { key, className: 'st-meta-item' },
             h('span', { className: 'st-meta-label' }, label),
             h('span', { className: 'st-meta-value' }, value))
-          meta.push(metaItem('type', t('ticketType'), ticketTypeText(ticket.type, t, detail.ticket_types)))
+          meta.push(metaItem('type', t('ticketType'), h('span', { className: 'st-version-type-pill' }, ticketTypeText(ticket.type, t, detail.ticket_types))))
           if (allAssignees.length > 0) {
             meta.push(metaItem('assignee', t('ticketAssignee'), h('div', { className: 'st-assignee-chips' },
               ...allAssignees.map(roleId => h('span', {
@@ -3155,12 +3164,20 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               }, typeof displayName === 'function' ? displayName(roleId) : roleId)))))
           }
           if (ticket.reporter_role) meta.push(metaItem('reporter', t('ticketReporter'), typeof displayName === 'function' ? displayName(ticket.reporter_role) : ticket.reporter_role))
-          if (ticket.severity) meta.push(metaItem('severity', t('ticketSeverity'), ticketSeverityText(ticket.severity, t)))
+          if (ticket.severity) {
+            meta.push(metaItem('severity', t('ticketSeverity'), h('span', {
+              className: `st-version-severity-pill st-version-severity-pill--${ticket.severity}`,
+            }, ticketSeverityText(ticket.severity, t))))
+          }
           if (Array.isArray(ticket.labels) && ticket.labels.length > 0) meta.push(metaItem('labels', t('ticketLabels'), ticket.labels.join(' / ')))
           if (ticket.parent) meta.push(metaItem('parent', t('ticketParent'), `${ticket.parent.task_id} · ${ticket.parent.title}`))
           if (ticket.resolution) meta.push(metaItem('resolution', t('ticketResolution'), ticketResolutionText(ticket.resolution, t)))
           if (ticket.version) meta.push(metaItem('version', t('ticketVersion'), `${ticket.version.label || ticket.version.id} · ${ticket.version.title}`))
-          if (ticket.priority) meta.push(metaItem('priority', t('ticketPriority'), typeof priorityLabel === 'function' ? priorityLabel(ticket.priority) : ticket.priority))
+          if (ticket.priority) {
+            meta.push(metaItem('priority', t('ticketPriority'), h('span', {
+              className: `st-version-priority-pill st-version-priority-pill--${ticket.priority}`,
+            }, typeof priorityLabel === 'function' ? priorityLabel(ticket.priority) : ticket.priority)))
+          }
           if (!ticketFieldsEditable) {
             for (const field of ticketFieldDefs) {
               const value = ticket.custom_fields?.[field.key]
@@ -6020,6 +6037,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const workflowSteps = Array.isArray(task.steps) ? task.steps : []
           const assignees = ticketAssigneeRoles(task)
           const reporter = task.reporter_role ?? 'pm'
+          const currentStepIndex = Number.isInteger(task.current_index) ? task.current_index : -1
+          const showCurrentStep = !['delivered', 'cancelled'].includes(task.status)
           const openVersion = task.version_id
             ? () => {
                 setSelectedVersionId(task.version_id)
@@ -6043,23 +6062,28 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               return `${definition?.label ?? key} · ${definition ? ticketFieldValueText(definition, value, t) : String(value)}`
             })
           const expandedMeta = [
-            metaItem(t('ticketType'), ticketTypeText(task.type, t, ticketTypeDefinitions)),
+            metaItem(t('ticketType'), h('span', { className: 'st-version-type-pill' }, ticketTypeText(task.type, t, ticketTypeDefinitions))),
             metaItem(t('ticketAssignee'), assignees.length > 0
               ? h('div', { className: 'st-assignee-chips' }, ...assignees.map(roleId => h('span', {
                   key: roleId,
-                  className: 'st-assignee-chip',
+                  className: `st-assignee-chip${roleId === task.assignee_role ? ' st-assignee-chip--primary' : ''}`,
                 }, displayName(roleId))))
               : '-'),
-            metaItem(t('ticketReporter'), displayName(reporter)),
-            metaItem(t('ticketPriority'), priorityLabel(task.priority)),
-            ...(task.severity ? [metaItem(t('ticketSeverity'), ticketSeverityText(task.severity, t))] : []),
+            metaItem(t('ticketReporter'), h('span', { className: 'st-assignee-chip' }, displayName(reporter))),
+            metaItem(t('ticketPriority'), h('span', {
+              className: `st-version-priority-pill st-version-priority-pill--${task.priority ?? 'normal'}`,
+            }, priorityLabel(task.priority))),
+            ...(task.severity ? [metaItem(t('ticketSeverity'), h('span', {
+              className: `st-version-severity-pill st-version-severity-pill--${task.severity}`,
+            }, ticketSeverityText(task.severity, t)))] : []),
             ...(task.version_id ? [metaItem(t('ticketVersion'), h('button', {
               type: 'button',
-              className: 'st-task-link',
+              className: 'st-version-tag st-task-version-link',
               onClick: openVersion,
             }, task.version_id))] : []),
             ...(task.parent_id ? [metaItem(t('ticketParent'), task.parent_id)] : []),
-            ...(task.labels?.length ? [metaItem(t('ticketLabels'), task.labels.join(' / '))] : []),
+            ...(task.labels?.length ? [metaItem(t('ticketLabels'), h('div', { className: 'st-task-label-list' },
+              ...task.labels.map(label => h('span', { key: label, className: 'st-task-label' }, label))))] : []),
             metaItem(t('ticketCreatedAt'), dateLabel(task.created_at)),
             metaItem(t('ticketUpdatedAt'), dateLabel(task.updated_at)),
             ...(task.delivered_at ? [metaItem(t('ticketDeliveredAt'), dateLabel(task.delivered_at))] : []),
@@ -6118,13 +6142,29 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                         h('div', { className: 'st-version-role-flow' },
                           ...workflowSteps.flatMap((roleId, index) => [
                             index > 0 ? h('span', { key: `task-arrow-${index}`, className: 'st-version-role-arrow' }, '→') : null,
-                            h('span', { key: `task-role-${index}-${roleId}`, className: 'st-version-role-chip' }, versionRoleName(roleId)),
+                            h('span', {
+                              key: `task-role-${index}-${roleId}`,
+                              className: `st-version-role-chip${showCurrentStep && index === currentStepIndex ? ' is-current' : ''}`,
+                            }, versionRoleName(roleId)),
                           ])))
                     : null,
-                  dependencyText ? h('p', { className: 'st-muted' }, `${t('ticketDependencies')} · ${dependencyText}`) : null,
-                  relationText ? h('p', { className: 'st-muted' }, `${t('ticketRelations')} · ${relationText}`) : null,
+                  dependencyText
+                    ? h('div', { className: 'st-task-expanded-block' },
+                        h('span', { className: 'st-record-field-label' }, t('ticketDependencies')),
+                        h('div', { className: 'st-task-label-list' },
+                          ...(task.depends_on ?? []).map(dependencyId => h('span', { key: dependencyId, className: 'st-task-label' }, dependencyId))))
+                    : null,
+                  relationText
+                    ? h('div', { className: 'st-task-expanded-block' },
+                        h('span', { className: 'st-record-field-label' }, t('ticketRelations')),
+                        h('div', { className: 'st-task-label-list' },
+                          ...(task.relations ?? []).map(relation => h('span', { key: `${relation.type}-${relation.task_id}`, className: 'st-task-label' }, `${relation.type} · ${relation.task_id}`))))
+                    : null,
                   customEntries.length > 0
-                    ? h('p', { className: 'st-muted' }, `${t('ticketFields')} · ${customEntries.join(' / ')}`)
+                    ? h('div', { className: 'st-task-expanded-block' },
+                        h('span', { className: 'st-record-field-label' }, t('ticketFields')),
+                        h('div', { className: 'st-task-label-list' },
+                          ...customEntries.map((entry, index) => h('span', { key: `${index}-${entry}`, className: 'st-task-label' }, entry))))
                     : null)
               : null)
         }
