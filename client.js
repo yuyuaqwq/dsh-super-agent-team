@@ -103,8 +103,8 @@ window.__ModuleLoader__.load({
       tickUnavailable: 'DSH 定时服务当前不可用。',
       tickHint: '值班只会在 DSH 运行时触发；没有待办时 PM 只做极简收尾。',
       minutesInvalid: '值班间隔必须是 1–10080 的整数。',
-      tasks: '工单队列',
-      taskQueue: '工单队列',
+      tasks: '工单列表',
+      taskQueue: '工单列表',
       pending: '待开始',
       active: '进行中',
       delivering: '正在交付',
@@ -748,8 +748,8 @@ window.__ModuleLoader__.load({
       tickUnavailable: 'The DSH schedule service is currently unavailable.',
       tickHint: 'The watch only fires while DSH is running; with no queued work the PM closes briefly.',
       minutesInvalid: 'The watch interval must be an integer from 1 through 10080.',
-      tasks: 'Ticket queue',
-      taskQueue: 'Ticket queue',
+      tasks: 'Ticket list',
+      taskQueue: 'Ticket list',
       pending: 'Pending',
       active: 'Active',
       delivering: 'Delivering',
@@ -1685,12 +1685,12 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-field-row{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 12px;border:1px solid var(--st-line-soft);border-radius:10px}
 .st-field-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 12px;align-items:end;min-width:0}
 .st-field-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.st-task-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(232px,1fr);gap:10px;align-items:start;overflow-x:auto;padding-bottom:4px;min-width:0}
+.st-task-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));gap:10px;align-items:start;min-width:0}
 .st-board-col{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-surface)}
 .st-board-col-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .st-board-col-title{margin:0;font-size:12px;font-weight:600;line-height:1.5;color:var(--st-text)}
 .st-board-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--st-text) 8%,transparent);font-size:11px;color:var(--st-sub);font-variant-numeric:tabular-nums}
-.st-board-cards{display:flex;flex-direction:column;gap:8px;min-width:0;max-height:min(620px,60vh);overflow-y:auto;padding-right:2px;scrollbar-gutter:stable}
+.st-board-cards{display:flex;flex-direction:column;gap:8px;min-width:0}
 .st-board-empty{margin:0;padding:10px 4px;font-size:12px;line-height:1.5;color:var(--st-sub);text-align:center}
 .st-board-card{display:flex;flex-direction:column;gap:6px;min-width:0}
 .st-board-card[draggable="true"]:hover .st-task-row{border-color:color-mix(in srgb,var(--st-accent) 35%,var(--st-line))}
