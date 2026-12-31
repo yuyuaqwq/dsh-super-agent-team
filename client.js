@@ -21,7 +21,11 @@ window.__ModuleLoader__.load({
       error: '错误',
       notInitialized: '这个工作区还没有团队账本。',
       initHintSuperteam: '可以把当前会话初始化为本项目的长期 PM 指挥台，然后配置岗位与模型。',
-      initHintOther: '当前会话不是「超级团队」预设。请新建一次「超级团队」会话并选择项目目录，再使用面板绑定。',
+      initHintOther: '当前会话不是「超级团队」预设。可以点下面的「快速创建团队」：系统会新建一个「超级团队」会话，并把它设为这个项目的长期 PM 指挥台。',
+      quickCreateTeam: '快速创建团队',
+      quickCreateTeamHint: '新建一个「超级团队」会话，并把该会话设为这个项目的长期 PM 指挥台。',
+      creatingTeam: '正在创建团队…',
+      createTeamFailed: '创建团队失败：',
       bind: '将当前会话设为 PM 指挥台',
       adopt: '接管为项目指挥台',
       adoptConfirm: '确认接管指挥台',
@@ -135,6 +139,73 @@ window.__ModuleLoader__.load({
       tabTeam: '岗位',
       tabWatch: '值班',
       tabTasks: '任务',
+      iteration: '自主迭代',
+      iterationOff: '未启用',
+      iterationActive: '自主推进中',
+      iterationPaused: '已暂停',
+      iterationPausedHint: '暂停后新的版本任务不会被领取，正在跑的任务继续。',
+      iterationPause: '暂停自主',
+      iterationResume: '恢复自主',
+      iterationNoPlan: '还没有版本计划。可在 PM 对话里创建版本并授权自主推进。',
+      iterationCurrent: '当前版本',
+      iterationQueue: '下一版',
+      iterationProgress: '交付进度',
+      iterationGate: '发版门禁',
+      iterationGateNone: '尚未创建',
+      iterationAwaitingApproval: '等待你批准发版',
+      iterationNoNext: '没有排下一版',
+      iterationNextRelease: '最早发版',
+      iterationBudget: '本次授权已用 / 上限',
+      iterationPolicy: '策略',
+      iterationStatusPlanned: '已排期',
+      iterationStatusActive: '进行中',
+      iterationStatusVerifying: '发版验收中',
+      iterationStatusReleaseReady: '待发版',
+      iterationStatusReleased: '已发版',
+      iterationStatusCancelled: '已取消',
+      taskCancelled: '已取消',
+      ticketType: '类型',
+      ticketSeverity: '严重级',
+      ticketLabels: '标签',
+      ticketResolution: '关闭原因',
+      ticketTypeFeature: '需求',
+      ticketTypeBug: '缺陷',
+      ticketTypeTask: '任务',
+      ticketTypeResearch: '调研',
+      ticketTypeChore: '杂项',
+      ticketTypeEpic: '史诗',
+      ticketSeverityBlocker: '阻塞',
+      ticketSeverityCritical: '严重',
+      ticketSeverityMajor: '重要',
+      ticketSeverityMinor: '次要',
+      ticketSeverityTrivial: '轻微',
+      ticketResolutionCompleted: '已完成',
+      ticketResolutionDuplicate: '重复',
+      ticketResolutionWontfix: '不修复',
+      ticketResolutionObsolete: '已过期',
+      ticketResolutionCancelled: '已取消',
+      ticketDetailTitle: '工单详情',
+      ticketOpen: '详情',
+      ticketLoading: '正在读取工单详情…',
+      ticketObjective: '目标',
+      ticketAcceptance: '验收标准',
+      ticketRelations: '关联',
+      ticketBlockedBy: '阻塞依赖',
+      ticketParent: '父工单',
+      ticketVersion: '所属版本',
+      ticketPriority: '优先级',
+      ticketActivity: '评论与活动',
+      ticketNoActivity: '暂无评论或活动',
+      ticketComment: '评论',
+      ticketCommentPlaceholder: '写一条评论…',
+      ticketSendComment: '发表评论',
+      ticketCommenting: '发送中…',
+      ticketCommentAdded: '评论已添加',
+      ticketReadOnlyNote: '只读视图。发表评论请在主 PM 会话中操作。',
+      ticketTypeFilterLabel: '按类型筛选',
+      ticketLabelFilterLabel: '按标签筛选',
+      ticketAllTypes: '全部类型',
+      ticketAllLabels: '全部标签',
       records: '工作记录',
       memory: '长期记忆',
       activity: '活动摘要',
@@ -259,9 +330,72 @@ window.__ModuleLoader__.load({
       roleForceMeeting: '强制拉他开会',
       roleForceStarted: '已中断当前工作，正在打开直聊。',
       roleForceConfirmTitle: '确认强制拉会？',
-      roleForceConfirmText: '这会立即中止正在执行的 worker；当前步骤不会算完成，任务会停下来等你决定重试或取消。已经写了一半的文件不会自动撤销。',
+      roleForceConfirmText: '这会立即中止正在执行的 worker；当前步骤不会算完成，任务会停下来等你决定重试或取消。已经写了一半的文件不会自动撤销。会后请回 PM 指挥台用 superteam_resume 重试或暂停。',
       roleForceConfirmButton: '确认强制拉会',
       roleForceWorking: '正在中断并拉会…',
+      roleWorkNoticeTitle: '该岗位正在工作',
+      roleWorkBannerPm: '这个岗位正在后台执行任务（PM 派出的子代理）。你现在打开的是岗位直聊席位，不是实时 worker；可以直接聊，消息不会实时送达或打断它。要立即打断它并找岗位本人，请点下面的「强制拉他开会」。',
+      roleWorkBlockedText: '该岗位的岗位自主席位正在执行任务，直接输入已暂停，避免插话打断。请改用留言（收工后会读到并回应），或强制拉会中断当前步骤。',
+      roleWorkCurrent: '当前任务',
+      roleWorkStepLabel: '步骤',
+      roleWorkLeaveNotice: '留言已保存；当前步骤结束后会读到并回应。',
+      roleWorkForcedNotice: '已中断当前工作，任务已停下等待处理；会后请在 PM 指挥台用 superteam_resume 重试或暂停。',
+      meetingButton: '拉会',
+      meetingTitle: '拉多个岗位开会',
+      meetingHint: '由 PM 主持。每个参会岗位会派一个临时代表，只依据自己的职责、长期记忆和近期工作记录发言；默认不打断在岗工作。',
+      meetingTopicLabel: '会议主题 / 要讨论的问题',
+      meetingTopicPlaceholder: '例如：第一阶段数值平衡还缺什么？下一步优先做什么？',
+      meetingRolesLabel: '选择参会岗位（2–5 个）',
+      meetingRolesHelp: '最多 5 个岗位；每个岗位只看到自己的记忆和记录。',
+      meetingSelected: '已选',
+      meetingMinRoles: '至少选择 2 个岗位。',
+      meetingMaxRoles: '最多选择 5 个岗位。',
+      meetingTopicRequired: '请先填写会议主题或问题。',
+      meetingInterruptLabel: '强制中断在岗岗位后参会',
+      meetingInterruptHelp: '被选中且正在工作的岗位，其当前步骤会被中断、任务转 needs_human；半截文件不会自动回滚。会后请在 PM 指挥台用 superteam_resume 重试或暂停。',
+      meetingStart: '开始会议',
+      meetingStartInterrupt: '确认中断并开会',
+      meetingRunning: '正在请各岗位代表发言…',
+      meetingRunningHint: '每个岗位会基于自己的长期记忆和近期记录回答；这可能需要一两分钟。',
+      meetingResultTitle: '会议发言已收集',
+      meetingResultHint: '下面是各岗位代表的原始发言。',
+      meetingPmNotified: '已把发言交给 PM 整理会议纪要，整理结果会出现在 PM 指挥台。',
+      meetingPmNotNotified: '发言已收集，但没能通知 PM 整理纪要；可以稍后在 PM 指挥台手动查看。',
+      meetingOpenPm: '打开 PM 指挥台',
+      meetingInterrupted: '已中断在岗岗位',
+      meetingInterruptSkipped: '未在岗、无需中断',
+      meetingRecord: '会议记录已保存',
+      meetingFailedSpeech: '发言失败',
+      meetingWorkingTag: '在岗',
+      meetingNoRoles: '当前项目没有足够的可执行岗位（至少需要 2 个）。',
+      meetingError: '会议未能召开：',
+      meetingRolePrivateNote: '只带自己的记忆和记录',
+      roleReset: '重置上下文&整理记忆',
+      roleResetHint: '先让该岗位（PM 或员工）整理长期记忆，再新建空白会话并归档旧会话',
+      roleResetConfirmTitle: '重置岗位会话上下文并整理记忆？',
+      roleResetConfirmText: '会先让该岗位（PM 或员工）完整读取并整理自己的长期记忆，再把整理后的全文写回。确认写回后才会新建一个空白会话并改绑到这个岗位（PM 则是迁移 PM 指挥台）；旧会话归档保留（不删除），长期记忆、工作记录和留言都保留。PM 有进行中或交付中的任务时不能重置。',
+      roleResetConfirm: '确认整理并重置',
+      roleResetPending: '正在整理记忆并重置…',
+      roleResetFailed: '重置上下文并整理记忆失败：',
+      roleResetDone: '长期记忆已整理，已切换到新的空白会话。',
+      roleResetArchiveFailed: '已切换会话，但旧会话归档失败，仍保留在会话列表中。',
+      roleStats: '工作统计',
+      roleStatsHint: '统计包含该岗位的任务步骤会话和岗位直聊会话（含已归档或已重置的历史会话）；Token 来自 DSH 会话日志中的模型上报用量，不是账单。',
+      roleWorkTime: '累计工作时长',
+      roleWorkSteps: '完成 / 尝试步骤',
+      roleModelCalls: '模型调用',
+      roleToolCalls: '工具调用',
+      roleSessions: '统计会话数',
+      roleTokenTotal: 'Token 消耗（累计）',
+      usageLoadingNotice: '面板已加载；Token 用量正在后台统计，完成后会自动更新。',
+      roleTokenInput: '输入（未缓存）',
+      roleTokenOutput: '输出',
+      roleTokenCacheRead: '缓存命中',
+      roleTokenCacheWrite: '缓存写入',
+      roleStatsUnavailable: 'Token 统计暂不可用',
+      durationHours: '小时',
+      durationMinutes: '分钟',
+      durationSeconds: '秒',
       roleCodename: '姓名 / 代号（可选）',
       roleCodenamePlaceholder: '留空则自动生成，例如 青禾',
       roleCodenameHelp: '项目内唯一，用作直聊标题和展示；不改变岗位 id、职能名和任务流程。留空会自动生成新代号。',
@@ -314,7 +448,11 @@ window.__ModuleLoader__.load({
       error: 'Error',
       notInitialized: 'This workspace has no team ledger yet.',
       initHintSuperteam: 'Bind this session as the project long-term PM headquarters, then configure roles and models.',
-      initHintOther: 'This session is not using the superteam preset. Create a new session with the superteam preset in the project folder, then bind it from this panel.',
+      initHintOther: 'This session is not using the superteam preset. Use Quick-create team below: it creates a new superteam session and binds it as this project’s long-term PM headquarters.',
+      quickCreateTeam: 'Quick-create team',
+      quickCreateTeamHint: 'Create a new superteam session and bind it as this project’s long-term PM headquarters.',
+      creatingTeam: 'Creating team…',
+      createTeamFailed: 'Could not create the team: ',
       bind: 'Use this session as PM headquarters',
       adopt: 'Take over as PM headquarters',
       adoptConfirm: 'Confirm takeover',
@@ -428,6 +566,73 @@ window.__ModuleLoader__.load({
       tabTeam: 'Team',
       tabWatch: 'Watch',
       tabTasks: 'Tasks',
+      iteration: 'Autonomous iteration',
+      iterationOff: 'Off',
+      iterationActive: 'Active',
+      iterationPaused: 'Paused',
+      iterationPausedHint: 'Version tasks stop being claimed when paused; running work continues.',
+      iterationPause: 'Pause autonomy',
+      iterationResume: 'Resume autonomy',
+      iterationNoPlan: 'No version plan yet. Create versions and grant autonomy in the PM conversation.',
+      iterationCurrent: 'Current version',
+      iterationQueue: 'Next version',
+      iterationProgress: 'Delivery progress',
+      iterationGate: 'Release gate',
+      iterationGateNone: 'Not created yet',
+      iterationAwaitingApproval: 'Awaiting your release approval',
+      iterationNoNext: 'No next version planned',
+      iterationNextRelease: 'Earliest release',
+      iterationBudget: 'Grant used / limit',
+      iterationPolicy: 'Policy',
+      iterationStatusPlanned: 'Planned',
+      iterationStatusActive: 'Active',
+      iterationStatusVerifying: 'Verifying release',
+      iterationStatusReleaseReady: 'Ready to release',
+      iterationStatusReleased: 'Released',
+      iterationStatusCancelled: 'Cancelled',
+      taskCancelled: 'Cancelled',
+      ticketType: 'Type',
+      ticketSeverity: 'Severity',
+      ticketLabels: 'Labels',
+      ticketResolution: 'Resolution',
+      ticketTypeFeature: 'Feature',
+      ticketTypeBug: 'Bug',
+      ticketTypeTask: 'Task',
+      ticketTypeResearch: 'Research',
+      ticketTypeChore: 'Chore',
+      ticketTypeEpic: 'Epic',
+      ticketSeverityBlocker: 'Blocker',
+      ticketSeverityCritical: 'Critical',
+      ticketSeverityMajor: 'Major',
+      ticketSeverityMinor: 'Minor',
+      ticketSeverityTrivial: 'Trivial',
+      ticketResolutionCompleted: 'Completed',
+      ticketResolutionDuplicate: 'Duplicate',
+      ticketResolutionWontfix: "Won't fix",
+      ticketResolutionObsolete: 'Obsolete',
+      ticketResolutionCancelled: 'Cancelled',
+      ticketDetailTitle: 'Ticket details',
+      ticketOpen: 'Details',
+      ticketLoading: 'Loading ticket details…',
+      ticketObjective: 'Objective',
+      ticketAcceptance: 'Acceptance',
+      ticketRelations: 'Relations',
+      ticketBlockedBy: 'Blocked by',
+      ticketParent: 'Parent',
+      ticketVersion: 'Version',
+      ticketPriority: 'Priority',
+      ticketActivity: 'Comments and activity',
+      ticketNoActivity: 'No comments or activity yet',
+      ticketComment: 'Comment',
+      ticketCommentPlaceholder: 'Write a comment…',
+      ticketSendComment: 'Add comment',
+      ticketCommenting: 'Sending…',
+      ticketCommentAdded: 'Comment added',
+      ticketReadOnlyNote: 'Read-only view. Add comments from the primary PM session.',
+      ticketTypeFilterLabel: 'Filter by type',
+      ticketLabelFilterLabel: 'Filter by label',
+      ticketAllTypes: 'All types',
+      ticketAllLabels: 'All labels',
       records: 'Work records',
       memory: 'Long-term memory',
       activity: 'Activity summary',
@@ -552,9 +757,72 @@ window.__ModuleLoader__.load({
       roleForceMeeting: 'Force a meeting',
       roleForceStarted: 'Work interrupted; opening the direct chat.',
       roleForceConfirmTitle: 'Force a meeting?',
-      roleForceConfirmText: 'This immediately stops the running worker. The active step will not count as done, and the task will wait for you to retry or cancel. Partial files already written are not automatically undone.',
+      roleForceConfirmText: 'This immediately stops the running worker. The active step will not count as done, and the task will wait for you to retry or cancel. Partial files already written are not automatically undone. After the meeting, use superteam_resume in the PM headquarters to retry or pause the task.',
       roleForceConfirmButton: 'Force meeting',
       roleForceWorking: 'Interrupting…',
+      roleWorkNoticeTitle: 'This role is working',
+      roleWorkBannerPm: 'This role is executing a task in the background (a PM-dispatched subagent). You are in its direct-chat seat, not the live worker; you can chat normally, and messages will not reach or interrupt the worker in real time. To interrupt it and talk to the role immediately, use Force a meeting below.',
+      roleWorkBlockedText: 'This role’s autonomous seat is executing a task, so direct input is paused to avoid interfering. Leave a message here (it will be read and answered after this step), or force a meeting to interrupt the current step.',
+      roleWorkCurrent: 'Current task',
+      roleWorkStepLabel: 'Step',
+      roleWorkLeaveNotice: 'Message saved; it will be read and answered after the current step ends.',
+      roleWorkForcedNotice: 'Work interrupted and the task is waiting for your decision. After the meeting, use superteam_resume in the PM headquarters to retry or pause it.',
+      meetingButton: 'Convene',
+      meetingTitle: 'Convene a multi-role meeting',
+      meetingHint: 'Hosted by the PM. Each selected role sends a temporary representative who speaks only from its own charter, long-term memory and recent work records; active work is not interrupted by default.',
+      meetingTopicLabel: 'Meeting topic / question',
+      meetingTopicPlaceholder: 'For example: What is still missing from phase-one balance? What should come next?',
+      meetingRolesLabel: 'Choose participants (2–5)',
+      meetingRolesHelp: 'Up to 5 roles; each representative sees only its own memory and records.',
+      meetingSelected: 'Selected',
+      meetingMinRoles: 'Choose at least 2 roles.',
+      meetingMaxRoles: 'Choose at most 5 roles.',
+      meetingTopicRequired: 'Write the meeting topic or question first.',
+      meetingInterruptLabel: 'Force-interrupt working roles before the meeting',
+      meetingInterruptHelp: 'For selected roles that are working, the active step is interrupted and the task becomes needs_human; partial files are not rolled back. Afterward use superteam_resume in the PM headquarters to retry or pause.',
+      meetingStart: 'Start meeting',
+      meetingStartInterrupt: 'Confirm interruption and start',
+      meetingRunning: 'Asking each role representative to speak…',
+      meetingRunningHint: 'Each role answers from its own long-term memory and recent records; this can take a minute or two.',
+      meetingResultTitle: 'Statements collected',
+      meetingResultHint: 'These are the raw statements from the role representatives.',
+      meetingPmNotified: 'The statements were handed to the PM to prepare the minutes; the summary will appear in the PM headquarters.',
+      meetingPmNotNotified: 'Statements were collected, but the PM could not be notified to prepare the minutes; check the PM headquarters later.',
+      meetingOpenPm: 'Open PM headquarters',
+      meetingInterrupted: 'Interrupted working roles',
+      meetingInterruptSkipped: 'Not working; no interruption needed',
+      meetingRecord: 'Meeting record saved',
+      meetingFailedSpeech: 'Speech failed',
+      meetingWorkingTag: 'Working',
+      meetingNoRoles: 'This project has fewer than 2 assignable roles.',
+      meetingError: 'Could not start the meeting: ',
+      meetingRolePrivateNote: 'Only its own memory and records',
+      roleReset: 'Reset context & tidy memory',
+      roleResetHint: 'Ask this role (PM or employee) to tidy its long-term memory, then open a fresh session and archive the old one',
+      roleResetConfirmTitle: 'Reset this role session context and tidy its memory?',
+      roleResetConfirmText: 'This role (PM or employee) first reads and tidies its full long-term memory, then writes the consolidated version back. Only after that write-back is confirmed does a fresh blank session get created and bound to this role (for the PM, the headquarters moves to it); the old session is archived, never deleted, and memory, work records, and messages stay available. The PM cannot be reset while tasks are active or delivering.',
+      roleResetConfirm: 'Tidy memory & reset',
+      roleResetPending: 'Tidying memory and resetting…',
+      roleResetFailed: 'Could not reset the context and tidy memory: ',
+      roleResetDone: 'Long-term memory tidied; switched to the fresh session.',
+      roleResetArchiveFailed: 'Switched to the fresh session, but the old session could not be archived and remains in the list.',
+      roleStats: 'Work stats',
+      roleStatsHint: 'Stats include this role’s task-step sessions and direct-chat sessions (including archived or reset history). Tokens come from provider-reported usage in DSH session logs, not a billing statement.',
+      roleWorkTime: 'Total work time',
+      roleWorkSteps: 'Done / attempted steps',
+      roleModelCalls: 'Model calls',
+      roleToolCalls: 'Tool calls',
+      roleSessions: 'Sessions counted',
+      roleTokenTotal: 'Token usage (total)',
+      usageLoadingNotice: 'Panel loaded; Token usage is being calculated in the background and will update automatically.',
+      roleTokenInput: 'Input (uncached)',
+      roleTokenOutput: 'Output',
+      roleTokenCacheRead: 'Cache read',
+      roleTokenCacheWrite: 'Cache write',
+      roleStatsUnavailable: 'Token stats unavailable',
+      durationHours: 'h',
+      durationMinutes: 'm',
+      durationSeconds: 's',
       roleCodename: 'Name / codename (optional)',
       roleCodenamePlaceholder: 'Leave blank to generate one, e.g. Qinghe',
       roleCodenameHelp: 'Unique in this project, used for direct-chat titles and display. It does not change the stable role id, function name or task flow. Leaving it blank generates a new codename.',
@@ -769,6 +1037,9 @@ html[data-platform='darwin'] .st-home{padding-top:var(--dsh-frame-top-clearance,
 .st-btn:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
 .st-btn--primary{background:var(--st-accent);border-color:var(--st-accent);color:var(--st-base)}
 .st-btn--secondary{background:var(--st-card);border-color:var(--st-line);color:var(--st-text)}
+.st-btn--reset{background:color-mix(in srgb,var(--st-accent) 16%,var(--st-card));border-color:color-mix(in srgb,var(--st-accent) 50%,var(--st-line));color:var(--st-text);font-weight:600}
+.st-btn--reset>svg{color:var(--st-accent)}
+.st-btn--reset:hover:not(:disabled){background:color-mix(in srgb,var(--st-accent) 24%,var(--st-card));border-color:color-mix(in srgb,var(--st-accent) 65%,var(--st-line))}
 .st-btn--ghost{background:transparent;border-color:transparent;color:var(--st-sub)}
 .st-btn--danger{background:color-mix(in srgb,var(--st-error) 7%,var(--st-card));border-color:color-mix(in srgb,var(--st-error) 30%,var(--st-line));color:var(--st-error-text)}
 .st-btn--danger>svg{color:var(--st-error)}
@@ -798,6 +1069,9 @@ html[data-platform='darwin'] .st-home{padding-top:var(--dsh-frame-top-clearance,
 .st-banner--warn{border-color:color-mix(in srgb,var(--st-warn) 24%,var(--st-line));background:color-mix(in srgb,var(--st-warn) 8%,var(--st-card));color:var(--st-text)}
 .st-banner--warn>svg{color:var(--st-warn)}
 .st-banner--neutral{border-color:var(--st-line-soft);background:color-mix(in srgb,var(--st-text) 4%,transparent);color:var(--st-sub)}
+.st-reset-confirm{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--st-accent) 26%,var(--st-line));border-radius:10px;background:color-mix(in srgb,var(--st-accent) 6%,var(--st-card));color:var(--st-text);font-size:12px;line-height:1.6}
+.st-reset-confirm-title{font-weight:650}
+.st-reset-confirm-actions{display:flex;flex-wrap:wrap;gap:8px}
 .st-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0;padding:32px 18px;border:1px dashed var(--st-line);border-radius:12px;background:color-mix(in srgb,var(--st-text) 2%,transparent);color:var(--st-sub);text-align:center}
 .st-empty--large{padding:52px 24px;border-style:solid;border-color:var(--st-line);border-radius:14px;background:var(--st-card)}
 .st-empty-icon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:12px;background:color-mix(in srgb,var(--st-text) 5%,transparent);color:var(--st-sub)}
@@ -885,6 +1159,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-codename{font-weight:600;color:var(--st-text)}
 .st-role-function{font-size:12px;font-weight:400;color:var(--st-sub)}
 .st-role-meta{display:flex;align-items:center;gap:5px 10px;flex-wrap:wrap;margin-top:6px;font-size:12px;line-height:1.5;color:var(--st-sub)}
+.st-role-stats{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;margin-top:4px;font-size:11px;line-height:1.5;color:var(--st-sub)}
 .st-role-flag{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:1.5;color:var(--st-sub)}
 .st-role-model{display:flex;flex:0 1 210px;flex-direction:column;gap:2px;min-width:0}
 .st-mini-label{font-size:11px;line-height:1.4;color:var(--st-sub)}
@@ -968,6 +1243,51 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-confirm-title{font-size:13px;font-weight:600;line-height:1.4;color:var(--st-text)}
 .st-confirm-text{font-size:12px;line-height:1.6;color:var(--st-sub)}
 .st-confirm-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+
+/* Working-role session guard: a notice above the composer and a hard input
+   cover for an autonomous role-seat step. Both live inside the DSH composer
+   slots, so they scope the same theme aliases the panel uses. */
+.st-role-work-banner,.st-composer-guard{--st-text:var(--dsw-alias-label-primary);--st-sub:var(--dsw-alias-label-secondary);--st-line:var(--dsw-alias-border-l2);--st-line-soft:var(--dsw-alias-border-l1);--st-base:var(--dsw-alias-bg-base);--st-card:var(--dsw-alias-bg-layer-1);--st-surface:var(--dsw-alias-bg-layer-2);--st-accent:var(--dsw-alias-brand-primary);--st-error:var(--dsw-alias-state-error-primary);--st-success:var(--dsw-alias-state-success-primary);--st-warn:var(--dsw-alias-state-warn-primary);--st-idle:var(--dsw-alias-state-idle-primary);--st-success-text:color-mix(in srgb,var(--st-success) 60%,var(--st-text));--st-warn-text:color-mix(in srgb,var(--st-warn) 60%,var(--st-text));--st-error-text:color-mix(in srgb,var(--st-error) 60%,var(--st-text))}
+.st-role-work-banner{display:flex;flex-direction:column;gap:8px;box-sizing:border-box;width:100%;max-width:var(--dsh-composer-card-max-width,760px);margin:0 auto 6px;padding:9px 12px;border:1px solid color-mix(in srgb,var(--st-warn) 45%,var(--st-line));border-radius:12px;background:color-mix(in srgb,var(--st-warn) 10%,var(--st-card));color:var(--st-text);font-size:12px;line-height:1.55;text-align:left;overflow-wrap:anywhere}
+.st-role-work-banner-main{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.st-role-work-banner-icon{display:inline-flex;flex:none;padding-top:2px;color:var(--st-warn-text)}
+.st-role-work-banner-body{display:flex;flex-direction:column;gap:2px;min-width:0}
+.st-role-work-banner-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-weight:600;color:var(--st-text)}
+.st-role-work-banner-task{font-weight:500;color:var(--st-sub)}
+.st-role-work-banner-text{color:var(--st-sub)}
+.st-role-work-banner-error{margin-top:4px;padding:5px 8px;border-radius:8px;background:color-mix(in srgb,var(--st-error) 10%,transparent);font-size:12px;line-height:1.45;color:var(--st-error-text)}
+.st-role-work-banner-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.st-role-work-banner-confirm{gap:6px;padding:10px}
+.st-role-work-banner-confirm .st-confirm-text{margin:0;font-size:12px;line-height:1.45}
+.st-composer-guard{position:absolute;top:0;left:0;right:0;z-index:40;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:9px 12px;border:1px solid color-mix(in srgb,var(--st-warn) 45%,var(--st-line));border-radius:14px;background:var(--st-card);color:var(--st-text);font-size:12px;line-height:1.5;text-align:left;overflow:auto;overscroll-behavior:contain}
+.st-composer-guard-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;flex:none;font-weight:600;color:var(--st-text)}
+.st-composer-guard-head>svg{flex:none;color:var(--st-warn-text)}
+.st-composer-guard-task{font-weight:500;color:var(--st-sub);overflow-wrap:anywhere}
+.st-composer-guard-text{margin:0;flex:none;font-size:12px;line-height:1.45;color:var(--st-sub)}
+.st-composer-guard-notice{margin:0;padding:5px 8px;border-radius:8px;background:color-mix(in srgb,var(--st-success) 10%,transparent);font-size:12px;line-height:1.45;color:var(--st-success-text)}
+.st-composer-guard-error{margin:0;padding:5px 8px;border-radius:8px;background:color-mix(in srgb,var(--st-error) 10%,transparent);font-size:12px;line-height:1.45;color:var(--st-error-text)}
+.st-composer-guard-row{display:flex;align-items:flex-end;gap:6px;flex:none}
+textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;padding:6px 8px;line-height:1.35;resize:none}
+.st-composer-guard-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none}
+.st-composer-guard-confirm{gap:6px;padding:10px}
+.st-composer-guard-confirm .st-confirm-text{margin:0;font-size:12px;line-height:1.45}
+.st-meeting-roles{display:flex;flex-direction:column;gap:4px;max-height:230px;overflow:auto;padding:4px;border:1px solid var(--st-line-soft);border-radius:10px;background:var(--st-card)}
+.st-meeting-role{display:flex;align-items:flex-start;gap:8px;padding:7px 8px;border-radius:8px;cursor:pointer;user-select:none}
+.st-meeting-role:hover{background:color-mix(in srgb,var(--st-text) 4%,transparent)}
+.st-meeting-role input{width:16px;height:16px;margin:2px 0 0;flex:none;accent-color:var(--st-accent);cursor:pointer}
+.st-meeting-role-body{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.st-meeting-role-name{font-size:13px;font-weight:500;line-height:1.4;color:var(--st-text);overflow-wrap:anywhere}
+.st-meeting-role-meta{font-size:11px;line-height:1.45;color:var(--st-sub);overflow-wrap:anywhere}
+.st-meeting-selected{font-size:12px;color:var(--st-sub)}
+.st-meeting-progress{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px;line-height:1.5;color:var(--st-text)}
+.st-meeting-summary{display:flex;flex-direction:column;gap:10px}
+.st-meeting-speech{display:flex;flex-direction:column;gap:5px;padding:10px 12px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-card)}
+.st-meeting-speech--failed{border-color:color-mix(in srgb,var(--st-warn) 35%,var(--st-line));background:color-mix(in srgb,var(--st-warn) 5%,var(--st-card))}
+.st-meeting-speech-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;font-weight:600;line-height:1.4;color:var(--st-text)}
+.st-meeting-speech-meta{font-size:11px;font-weight:400;color:var(--st-sub)}
+.st-meeting-speech-text{margin:0;font-size:12px;line-height:1.65;color:var(--st-text);white-space:pre-wrap;overflow-wrap:anywhere}
+.st-meeting-note{margin:0;font-size:12px;line-height:1.6;color:var(--st-sub);overflow-wrap:anywhere}
+.st-meeting-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .st-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .st-header--dragging,.st-header--dragging *{cursor:grabbing;user-select:none}
 
@@ -1139,6 +1459,98 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         children)
     }
 
+    function statsMetaItem(label, value) {
+      return h('div', { className: 'st-meta-item' },
+        h('span', { className: 'st-meta-label' }, label),
+        h('span', { className: 'st-meta-value' }, value))
+    }
+
+    function formatDurationMs(ms, t) {
+      const totalSeconds = Math.max(0, Math.round((Number(ms) || 0) / 1000))
+      if (totalSeconds < 60) return `${totalSeconds} ${t('durationSeconds')}`
+      const totalMinutes = Math.floor(totalSeconds / 60)
+      const hours = Math.floor(totalMinutes / 60)
+      const minutes = totalMinutes % 60
+      return hours > 0
+        ? `${hours} ${t('durationHours')} ${minutes} ${t('durationMinutes')}`
+        : `${totalMinutes} ${t('durationMinutes')}`
+    }
+
+    function formatExactCount(value) {
+      return String(Math.max(0, Math.round(Number(value) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+    }
+
+    function formatCompactCount(value) {
+      const n = Math.max(0, Number(value) || 0)
+      if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`
+      if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`
+      if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`
+      return String(Math.round(n))
+    }
+
+    function roleStatsLine(role, t) {
+      if (!role?.stats || role.role === 'pm') return null
+      const work = role.stats.work ?? {}
+      const usage = role.stats.usage
+      const parts = [`${t('roleWorkTime')} ${formatDurationMs(work.work_ms, t)}`]
+      if (role.stats.usage_available !== false && usage) parts.push(`Token ${formatCompactCount(usage.total_tokens)}`)
+      return h('div', { className: 'st-role-stats' }, parts.join(' · '))
+    }
+
+    function roleStatsCard(stats, t) {
+      const work = stats?.work ?? {}
+      const usage = stats?.usage ?? {}
+      const available = stats?.usage_available !== false
+      return h('section', { key: 'role-stats', className: 'st-card' },
+        h('div', { className: 'st-card-head' },
+          h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('roleStats')),
+          available ? null : h(Badge, { tone: 'warn' }, t('roleStatsUnavailable'))),
+        h('div', { className: 'st-meta-grid' },
+          statsMetaItem(t('roleWorkTime'), formatDurationMs(work.work_ms, t)),
+          statsMetaItem(t('roleWorkSteps'), `${work.done ?? 0} / ${work.attempts ?? 0}`),
+          statsMetaItem(t('roleModelCalls'), formatExactCount(usage.model_steps ?? 0)),
+          statsMetaItem(t('roleToolCalls'), formatExactCount(usage.tool_calls ?? 0)),
+          statsMetaItem(t('roleSessions'), formatExactCount(usage.sessions ?? 0)),
+          statsMetaItem(t('roleTokenTotal'), formatExactCount(usage.total_tokens ?? 0)),
+          statsMetaItem(t('roleTokenInput'), formatExactCount(usage.input_tokens ?? 0)),
+          statsMetaItem(t('roleTokenCacheRead'), formatExactCount(usage.cache_read_tokens ?? 0)),
+          statsMetaItem(t('roleTokenCacheWrite'), formatExactCount(usage.cache_write_tokens ?? 0)),
+          statsMetaItem(t('roleTokenOutput'), formatExactCount(usage.output_tokens ?? 0))),
+        h('p', { className: 'st-help' }, t('roleStatsHint')))
+    }
+
+    function emptyUsageTotals() {
+      return {
+        sessions: 0,
+        model_steps: 0,
+        tool_calls: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
+        total_tokens: 0,
+      }
+    }
+
+    function withRoleUsageResult(role, usageResult) {
+      return {
+        ...role,
+        stats: {
+          ...(role.stats ?? {}),
+          usage: usageResult?.by_role?.[role.role] ?? emptyUsageTotals(),
+          usage_available: usageResult?.available !== false,
+        },
+      }
+    }
+
+    function applyRoleUsageToPanel(panel, usageResult) {
+      return {
+        ...panel,
+        usage_pending: false,
+        roles: (panel.roles ?? []).map(role => withRoleUsageResult(role, usageResult)),
+      }
+    }
+
     function apply(ctx) {
       const fallbackText = (key) => zh[key] ?? en[key] ?? key
       const TOP_TAB_IDS = ['overview', 'team', 'templates', 'watch', 'tasks']
@@ -1163,9 +1575,76 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         return role?.codename || role?.name || role?.role || '-'
       }
 
+      function iterationStateText(state, t) {
+        if (state === 'active') return t('iterationActive')
+        if (state === 'paused') return t('iterationPaused')
+        return t('iterationOff')
+      }
+
+      function iterationVersionStatusText(status, t) {
+        switch (status) {
+          case 'planned': return t('iterationStatusPlanned')
+          case 'active': return t('iterationStatusActive')
+          case 'verifying': return t('iterationStatusVerifying')
+          case 'release_ready': return t('iterationStatusReleaseReady')
+          case 'released': return t('iterationStatusReleased')
+          case 'cancelled': return t('iterationStatusCancelled')
+          default: return status || '-'
+        }
+      }
+
+      function ticketTypeText(type, t) {
+        switch (type) {
+          case 'feature': return t('ticketTypeFeature')
+          case 'bug': return t('ticketTypeBug')
+          case 'research': return t('ticketTypeResearch')
+          case 'chore': return t('ticketTypeChore')
+          case 'epic': return t('ticketTypeEpic')
+          default: return t('ticketTypeTask')
+        }
+      }
+
+      function ticketSeverityText(severity, t) {
+        switch (severity) {
+          case 'blocker': return t('ticketSeverityBlocker')
+          case 'critical': return t('ticketSeverityCritical')
+          case 'major': return t('ticketSeverityMajor')
+          case 'minor': return t('ticketSeverityMinor')
+          case 'trivial': return t('ticketSeverityTrivial')
+          default: return ''
+        }
+      }
+
+      function ticketResolutionText(resolution, t) {
+        switch (resolution) {
+          case 'completed': return t('ticketResolutionCompleted')
+          case 'duplicate': return t('ticketResolutionDuplicate')
+          case 'wontfix': return t('ticketResolutionWontfix')
+          case 'obsolete': return t('ticketResolutionObsolete')
+          case 'cancelled': return t('ticketResolutionCancelled')
+          default: return ''
+        }
+      }
+
+      function ticketMetaItems(task, t) {
+        const items = [
+          h('span', { key: 'ticket-type' }, `${t('ticketType')} · ${ticketTypeText(task.type, t)}`),
+        ]
+        if (task.severity) items.push(h('span', { key: 'ticket-severity' }, `${t('ticketSeverity')} · ${ticketSeverityText(task.severity, t)}`))
+        if (Array.isArray(task.labels) && task.labels.length > 0) {
+          items.push(h('span', { key: 'ticket-labels' }, `${t('ticketLabels')} · ${task.labels.join(' / ')}`))
+        }
+        if (task.resolution) {
+          items.push(h('span', { key: 'ticket-resolution' }, `${t('ticketResolution')} · ${ticketResolutionText(task.resolution, t)}`))
+        }
+        return items
+      }
+
       async function openRoleChatSession({ role, sessionId = null, workspaceId = null, t = fallbackText }) {
         const workspaceUi = ctx.get('uiWorkspace')
-        if (!workspaceUi || typeof workspaceUi.openSession !== 'function' || typeof workspaceUi.connectWorkspace !== 'function') {
+        const sessionsUi = ctx.get('sessions')
+        if (!workspaceUi || typeof workspaceUi.openSession !== 'function'
+          || !sessionsUi || typeof sessionsUi.create !== 'function') {
           throw new Error(t('roleChatUiUnavailable'))
         }
         const lookupPayload = { role }
@@ -1173,16 +1652,50 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         else if (sessionId) lookupPayload.sessionId = sessionId
         else throw new Error(t('roleChatMissingWorkspace'))
         const lookup = await call('getRoleChat', lookupPayload)
-        if (lookup.activity?.working) {
+        if (roleSeatTask(lookup)) {
           return { status: 'working', lookup }
         }
         if (lookup.chat?.session_id) {
-          workspaceUi.openSession(lookup.chat.session_id)
-          return { status: 'opened', chat: lookup.chat, lookup }
+          const chatSessionId = lookup.chat.session_id
+          let startedNow = false
+          let targetSessionId = chatSessionId
+          try {
+            const ensured = await call('ensureRoleChatStarted', {
+              sessionId: chatSessionId,
+              ...(lookup.chat.role ? { role: lookup.chat.role } : {}),
+              ...(lookup.workspace_id ? { workspace_id: lookup.workspace_id } : {}),
+            })
+            startedNow = ensured?.started === true
+            if (typeof ensured?.session_id === 'string' && ensured.session_id) {
+              targetSessionId = ensured.session_id
+            }
+          } catch {
+            // The chat still opens; a legacy blank session is retried on the next open.
+          }
+          const replaced = targetSessionId !== chatSessionId
+          if ((startedNow || replaced) && typeof sessionsUi.refresh === 'function') {
+            try { await sessionsUi.refresh() } catch { /* openSession below reports its own failure */ }
+          }
+          workspaceUi.openSession(targetSessionId)
+          return {
+            status: 'opened',
+            chat: { ...lookup.chat, session_id: targetSessionId },
+            lookup,
+            replaced,
+          }
+        }
+        if (lookup.activity?.working) {
+          return { status: 'working', lookup }
         }
         const targetWorkspace = lookup.workspace_id ?? workspaceId
         if (!targetWorkspace) throw new Error(t('roleChatMissingWorkspace'))
-        const newSessionId = await workspaceUi.connectWorkspace(targetWorkspace, { agentPreset: 'superteam-worker' })
+        // connectWorkspace() reuses the first reusable blank session, but a direct-chat
+        // session stays blank after binding (injection adds no user message). Reusing it
+        // for another role trips SESSION_ALREADY_BOUND, so create a brand-new session here.
+        const newSessionId = await sessionsUi.create({
+          workspaceId: targetWorkspace,
+          agentPreset: 'superteam-worker',
+        })
         let bound
         try {
           bound = await call('bindRoleChat', { sessionId: newSessionId, role })
@@ -1198,6 +1711,730 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         }
         workspaceUi.openSession(bound.chat.session_id)
         return { status: 'opened', chat: bound.chat, lookup }
+      }
+
+      function roleSeatTask(lookup) {
+        const sessionId = lookup?.chat?.session_id
+        return (lookup?.activity?.current_tasks ?? []).find(task => task.active_worker?.claimant === 'role-seat'
+          && (!task.active_worker?.seat_session_id || task.active_worker.seat_session_id === sessionId)) ?? null
+      }
+
+      function useRoleChatWatch(sessionId, wakeToken) {
+        const [lookup, setLookup] = React.useState(null)
+        React.useEffect(() => {
+          if (!sessionId) {
+            setLookup(null)
+            return undefined
+          }
+          let cancelled = false
+          let inFlight = false
+          async function refresh() {
+            if (cancelled || inFlight) return
+            inFlight = true
+            try {
+              const value = await call('getRoleChatForSession', { sessionId })
+              if (!cancelled) setLookup(value?.chat?.role ? value : null)
+            } catch {
+              // Keep the last known guard state through a transient poll failure.
+            } finally {
+              inFlight = false
+            }
+          }
+          void refresh()
+          const timer = setInterval(() => { void refresh() }, 3000)
+          const onVisibility = () => {
+            if (document.visibilityState !== 'hidden') void refresh()
+          }
+          window.addEventListener('focus', onVisibility)
+          document.addEventListener('visibilitychange', onVisibility)
+          return () => {
+            cancelled = true
+            clearInterval(timer)
+            window.removeEventListener('focus', onVisibility)
+            document.removeEventListener('visibilitychange', onVisibility)
+          }
+        }, [sessionId, wakeToken])
+        return lookup
+      }
+
+      function roleWorkInfo(lookup) {
+        const tasks = lookup?.activity?.current_tasks ?? []
+        const seatTask = roleSeatTask(lookup)
+        const activeTask = seatTask ?? tasks[0] ?? null
+        const worker = activeTask?.active_worker ?? null
+        const person = lookup?.role_codename
+          ? `${lookup.role_codename}（${lookup.role_name}）`
+          : (lookup?.role_name ?? lookup?.role ?? '')
+        const step = Number.isInteger(worker?.step_index) ? worker.step_index + 1 : null
+        const taskLabel = activeTask ? [activeTask.id, activeTask.title].filter(Boolean).join(' · ') : ''
+        return { activeTask, worker, person, step, taskLabel, seatWorking: Boolean(seatTask) }
+      }
+
+      function RoleWorkBanner(props) {
+        const t = typeof props.t === 'function' ? props.t : fallbackText
+        const sessionRunning = props.useSession(s => s.running)
+        const lookup = useRoleChatWatch(props.sessionId, sessionRunning)
+        const { activeTask, person, step, taskLabel, seatWorking } = roleWorkInfo(lookup)
+        const activeTaskId = activeTask?.id ?? ''
+        const [pending, setPending] = React.useState('')
+        const [confirmForce, setConfirmForce] = React.useState(false)
+        const [error, setError] = React.useState('')
+        const working = Boolean(lookup?.chat?.role && lookup.activity?.status === 'working')
+
+        React.useEffect(() => {
+          if (!working || seatWorking) {
+            setPending('')
+            setConfirmForce(false)
+            setError('')
+          }
+        }, [working, seatWorking, activeTaskId])
+
+        if (!working) return null
+        if (seatWorking) return null
+
+        async function forceMeeting() {
+          setPending('force')
+          setError('')
+          try {
+            const base = lookup.workspace_id
+              ? { workspace_id: lookup.workspace_id, role: lookup.chat.role }
+              : { sessionId: props.sessionId, role: lookup.chat.role }
+            await call('forceRoleMeeting', { ...base, confirm: true })
+            setConfirmForce(false)
+          } catch (err) {
+            setError(`${t('meetingError')}${err instanceof Error ? err.message : String(err)}`)
+            setConfirmForce(false)
+          } finally {
+            setPending('')
+          }
+        }
+
+        return h('div', { className: 'st-role-work-banner', role: 'region', 'aria-label': t('roleWorkNoticeTitle') },
+          h('div', { className: 'st-role-work-banner-main' },
+            h('span', { className: 'st-role-work-banner-icon', 'aria-hidden': true }, h(Icon, { name: 'alert', size: 16 })),
+            h('div', { className: 'st-role-work-banner-body' },
+              h('div', { className: 'st-role-work-banner-title' },
+                h('span', {}, `${person} · ${t('roleWorkNoticeTitle')}`),
+                taskLabel
+                  ? h('span', { className: 'st-role-work-banner-task' },
+                      `${t('roleWorkCurrent')} ${taskLabel}${step ? ` · ${t('roleWorkStepLabel')} ${step}` : ''}`)
+                  : null),
+              h('div', { className: 'st-role-work-banner-text' }, t('roleWorkBannerPm')),
+              error ? h('div', { className: 'st-role-work-banner-error', role: 'alert' }, error) : null,
+              h('div', { className: 'st-role-work-banner-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--danger st-btn--sm',
+                  disabled: Boolean(pending),
+                  onClick: () => setConfirmForce(true),
+                }, t('roleForceMeeting'))))),
+          confirmForce
+            ? h('div', { className: 'st-confirm-card st-role-work-banner-confirm' },
+                h('h3', { className: 'st-confirm-title' }, t('roleForceConfirmTitle')),
+                h('p', { className: 'st-confirm-text' }, t('roleForceConfirmText')),
+                h('div', { className: 'st-confirm-actions' },
+                  h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--danger st-btn--sm',
+                    disabled: Boolean(pending),
+                    onClick: () => { void forceMeeting() },
+                  }, pending === 'force' ? t('roleForceWorking') : t('roleForceConfirmButton')),
+                  h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--secondary st-btn--sm',
+                    disabled: Boolean(pending),
+                    onClick: () => setConfirmForce(false),
+                  }, t('cancel'))))
+            : null)
+      }
+
+      function RoleComposerGuard(props) {
+        const t = typeof props.t === 'function' ? props.t : fallbackText
+        const sessionRunning = props.useSession(s => s.running)
+        const lookup = useRoleChatWatch(props.sessionId, sessionRunning)
+        const { activeTask, person, step, taskLabel, seatWorking } = roleWorkInfo(lookup)
+        const activeTaskId = activeTask?.id ?? ''
+        const blocking = Boolean(
+          lookup?.chat?.role
+          && lookup.activity?.status === 'working'
+          && seatWorking,
+        )
+        const rootRef = React.useRef(null)
+        const inputRef = React.useRef(null)
+        const [height, setHeight] = React.useState(0)
+        const [draft, setDraft] = React.useState('')
+        const [pending, setPending] = React.useState('')
+        const [notice, setNotice] = React.useState('')
+        const [error, setError] = React.useState('')
+        const [confirmForce, setConfirmForce] = React.useState(false)
+
+        React.useEffect(() => {
+          if (!blocking) {
+            setDraft('')
+            setPending('')
+            setNotice('')
+            setError('')
+            setConfirmForce(false)
+            return undefined
+          }
+          setDraft('')
+          setPending('')
+          setNotice('')
+          setError('')
+          setConfirmForce(false)
+          if (inputRef.current) inputRef.current.focus({ preventScroll: true })
+          return undefined
+        }, [blocking, lookup?.chat?.role, activeTaskId])
+
+        React.useEffect(() => {
+          if (!blocking) return undefined
+          const root = rootRef.current
+          const card = root?.closest?.('[data-composer-card]') ?? root?.parentElement?.parentElement
+          if (!card) return undefined
+          const update = () => setHeight(card.getBoundingClientRect().height)
+          update()
+          let observer = null
+          if (typeof ResizeObserver !== 'undefined') {
+            observer = new ResizeObserver(update)
+            observer.observe(card)
+          }
+          window.addEventListener('resize', update)
+          return () => {
+            if (observer) observer.disconnect()
+            window.removeEventListener('resize', update)
+          }
+        }, [blocking, lookup?.chat?.role, activeTaskId])
+
+        React.useEffect(() => {
+          if (!blocking) return undefined
+          const root = rootRef.current
+          const card = root?.closest?.('[data-composer-card]') ?? root?.parentElement?.parentElement
+          if (!root || !card) return undefined
+          const isForeign = (target) => target instanceof Node
+            && card.contains(target)
+            && !root.contains(target)
+          const blockEvent = (event) => {
+            if (!isForeign(event.target)) return
+            event.preventDefault()
+            event.stopPropagation()
+          }
+          const redirectFocus = (event) => {
+            if (!isForeign(event.target)) return
+            if (inputRef.current) inputRef.current.focus({ preventScroll: true })
+          }
+          const names = ['keydown', 'keypress', 'beforeinput', 'paste', 'drop', 'cut', 'mousedown', 'click', 'touchstart']
+          for (const name of names) window.addEventListener(name, blockEvent, true)
+          window.addEventListener('focusin', redirectFocus, true)
+          return () => {
+            for (const name of names) window.removeEventListener(name, blockEvent, true)
+            window.removeEventListener('focusin', redirectFocus, true)
+          }
+        }, [blocking, height, lookup?.chat?.role, activeTaskId])
+
+        if (!blocking) return null
+
+        function rolePayload(extra) {
+          const base = lookup.workspace_id
+            ? { workspace_id: lookup.workspace_id, role: lookup.chat.role }
+            : { sessionId: props.sessionId, role: lookup.chat.role }
+          return { ...base, ...extra }
+        }
+
+        async function leaveMessage() {
+          const content = draft.trim()
+          if (!content) {
+            setError(t('roleMessageEmpty'))
+            return
+          }
+          setPending('message')
+          setError('')
+          setNotice('')
+          try {
+            await call('leaveRoleMessage', rolePayload({ content }))
+            setDraft('')
+            setNotice(t('roleWorkLeaveNotice'))
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err))
+          } finally {
+            setPending('')
+          }
+        }
+
+        async function forceMeeting() {
+          setPending('force')
+          setError('')
+          setNotice('')
+          try {
+            await call('forceRoleMeeting', rolePayload({ confirm: true }))
+            setConfirmForce(false)
+            setNotice(t('roleWorkForcedNotice'))
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err))
+            setConfirmForce(false)
+          } finally {
+            setPending('')
+          }
+        }
+
+        const taskLine = taskLabel
+          ? `${t('roleWorkCurrent')} ${taskLabel}${step ? ` · ${t('roleWorkStepLabel')} ${step}` : ''}`
+          : ''
+        return h('div', {
+          ref: rootRef,
+          className: 'st-composer-guard',
+          style: { height: height > 0 ? `${height}px` : '120px' },
+          role: 'group',
+          'aria-label': t('roleWorkBlockedText'),
+        },
+          h('div', { className: 'st-composer-guard-head' },
+            h(Icon, { name: 'alert', size: 16 }),
+            h('span', {}, `${person} · ${t('roleWorkNoticeTitle')}`),
+            taskLine ? h('span', { className: 'st-composer-guard-task' }, taskLine) : null),
+          h('p', { className: 'st-composer-guard-text' }, t('roleWorkBlockedText')),
+          notice ? h('p', { className: 'st-composer-guard-notice', role: 'status' }, notice) : null,
+          error ? h('p', { className: 'st-composer-guard-error', role: 'alert' }, error) : null,
+          h('div', { className: 'st-composer-guard-row' },
+            h('textarea', {
+              ref: inputRef,
+              className: 'st-input st-composer-guard-input',
+              value: draft,
+              maxLength: 4000,
+              placeholder: t('roleMessagePlaceholder'),
+              'aria-label': t('roleMessageLabel'),
+              onChange: (event) => { setDraft(event.target.value); setError(''); setNotice('') },
+            }),
+            h('button', {
+              type: 'button',
+              className: 'st-btn st-btn--primary st-btn--sm',
+              disabled: Boolean(pending),
+              onClick: () => { void leaveMessage() },
+            }, pending === 'message' ? t('saving') : t('roleMessageSend'))),
+          h('div', { className: 'st-composer-guard-actions' },
+            h('button', {
+              type: 'button',
+              className: 'st-btn st-btn--danger st-btn--sm',
+              disabled: Boolean(pending),
+              onClick: () => setConfirmForce(true),
+            }, t('roleForceMeeting'))),
+          confirmForce
+            ? h('div', { className: 'st-confirm-card st-composer-guard-confirm' },
+                h('h3', { className: 'st-confirm-title' }, t('roleForceConfirmTitle')),
+                h('p', { className: 'st-confirm-text' }, t('roleForceConfirmText')),
+                h('div', { className: 'st-confirm-actions' },
+                  h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--danger st-btn--sm',
+                    disabled: Boolean(pending),
+                    onClick: () => { void forceMeeting() },
+                  }, pending === 'force' ? t('roleForceWorking') : t('roleForceConfirmButton')),
+                  h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--secondary st-btn--sm',
+                    disabled: Boolean(pending),
+                    onClick: () => setConfirmForce(false),
+                  }, t('cancel'))))
+            : null)
+      }
+
+      function TicketDialog({ t, taskId, sessionId, workspaceId, readOnly, onClose, displayName, statusLabel, outcomeLabel, priorityLabel, dateLabel }) {
+        const [detail, setDetail] = React.useState(null)
+        const [loading, setLoading] = React.useState(true)
+        const [error, setError] = React.useState('')
+        const [notice, setNotice] = React.useState('')
+        const [draft, setDraft] = React.useState('')
+        const [posting, setPosting] = React.useState(false)
+        const aliveRef = React.useRef(true)
+        const loadSeqRef = React.useRef(0)
+
+        React.useEffect(() => {
+          aliveRef.current = true
+          return () => { aliveRef.current = false }
+        }, [])
+
+        const load = React.useCallback(async () => {
+          const seq = ++loadSeqRef.current
+          setLoading(true)
+          setError('')
+          try {
+            const payload = { task_id: taskId, ...(workspaceId ? { workspace_id: workspaceId } : { sessionId }) }
+            const result = await call('getTicketDetail', payload)
+            if (!aliveRef.current || seq !== loadSeqRef.current) return
+            setDetail(result)
+          } catch (err) {
+            if (aliveRef.current && seq === loadSeqRef.current) setError(err instanceof Error ? err.message : String(err))
+          } finally {
+            if (aliveRef.current && seq === loadSeqRef.current) setLoading(false)
+          }
+        }, [taskId, workspaceId, sessionId])
+
+        React.useEffect(() => {
+          setDetail(null)
+          setDraft('')
+          setNotice('')
+          setError('')
+          void load()
+        }, [taskId, load])
+
+        React.useEffect(() => {
+          const onKey = (event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              onClose()
+            }
+          }
+          document.addEventListener('keydown', onKey)
+          return () => document.removeEventListener('keydown', onKey)
+        }, [onClose])
+
+        async function postComment() {
+          const content = draft.trim()
+          if (!content || posting || readOnly) return
+          setPosting(true)
+          setError('')
+          setNotice('')
+          try {
+            await call('addTicketComment', { sessionId, task_id: taskId, content })
+            if (!aliveRef.current) return
+            setDraft('')
+            setNotice(t('ticketCommentAdded'))
+            await load()
+          } catch (err) {
+            if (aliveRef.current) setError(err instanceof Error ? err.message : String(err))
+          } finally {
+            if (aliveRef.current) setPosting(false)
+          }
+        }
+
+        const ticket = detail?.ticket ?? null
+        const body = []
+        if (!ticket) {
+          if (!error) body.push(h('p', { key: 'loading', className: 'st-muted' }, loading ? t('ticketLoading') : t('ticketNoActivity')))
+        } else {
+          const meta = []
+          const metaItem = (key, label, value) => h('div', { key, className: 'st-meta-item' },
+            h('span', { className: 'st-meta-label' }, label),
+            h('span', { className: 'st-meta-value' }, value))
+          meta.push(metaItem('type', t('ticketType'), ticketTypeText(ticket.type, t)))
+          if (ticket.severity) meta.push(metaItem('severity', t('ticketSeverity'), ticketSeverityText(ticket.severity, t)))
+          if (Array.isArray(ticket.labels) && ticket.labels.length > 0) meta.push(metaItem('labels', t('ticketLabels'), ticket.labels.join(' / ')))
+          if (ticket.parent) meta.push(metaItem('parent', t('ticketParent'), `${ticket.parent.task_id} · ${ticket.parent.title}`))
+          if (ticket.resolution) meta.push(metaItem('resolution', t('ticketResolution'), ticketResolutionText(ticket.resolution, t)))
+          if (ticket.version) meta.push(metaItem('version', t('ticketVersion'), `${ticket.version.label || ticket.version.id} · ${ticket.version.title}`))
+          if (ticket.priority) meta.push(metaItem('priority', t('ticketPriority'), typeof priorityLabel === 'function' ? priorityLabel(ticket.priority) : ticket.priority))
+          body.push(h('div', { key: 'meta', className: 'st-meta-grid' }, ...meta))
+          body.push(h('div', { key: 'objective', className: 'st-form-card' },
+            h('div', { className: 'st-form-head' }, h('h3', { className: 'st-form-title' }, t('ticketObjective'))),
+            h('p', { className: 'st-record-field-text' }, ticket.objective || '-')))
+          body.push(h('div', { key: 'acceptance', className: 'st-form-card' },
+            h('div', { className: 'st-form-head' }, h('h3', { className: 'st-form-title' }, t('ticketAcceptance'))),
+            h('p', { className: 'st-record-field-text' }, ticket.acceptance || '-')))
+          const deps = (ticket.dependency_details ?? []).map(dep => {
+            const status = dep.status ? ` · ${typeof statusLabel === 'function' ? statusLabel(dep.status) : dep.status}` : ''
+            return `${dep.task_id} · ${dep.title ?? ''}${status}`
+          })
+          const rels = (ticket.relation_details ?? []).map(rel => {
+            const kind = rel.type === 'duplicates' ? t('ticketResolutionDuplicate') : rel.type === 'relates_to' ? t('ticketRelations') : rel.type
+            return `${kind} · ${rel.task_id}${rel.title ? ` · ${rel.title}` : ''}`
+          })
+          if (deps.length > 0 || rels.length > 0) {
+            body.push(h('div', { key: 'links', className: 'st-form-card' },
+              h('div', { className: 'st-form-head' }, h('h3', { className: 'st-form-title' }, t('ticketRelations'))),
+              deps.length > 0 ? h('p', { className: 'st-record-field-text' }, `${t('ticketBlockedBy')}: ${deps.join(' / ')}`) : null,
+              rels.length > 0 ? h('p', { className: 'st-record-field-text' }, rels.join(' / ')) : null))
+          }
+          const events = [
+            ...(detail.comments ?? []).map(comment => ({
+              key: `c-${comment.id}`,
+              at: comment.created_at,
+              kind: 'comment',
+              label: t('ticketComment'),
+              actor: 'pm',
+              text: comment.content,
+              evidence: null,
+            })),
+            ...(detail.history ?? []).map((entry, index) => ({
+              key: `h-${index}-${entry.at}`,
+              at: entry.at,
+              kind: 'history',
+              label: typeof outcomeLabel === 'function' ? outcomeLabel(entry.outcome) : entry.outcome,
+              actor: entry.role,
+              text: entry.summary,
+              evidence: entry.evidence,
+            })),
+          ].sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')))
+          const activity = events.length === 0
+            ? h('p', { className: 'st-muted' }, t('ticketNoActivity'))
+            : h('div', { className: 'st-focus-list' }, ...events.map(event => h('div', { key: event.key, className: 'st-focus-item' },
+                h('div', { className: 'st-item-head' },
+                  h('div', { className: 'st-item-title' }, h('span', { className: 'st-id' }, event.label || '-')),
+                  h('span', { className: 'st-muted' }, `${typeof dateLabel === 'function' ? dateLabel(event.at) : (event.at ?? '')}${event.kind === 'history' && event.actor ? ` · ${typeof displayName === 'function' ? displayName(event.actor) : event.actor}` : ''}`)),
+                h('p', { className: 'st-record-field-text' }, event.text || '-'),
+                event.evidence ? h('p', { className: 'st-muted' }, event.evidence) : null)))
+          body.push(h('div', { key: 'activity', className: 'st-form-card' },
+            h('div', { className: 'st-form-head' }, h('h3', { className: 'st-form-title' }, t('ticketActivity'))),
+            activity))
+        }
+
+        const header = h('div', { className: 'st-gate-head' },
+          h('div', { className: 'st-gate-icon' }, h(Icon, { name: 'activity', size: 18 })),
+          h('div', { className: 'st-gate-copy' },
+            h('h2', { className: 'st-gate-title' }, ticket ? `${ticket.task_id} · ${ticket.title}` : t('ticketDetailTitle')),
+            h('p', { className: 'st-gate-hint' }, ticket ? (typeof statusLabel === 'function' ? statusLabel(ticket.status) : ticket.status) : '')),
+          h('button', {
+            type: 'button',
+            className: 'st-btn st-btn--ghost st-btn--icon st-btn--sm',
+            style: { marginLeft: 'auto' },
+            'aria-label': t('close'),
+            title: t('close'),
+            onClick: onClose,
+          }, h(Icon, { name: 'close', size: 16 })))
+        const footer = readOnly
+          ? h('div', { className: 'st-gate-footer' }, h('span', { className: 'st-muted' }, t('ticketReadOnlyNote')))
+          : h('div', { className: 'st-gate-footer' },
+              h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' } },
+                h('textarea', {
+                  className: 'st-input',
+                  rows: 3,
+                  placeholder: t('ticketCommentPlaceholder'),
+                  value: draft,
+                  onChange: (event) => setDraft(event.target.value),
+                  disabled: posting,
+                }),
+                h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } },
+                  h('span', { className: 'st-muted' }, notice),
+                  h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--primary st-btn--sm',
+                    disabled: posting || !draft.trim(),
+                    onClick: () => { void postComment() },
+                  }, posting ? t('ticketCommenting') : t('ticketSendComment')))))
+
+        return ReactDOM.createPortal(
+          h('div', {
+            className: 'st-backdrop',
+            style: { zIndex: 10030 },
+            onMouseDown: (event) => { if (event.target === event.currentTarget) onClose() },
+          }, h('div', {
+            className: 'st-dialog',
+            role: 'dialog',
+            'aria-modal': true,
+            'aria-label': t('ticketDetailTitle'),
+            tabIndex: -1,
+          },
+            header,
+            h('div', { className: 'st-gate-body', style: { flex: '1 1 auto' } },
+              error ? h('p', { className: 'st-gate-error' }, error) : null,
+              ...body),
+            footer)),
+          document.body,
+        )
+      }
+
+      function RoleMeetingDialog({ t, sessionId, roles, onClose, onOpenPm }) {
+        const candidates = (roles ?? []).filter(role => role.role !== 'pm' && role.assignable)
+        const [selected, setSelected] = React.useState([])
+        const [topic, setTopic] = React.useState('')
+        const [interrupt, setInterrupt] = React.useState(false)
+        const [pending, setPending] = React.useState(false)
+        const [error, setError] = React.useState('')
+        const [result, setResult] = React.useState(null)
+        const topicRef = React.useRef(null)
+
+        React.useEffect(() => {
+          if (topicRef.current) topicRef.current.focus()
+        }, [])
+
+        function toggleRole(roleId) {
+          setError('')
+          setSelected(current => {
+            if (current.includes(roleId)) return current.filter(id => id !== roleId)
+            if (current.length >= 5) {
+              setError(t('meetingMaxRoles'))
+              return current
+            }
+            return [...current, roleId]
+          })
+        }
+
+        async function startMeeting() {
+          if (selected.length < 2) {
+            setError(t('meetingMinRoles'))
+            return
+          }
+          if (selected.length > 5) {
+            setError(t('meetingMaxRoles'))
+            return
+          }
+          if (!topic.trim()) {
+            setError(t('meetingTopicRequired'))
+            return
+          }
+          setPending(true)
+          setError('')
+          try {
+            const value = await call('startRoleMeeting', {
+              sessionId,
+              roles: selected,
+              topic: topic.trim(),
+              confirm: true,
+              interrupt,
+              ...(interrupt ? { interrupt_confirmed: true } : {}),
+            })
+            setResult(value)
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err))
+          } finally {
+            setPending(false)
+          }
+        }
+
+        const form = h(React.Fragment, null,
+          error ? h('p', { className: 'st-gate-error', role: 'alert' }, error) : null,
+          candidates.length < 2
+            ? h('div', { className: 'st-banner st-banner--warn', role: 'status' },
+                h(Icon, { name: 'alert', size: 15 }),
+                h('span', {}, t('meetingNoRoles')))
+            : h(React.Fragment, null,
+                h('label', { className: 'st-field' },
+                  h('span', { className: 'st-label' }, t('meetingTopicLabel')),
+                  h('textarea', {
+                    ref: topicRef,
+                    className: 'st-input',
+                    value: topic,
+                    maxLength: 4000,
+                    rows: 3,
+                    placeholder: t('meetingTopicPlaceholder'),
+                    onChange: (event) => { setTopic(event.target.value); setError('') },
+                    disabled: pending,
+                  })),
+                h('div', { className: 'st-field' },
+                  h('span', { className: 'st-label' }, t('meetingRolesLabel')),
+                  h('span', { className: 'st-help' }, t('meetingRolesHelp')),
+                  h('div', { className: 'st-meeting-roles', role: 'group', 'aria-label': t('meetingRolesLabel') },
+                    ...candidates.map(role => h('label', { key: role.role, className: 'st-meeting-role' },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: selected.includes(role.role),
+                        disabled: pending || (!selected.includes(role.role) && selected.length >= 5),
+                        onChange: () => toggleRole(role.role),
+                      }),
+                      h('span', { className: 'st-meeting-role-body' },
+                        h('span', { className: 'st-meeting-role-name' }, roleDisplayName(role)),
+                        h('span', { className: 'st-meeting-role-meta' }, `${role.role} · ${t('meetingRolePrivateNote')}`)),
+                      role.activity?.status === 'working'
+                        ? h(Badge, { tone: 'warn' }, t('meetingWorkingTag'))
+                        : null))),
+                  h('span', { className: 'st-meeting-selected' }, `${t('meetingSelected')} ${selected.length} / 5`)),
+                h('label', { className: 'st-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: interrupt,
+                    disabled: pending,
+                    onChange: (event) => { setInterrupt(event.target.checked); setError('') },
+                  }),
+                  h('span', {}, t('meetingInterruptLabel'))),
+                interrupt
+                  ? h('div', { className: 'st-banner st-banner--warn', role: 'status' },
+                      h(Icon, { name: 'alert', size: 15 }),
+                      h('span', {}, t('meetingInterruptHelp')))
+                  : null))
+
+        const running = h('div', { className: 'st-meeting-progress', role: 'status' },
+          h('span', { className: 'st-spinner', 'aria-hidden': true }),
+          h('div', {},
+            h('div', {}, t('meetingRunning')),
+            h('p', { className: 'st-meeting-note' }, t('meetingRunningHint'))))
+
+        const resultView = result
+          ? h('div', { className: 'st-meeting-summary' },
+              h('div', { className: 'st-banner', role: 'status' },
+                h(Icon, { name: 'check', size: 15 }),
+                h('div', {},
+                  h('div', {}, t('meetingResultTitle')),
+                  h('div', { className: 'st-meeting-note' }, t('meetingResultHint')))),
+              result.participants?.length
+                ? h(React.Fragment, null,
+                    ...result.participants.map(participant => h('article', {
+                      key: participant.role,
+                      className: `st-meeting-speech${participant.ok ? '' : ' st-meeting-speech--failed'}`,
+                    },
+                      h('div', { className: 'st-meeting-speech-head' },
+                        h('span', {}, participant.display_name ?? participant.role_name ?? participant.role),
+                        h('span', { className: 'st-meeting-speech-meta' }, participant.role),
+                        participant.ok ? null : h(Badge, { tone: 'warn' }, t('meetingFailedSpeech'))),
+                      h('p', { className: 'st-meeting-speech-text' },
+                        participant.ok
+                          ? participant.output
+                          : [participant.diagnostic, participant.output].filter(Boolean).join('\n\n') || t('meetingFailedSpeech')))))
+                : h('p', { className: 'st-meeting-note' }, t('meetingFailedSpeech')),
+              result.interrupted?.length
+                ? h('div', { className: 'st-banner st-banner--warn', role: 'status' },
+                    h(Icon, { name: 'alert', size: 15 }),
+                    h('div', {},
+                      h('div', {}, t('meetingInterrupted')),
+                      ...result.interrupted.map(item => h('div', { key: item.role, className: 'st-meeting-note' },
+                        `${item.role} · ${item.task_id ?? ''} · ${item.cancellation?.method ?? ''}`))))
+                : null,
+              result.interrupt_skipped?.length
+                ? h('p', { className: 'st-meeting-note' }, `${t('meetingInterruptSkipped')}：${result.interrupt_skipped.join('、')}`)
+                : null,
+              result.record_path
+                ? h('p', { className: 'st-meeting-note' }, `${t('meetingRecord')}：${result.record_path}`)
+                : result.record_error
+                  ? h('p', { className: 'st-gate-error', role: 'alert' }, result.record_error)
+                  : null,
+              h('p', { className: 'st-meeting-note' }, result.pm_notified ? t('meetingPmNotified') : t('meetingPmNotNotified')))
+          : null
+
+        const body = h('div', { className: 'st-gate-body' }, pending ? running : (result ? resultView : form))
+        const footer = h('div', { className: 'st-gate-footer' },
+          result
+            ? h(React.Fragment, null,
+                result.pm_session_id
+                  ? h('button', {
+                      type: 'button',
+                      className: 'st-btn st-btn--primary st-btn--sm',
+                      onClick: () => onOpenPm(result.pm_session_id),
+                    }, t('meetingOpenPm'))
+                  : null,
+                h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: onClose }, t('close')))
+            : h(React.Fragment, null,
+                h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  disabled: pending,
+                  onClick: onClose,
+                }, t('cancel')),
+                h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--primary st-btn--sm',
+                  disabled: pending || candidates.length < 2 || selected.length < 2 || selected.length > 5 || !topic.trim(),
+                  onClick: () => { void startMeeting() },
+                }, interrupt ? t('meetingStartInterrupt') : t('meetingStart'))))
+
+        return ReactDOM.createPortal(
+          h('div', {
+            className: 'st-backdrop',
+            style: { zIndex: 10020 },
+            onMouseDown: (event) => {
+              if (event.target === event.currentTarget && !pending) onClose()
+            },
+          }, h('div', {
+            className: 'st-dialog st-dialog--compact st-gate st-meeting',
+            role: 'dialog',
+            'aria-modal': true,
+            'aria-label': t('meetingTitle'),
+            tabIndex: -1,
+          },
+            h('div', { className: 'st-gate-head' },
+              h('div', { className: 'st-gate-icon', 'aria-hidden': true }, h(Icon, { name: 'team', size: 18 })),
+              h('div', { className: 'st-gate-copy' },
+                h('h2', { className: 'st-gate-title' }, t('meetingTitle')),
+                h('p', { className: 'st-gate-hint' }, t('meetingHint')))),
+            body,
+            footer)),
+          document.body,
+        )
       }
 
       function RoleChatGate({ gate, t, onClose, onMessage, onForce }) {
@@ -1343,6 +2580,9 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         const [busy, setBusy] = React.useState('')
         const [notice, setNotice] = React.useState('')
         const [roleChatGate, setRoleChatGate] = React.useState(null)
+        const [meetingOpen, setMeetingOpen] = React.useState(false)
+        const [usageLoading, setUsageLoading] = React.useState(false)
+        const [roleResetConfirm, setRoleResetConfirm] = React.useState(null)
         const [activeTab, setActiveTab] = React.useState('overview')
         const [editing, setEditing] = React.useState(false)
         const [editingRole, setEditingRole] = React.useState(null)
@@ -1365,6 +2605,9 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         const [dragging, setDragging] = React.useState(false)
         const [taskQuery, setTaskQuery] = React.useState('')
         const [taskStatusFilter, setTaskStatusFilter] = React.useState('all')
+        const [taskTypeFilter, setTaskTypeFilter] = React.useState('all')
+        const [taskLabelFilter, setTaskLabelFilter] = React.useState('all')
+        const [ticketTaskId, setTicketTaskId] = React.useState(null)
         const [templates, setTemplates] = React.useState(null)
         const [templatesLoading, setTemplatesLoading] = React.useState(false)
         const [templatesError, setTemplatesError] = React.useState('')
@@ -1392,6 +2635,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         const wasOpenRef = React.useRef(false)
         const mainTitleRef = React.useRef(null)
         const loadRequestRef = React.useRef(0)
+        const usageRequestRef = React.useRef(0)
         const detailRequestRef = React.useRef(0)
         const detailFetchRef = React.useRef(null)
         const detailFetchSequenceRef = React.useRef(0)
@@ -1424,6 +2668,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         const currentSessionRef = React.useRef(sessionId)
         const panelDataRef = React.useRef(null)
         const detailDataRef = React.useRef(null)
+        const pendingResetNoticeRef = React.useRef('')
         const dragRef = React.useRef(null)
         const lastInitializedRef = React.useRef(null)
         const taskSearchRef = React.useRef(null)
@@ -1517,6 +2762,23 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           setDragOffset(finalOffset)
         }
 
+        async function loadRoleUsage(requestId, requestedSessionId) {
+          const usageRequestId = ++usageRequestRef.current
+          setUsageLoading(true)
+          try {
+            const usage = await call('getRoleUsage', { sessionId: requestedSessionId })
+            if (requestId !== loadRequestRef.current || usageRequestId !== usageRequestRef.current
+              || currentSessionRef.current !== requestedSessionId) return
+            setData(current => current ? applyRoleUsageToPanel(current, usage) : current)
+          } catch {
+            if (usageRequestId === usageRequestRef.current) {
+              setData(current => current && current.usage_pending ? { ...current, usage_pending: false } : current)
+            }
+          } finally {
+            if (usageRequestId === usageRequestRef.current) setUsageLoading(false)
+          }
+        }
+
         const load = React.useCallback(async () => {
           if (!sessionId) {
             setError(t('sessionMissing'))
@@ -1525,15 +2787,18 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           const requestId = ++loadRequestRef.current
           const requestedSessionId = sessionId
           setLoading(true)
+          setUsageLoading(false)
+          usageRequestRef.current += 1
           setError('')
           setRefreshFailed(false)
           try {
-            const result = await call('getPanel', { sessionId: requestedSessionId })
+            const result = await call('getPanel', { sessionId: requestedSessionId, include_usage: false })
             if (requestId !== loadRequestRef.current || currentSessionRef.current !== requestedSessionId) return
             setData(result)
             const seconds = result.office?.tick?.everySeconds ?? result.tick_live?.every_seconds
             if (seconds) setMinutes(Math.round(seconds / 60))
             else if (!result.office?.tick) setMinutes(60)
+            if (result.usage_pending === true) void loadRoleUsage(requestId, requestedSessionId)
           } catch (err) {
             if (requestId === loadRequestRef.current && currentSessionRef.current === requestedSessionId) {
               setError(err instanceof Error ? err.message : String(err))
@@ -1583,21 +2848,26 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           }
           window.addEventListener('keydown', onKeyDown)
           return () => window.removeEventListener('keydown', onKeyDown)
-        }, [open, busy, editing, adoptConfirm, deleteConfirmRole])
+        }, [open, busy, editing, adoptConfirm, deleteConfirmRole, roleResetConfirm])
 
         React.useEffect(() => {
+          const resetNotice = pendingResetNoticeRef.current
+          pendingResetNoticeRef.current = ''
           loadRequestRef.current += 1
           setData(null)
           setError('')
           setLoading(false)
           setRefreshFailed(false)
           setBusy('')
-          setNotice('')
+          setNotice(resetNotice)
+          setRoleResetConfirm(null)
           setActiveTab('overview')
           setMainPanelHeight(null)
           setDetailPanelHeight(null)
           setTaskQuery('')
           setTaskStatusFilter('all')
+          setTaskTypeFilter('all')
+          setTaskLabelFilter('all')
           lastInitializedRef.current = null
           dragRef.current = null
           setDragging(false)
@@ -1624,6 +2894,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           deleteReturnFocusRef.current = false
           setDeleteConfirmRole(null)
           focusAfterLoadMoreRef.current = null
+          setTicketTaskId(null)
         }, [sessionId])
 
         React.useEffect(() => {
@@ -1766,22 +3037,30 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           setData(null)
           setNotice('')
           setError('')
+          setRoleResetConfirm(null)
+          setMeetingOpen(false)
           setFormError('')
           setRefreshFailed(false)
           setMainPanelHeight(null)
           setDetailPanelHeight(null)
           setTaskQuery('')
           setTaskStatusFilter('all')
+          setTaskTypeFilter('all')
+          setTaskLabelFilter('all')
           dragRef.current = null
           setDragging(false)
           setDragOffset({ x: 0, y: 0 })
         }
 
         // The header Close button and the backdrop dismiss the whole panel.
-        function closePanel() {
-          if (busy) return
+        function closePanel(force = false) {
+          if (busy && !force) return
           resetTemplateInteraction()
           setRoleChatGate(null)
+          setMeetingOpen(false)
+          usageRequestRef.current += 1
+          setUsageLoading(false)
+          setRoleResetConfirm(null)
           detailRequestRef.current += 1
           detailFetchRef.current = null
           detailRoleRef.current = null
@@ -1812,6 +3091,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           setDetailPanelHeight(null)
           setTaskQuery('')
           setTaskStatusFilter('all')
+          setTaskTypeFilter('all')
+          setTaskLabelFilter('all')
           dragRef.current = null
           setDragging(false)
           setDragOffset({ x: 0, y: 0 })
@@ -1820,6 +3101,11 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         // Escape unwinds one layer at a time: confirmation, detail, edit, adoption, then panel.
         function dismissOneLevel() {
           if (busy) return
+          if (ticketTaskId) return
+          if (roleResetConfirm) {
+            setRoleResetConfirm(null)
+            return
+          }
           if (detailRoleRef.current?.roleId) {
             if (deleteConfirmRole) {
               deleteReturnFocusRef.current = true
@@ -2140,6 +3426,45 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           }
         }
 
+        async function quickCreateTeam() {
+          if (!sessionId) { setError(t('sessionMissing')); return }
+          setBusy('createTeam')
+          setError('')
+          setNotice('')
+          let result
+          try {
+            result = await call('createTeam', { sessionId })
+          } catch (err) {
+            setBusy('')
+            if (currentSessionRef.current === sessionId) {
+              setError(`${t('createTeamFailed')}${err instanceof Error ? err.message : String(err)}`)
+            }
+            return
+          }
+          try {
+            if (result?.session_id) {
+              const sessionsUi = ctx.get('sessions')
+              if (sessionsUi && typeof sessionsUi.refresh === 'function') {
+                try { await sessionsUi.refresh() } catch { /* openSession below reports its own failure */ }
+              }
+              const workspaceUi = ctx.get('uiWorkspace')
+              if (!workspaceUi || typeof workspaceUi.openSession !== 'function') {
+                throw new Error(t('roleChatUiUnavailable'))
+              }
+              workspaceUi.openSession(result.session_id)
+              setBusy('')
+              setNotice('')
+              setError('')
+              closePanel(true)
+            }
+          } catch (err) {
+            setBusy('')
+            if (currentSessionRef.current === sessionId) {
+              setError(`${t('createTeamFailed')}${err instanceof Error ? err.message : String(err)}`)
+            }
+          }
+        }
+
         async function adoptSession() {
           if (!sessionId) { setError(t('sessionMissing')); return }
           setBusy('adopt')
@@ -2176,6 +3501,22 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
             if (currentSessionRef.current !== sessionId) return
             setData(result.panel)
             tickTitleRef.current?.focus?.()
+          } catch (err) {
+            if (currentSessionRef.current === sessionId) setError(err instanceof Error ? err.message : String(err))
+          } finally {
+            if (currentSessionRef.current === sessionId) setBusy('')
+          }
+        }
+
+        async function iterationAction(action) {
+          if (!sessionId) { setError(t('sessionMissing')); return }
+          setBusy(`iteration:${action}`)
+          setError('')
+          setNotice('')
+          try {
+            const result = await call('iterationAction', { sessionId, action })
+            if (currentSessionRef.current !== sessionId) return
+            setData(result.panel)
           } catch (err) {
             if (currentSessionRef.current === sessionId) setError(err instanceof Error ? err.message : String(err))
           } finally {
@@ -2228,6 +3569,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
             case 'ready_delivery': return t('readyDelivery')
             case 'needs_human': return t('needsHuman')
             case 'delivered': return t('delivered')
+            case 'cancelled': return t('taskCancelled')
             default: return status
           }
         }
@@ -2327,6 +3669,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         function clearTaskFilters() {
           setTaskQuery('')
           setTaskStatusFilter('all')
+          setTaskTypeFilter('all')
+          setTaskLabelFilter('all')
           taskSearchRef.current?.focus?.()
         }
 
@@ -2339,6 +3683,10 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
             statusLabel(task.status),
             task.current_role ? displayName(task.current_role) : '',
             task.priority ? priorityLabel(task.priority) : '',
+            ticketTypeText(task.type, t),
+            task.severity ? ticketSeverityText(task.severity, t) : '',
+            ...(Array.isArray(task.labels) ? task.labels : []),
+            task.resolution ? ticketResolutionText(task.resolution, t) : '',
           ].map((value) => String(value ?? '')).join(' ').toLowerCase()
           return haystack.includes(query)
         }
@@ -2392,6 +3740,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
             h('div', { className: 'st-item-meta' },
               task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
               task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
+              ...ticketMetaItems(task, t),
+              h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen')),
               task.priority && task.priority !== 'normal' ? h('span', {}, priorityLabel(task.priority)) : null),
             task.question ? h('div', { className: 'st-task-question' },
               h(Icon, { name: 'alert', size: 14 }),
@@ -2413,7 +3763,9 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
               task.status === 'delivered'
                 ? h('span', {}, `${t('delivered')} · ${dateLabel(task.delivered_at ?? task.updated_at)}`)
                 : h('span', {}, dateLabel(task.updated_at)),
-              task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null),
+              task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
+              ...ticketMetaItems(task, t),
+              h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen'))),
             task.question ? h('div', { className: 'st-task-question' },
               h(Icon, { name: 'alert', size: 14 }),
               h('span', {}, task.question)) : null)
@@ -2540,14 +3892,25 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
               h('dl', { className: 'st-kv' },
                 h('dt', {}, t('currentSession')),
                 h('dd', {}, h('span', { className: 'st-code' }, data.session_id ?? '-'), h('span', { className: 'st-kv-inline' }, `${t('preset')}: ${data.session_preset ?? '-'}`))),
-              data.can_bind
-                ? h('div', { className: 'st-card-actions' },
-                    h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void bindSession() }, disabled: Boolean(busy) },
-                      h(Icon, { name: 'team', size: 15 }),
-                      busy === 'bind' ? t('binding') : t('bind')))
-                : h('div', { className: 'st-banner st-banner--neutral' },
+              !data.can_bind
+                ? h('div', { className: 'st-banner st-banner--neutral' },
                     h(Icon, { name: 'shield', size: 15 }),
-                    h('span', {}, readOnlyText(false, false))))
+                    h('span', {}, readOnlyText(false, false)))
+                : null,
+              h('div', { className: 'st-card-actions' },
+                data.can_bind
+                  ? h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void bindSession() }, disabled: Boolean(busy) },
+                      h(Icon, { name: 'team', size: 15 }),
+                      busy === 'bind' ? t('binding') : t('bind'))
+                  : null,
+                h('button', {
+                  type: 'button',
+                  className: data.can_bind ? 'st-btn st-btn--secondary' : 'st-btn st-btn--primary',
+                  onClick: () => { void quickCreateTeam() },
+                  disabled: Boolean(busy),
+                  title: t('quickCreateTeamHint'),
+                }, h(Icon, { name: 'plus', size: 15 }),
+                  busy === 'createTeam' ? t('creatingTeam') : t('quickCreateTeam'))))
           } else {
             content = h(React.Fragment, null,
               h('p', { className: 'st-lead' }, canAdopt ? t('notPrimary') : t('readOnly')),
@@ -2576,6 +3939,64 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
             content)
         }
 
+        function renderIterationCard() {
+          const iteration = data.iteration ?? null
+          const state = iteration?.state ?? 'off'
+          const stateTone = state === 'active' ? 'accent' : state === 'paused' ? 'warn' : 'neutral'
+          const active = iteration?.active ?? null
+          const queue = iteration?.queue ?? []
+          const rows = []
+          if (active) {
+            rows.push(h('div', { key: 'current', className: 'st-meta-item' },
+              h('span', { className: 'st-meta-label' }, t('iterationCurrent')),
+              h('span', { className: 'st-meta-value' }, `${active.label || active.id} · ${active.title} · ${iterationVersionStatusText(active.status, t)}`)))
+            rows.push(h('div', { key: 'progress', className: 'st-meta-item' },
+              h('span', { className: 'st-meta-label' }, t('iterationProgress')),
+              h('span', { className: 'st-meta-value' }, `${active.items_delivered}/${active.items_total}`)))
+            const gateText = !active.gate_task_id
+              ? t('iterationGateNone')
+              : active.gate_status === 'delivered'
+                ? t('iterationStatusReleaseReady')
+                : statusLabel(active.gate_status)
+            rows.push(h('div', { key: 'gate', className: 'st-meta-item' },
+              h('span', { className: 'st-meta-label' }, t('iterationGate')),
+              h('span', { className: 'st-meta-value' }, gateText)))
+            if (active.release_approval?.state === 'pending') {
+              rows.push(h('div', { key: 'approval', className: 'st-meta-item' },
+                h('span', { className: 'st-meta-label' }, t('iterationGate')),
+                h('span', { className: 'st-meta-value' }, t('iterationAwaitingApproval'))))
+            }
+          } else {
+            rows.push(h('p', { key: 'noPlan', className: 'st-muted' }, t('iterationNoPlan')))
+          }
+          rows.push(h('div', { key: 'queue', className: 'st-meta-item' },
+            h('span', { className: 'st-meta-label' }, t('iterationQueue')),
+            h('span', { className: 'st-meta-value' }, queue.length > 0
+              ? queue.map(item => `${item.label || item.id} · ${item.title}`).join(' / ')
+              : t('iterationNoNext'))))
+          if (iteration?.grant) {
+            rows.push(h('div', { key: 'budget', className: 'st-meta-item' },
+              h('span', { className: 'st-meta-label' }, t('iterationBudget')),
+              h('span', { className: 'st-meta-value' }, `${iteration.grant.versions_started}/${iteration.grant.max_versions}`)))
+          }
+          const controls = isPrimary && iteration && ['active', 'paused'].includes(state)
+            ? h('div', { className: 'st-card-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  disabled: Boolean(busy),
+                  onClick: () => { void iterationAction(state === 'active' ? 'pause' : 'resume') },
+                }, state === 'active' ? t('iterationPause') : t('iterationResume')))
+            : null
+          return h('section', { key: 'iteration', className: 'st-card' },
+            h('div', { className: 'st-card-head' },
+              h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('iteration')),
+              h(Badge, { tone: stateTone, dot: state === 'active' }, iterationStateText(state, t))),
+            h('div', { className: 'st-meta-grid' }, ...rows),
+            state === 'paused' ? h('p', { className: 'st-muted' }, t('iterationPausedHint')) : null,
+            controls)
+        }
+
         function renderOverview() {
           const goal = data.project?.goal ? data.project.goal : t('noGoal')
           const hero = h('section', { key: 'project', className: 'st-card' },
@@ -2595,7 +4016,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           ]
           const stats = h('div', { key: 'stats', className: 'st-stat-grid' },
             ...overviewStats.map(([label, value, tone]) => statTile(label, value, Number(value) > 0 ? tone : '', label)))
-          const focusPool = tasks.filter((task) => task.status !== 'delivered' && task.status !== 'pending')
+          const focusPool = tasks.filter((task) => !['delivered', 'cancelled'].includes(task.status) && task.status !== 'pending')
           const focusSource = focusPool.length > 0 ? focusPool : tasks.filter((task) => task.status === 'pending')
           const focusTasks = focusSource.slice()
             .sort((a, b) => focusRank(a) - focusRank(b) || String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')))
@@ -2607,8 +4028,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
               ? h('p', { className: 'st-muted' }, t('noFocus'))
               : h('div', { className: 'st-focus-list' }, ...focusTasks.map(renderTaskFocusItem)))
           return isPrimary
-            ? [hero, stats, focusCard, hqCard]
-            : [hero, hqCard, stats, focusCard]
+            ? [hero, renderIterationCard(), stats, focusCard, hqCard]
+            : [hero, hqCard, renderIterationCard(), stats, focusCard]
         }
 
         function findCatalogModel(provider, modelId, catalog) {
@@ -2831,6 +4252,41 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           }
         }
 
+        async function resetRoleContext(targetRole = null) {
+          const workspaceUi = ctx.get('uiWorkspace')
+          const role = targetRole || data?.role_chat?.role
+          if (!role || busy) return
+          if (!workspaceUi || typeof workspaceUi.openSession !== 'function') {
+            setError(`${t('roleResetFailed')} ${t('roleChatUiUnavailable')}`)
+            return
+          }
+          setBusy('roleReset')
+          setError('')
+          setNotice('')
+          try {
+            const result = await call('resetRoleChat', { role, sessionId, confirm: true })
+            if (currentSessionRef.current === sessionId) setRoleResetConfirm(null)
+            pendingResetNoticeRef.current = result?.archived === false
+              ? t('roleResetArchiveFailed')
+              : t('roleResetDone')
+            const sessionsUi = ctx.get('sessions')
+            if (sessionsUi && typeof sessionsUi.refresh === 'function') {
+              try {
+                await sessionsUi.refresh()
+              } catch {
+                // The Host's session-added event also catalogues the new session; opening still follows.
+              }
+            }
+            workspaceUi.openSession(result.chat.session_id)
+          } catch (err) {
+            if (currentSessionRef.current === sessionId) {
+              setError(`${t('roleResetFailed')} ${err instanceof Error ? err.message : String(err)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === sessionId) setBusy('')
+          }
+        }
+
         async function leaveRoleChatMessage(content) {
           const gate = roleChatGate
           if (!gate) return
@@ -2878,7 +4334,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
                   role.assignable ? h(Icon, { name: 'check', size: 12 }) : null,
                   role.assignable ? t('assignableShort') : role.role === 'pm' ? t('pmRole') : t('nonAssignableShort')),
                 role.wake?.enabled ? h(Badge, { tone: 'accent' }, t('autonomousBadge')) : null,
-                memoryStat?.needs_compaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)),
+                memoryStat?.needs_compaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null),
+              roleStatsLine(role, t)),
             h('div', { className: 'st-role-model' },
               h('span', { className: 'st-mini-label' }, t('model')),
               modelNode),
@@ -2975,12 +4432,19 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
             ['ready_delivery', t('readyDelivery'), 'accent'],
             ['needs_human', t('needsHuman'), 'warn'],
             ['delivered', t('delivered'), 'success'],
+            ['cancelled', t('taskCancelled'), ''],
           ]
           const query = taskQuery.trim().toLowerCase()
-          const filterActive = Boolean(query) || taskStatusFilter !== 'all'
+          const typeDefs = ['feature', 'bug', 'task', 'research', 'chore', 'epic']
+          const labelOptions = [...new Set(tasks.flatMap(task => Array.isArray(task.labels) ? task.labels : []))].sort((a, b) => a.localeCompare(b))
+          if (taskLabelFilter !== 'all' && !labelOptions.includes(taskLabelFilter)) labelOptions.push(taskLabelFilter)
+          const filterActive = Boolean(query) || taskStatusFilter !== 'all' || taskTypeFilter !== 'all' || taskLabelFilter !== 'all'
           const visibleTasks = tasks.slice()
             .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || String(b.id ?? '').localeCompare(String(a.id ?? '')))
-            .filter((task) => (taskStatusFilter === 'all' || task.status === taskStatusFilter) && taskMatchesQuery(task, query))
+            .filter((task) => (taskStatusFilter === 'all' || task.status === taskStatusFilter)
+              && (taskTypeFilter === 'all' || (task.type ?? 'task') === taskTypeFilter)
+              && (taskLabelFilter === 'all' || (Array.isArray(task.labels) && task.labels.includes(taskLabelFilter)))
+              && taskMatchesQuery(task, query))
           const countLabel = filterActive
             ? `${t('visibleTasks')} ${visibleTasks.length} / ${tasks.length}`
             : `${t('taskCount')}: ${tasks.length}`
@@ -2993,6 +4457,16 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
               h('select', { className: 'st-input st-select', value: taskStatusFilter, onChange: (event) => setTaskStatusFilter(event.target.value) },
                 h('option', { value: 'all' }, t('allStatuses')),
                 ...statusDefs.map(([key, label]) => h('option', { key, value: key }, label)))),
+            h('label', { className: 'st-task-filter' },
+              h('span', { className: 'st-sr-only' }, t('ticketTypeFilterLabel')),
+              h('select', { className: 'st-input st-select', value: taskTypeFilter, onChange: (event) => setTaskTypeFilter(event.target.value) },
+                h('option', { value: 'all' }, t('ticketAllTypes')),
+                ...typeDefs.map(type => h('option', { key: type, value: type }, ticketTypeText(type, t))))),
+            h('label', { className: 'st-task-filter' },
+              h('span', { className: 'st-sr-only' }, t('ticketLabelFilterLabel')),
+              h('select', { className: 'st-input st-select', value: taskLabelFilter, onChange: (event) => setTaskLabelFilter(event.target.value) },
+                h('option', { value: 'all' }, t('ticketAllLabels')),
+                ...labelOptions.map(label => h('option', { key: label, value: label }, label)))),
             filterActive
               ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: clearTaskFilters }, t('clearFilters'))
               : null)
@@ -3060,6 +4534,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
                 metaItem(t('openTaskCount'), String(activity.open_task_count ?? 0)),
                 metaItem(t('lastActivity'), dateLabel(activity.last_activity_at)),
                 metaItem(t('memoryChars'), h(React.Fragment, null, String(memoryChars), detailMemoryNeedsCompaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)))),
+            detailRoleId === 'pm' ? null : roleStatsCard(detailData?.stats ?? detailRole?.stats, t),
             h('section', { key: 'charter', className: 'st-card' },
               h('h3', { className: 'st-card-title' }, t('charter')),
               h('p', { className: 'st-record-summary st-charter-text' }, detailRole?.charter ?? '-')),
@@ -4148,10 +5623,74 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
                   h('div', { className: 'st-header-sub' }, subtitle))),
           h('div', { className: 'st-header-actions' },
             data?.initialized && !detailRoleId ? h(Badge, { tone: headerBadgeTone }, headerBadgeLabel) : null,
+            !detailRoleId && data?.initialized && data?.office?.pm_session_id
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  onClick: () => {
+                    setMeetingOpen(true)
+                    setNotice('')
+                    setError('')
+                  },
+                  disabled: Boolean(busy) || editing || adoptConfirm || Boolean(roleResetConfirm),
+                  title: t('meetingHint'),
+                  'aria-label': t('meetingButton'),
+                },
+                  h(Icon, { name: 'team', size: 15 }),
+                  h('span', {}, t('meetingButton')))
+              : null,
+            !detailRoleId && data?.role_chat?.role
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--reset st-btn--sm',
+                  onClick: () => {
+                    setRoleResetConfirm(data.role_chat.role)
+                    setNotice('')
+                    setError('')
+                  },
+                  disabled: Boolean(busy) || editing || adoptConfirm || Boolean(roleResetConfirm),
+                  title: t('roleResetHint'),
+                  'aria-label': `${t('roleReset')}: ${data.role_chat.display_name || data.role_chat.role_name || data.role_chat.role}`,
+                },
+                  h(Icon, { name: 'memory', size: 15 }),
+                  h('span', {}, busy === 'roleReset' ? t('roleResetPending') : t('roleReset')))
+              : null,
+            !detailRoleId && !data?.role_chat?.role && data?.initialized && data?.office?.is_primary_pm
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--reset st-btn--sm',
+                  onClick: () => {
+                    setRoleResetConfirm('pm')
+                    setNotice('')
+                    setError('')
+                  },
+                  disabled: Boolean(busy) || editing || adoptConfirm || Boolean(roleResetConfirm),
+                  title: t('roleResetHint'),
+                  'aria-label': `${t('roleReset')}: PM`,
+                },
+                  h(Icon, { name: 'memory', size: 15 }),
+                  h('span', {}, busy === 'roleReset' ? t('roleResetPending') : t('roleReset')))
+              : null,
+            detailRoleId && detailData?.role_chat
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--reset st-btn--sm',
+                  onClick: () => {
+                    setRoleResetConfirm(detailRoleId)
+                    setNotice('')
+                    setError('')
+                  },
+                  disabled: Boolean(busy) || editing || adoptConfirm || Boolean(roleResetConfirm),
+                  title: t('roleResetHint'),
+                  'aria-label': `${t('roleReset')}: ${detailRole ? roleDisplayName(detailRole) : detailRoleId}`,
+                },
+                  h(Icon, { name: 'memory', size: 15 }),
+                  h('span', {}, busy === 'roleReset' ? t('roleResetPending') : t('roleReset')))
+              : null,
             h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: refreshCurrent, 'aria-disabled': refreshDisabled, 'aria-busy': refreshDisabled, 'aria-label': t('refresh'), title: t('refresh') },
               h(Icon, { name: 'refresh', size: 15 }),
               h('span', { className: 'st-refresh-label' }, t('refresh'))),
-            h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--icon st-btn--sm', onClick: closePanel, disabled: Boolean(busy), 'aria-label': t('close'), title: t('close') },
+            h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--icon st-btn--sm', onClick: () => closePanel(), disabled: Boolean(busy), 'aria-label': t('close'), title: t('close') },
               h(Icon, { name: 'close', size: 16 }))))
 
         const topTabs = [
@@ -4222,6 +5761,26 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           ? (detailData && detailPanelHeight ? detailPanelHeight : null)
           : (data?.initialized && mainPanelHeight ? mainPanelHeight : null)
         const bodyChildren = []
+        const resetTargetRole = roleResetConfirm
+          ? ((data?.roles ?? []).find(role => role.role === roleResetConfirm) ?? detailRole ?? (data?.role_chat?.role === roleResetConfirm ? data.role_chat : null))
+          : null
+        const resetTargetLabel = resetTargetRole?.codename
+          ? `${resetTargetRole.codename}（${resetTargetRole.name}）`
+          : (resetTargetRole?.name || resetTargetRole?.role_name || resetTargetRole?.display_name || roleResetConfirm)
+        const roleResetBanner = roleResetConfirm
+          ? h('div', {
+              key: 'role-reset-confirm',
+              className: 'st-reset-confirm',
+              role: 'region',
+              'aria-label': t('roleResetConfirmTitle'),
+            },
+              h('div', { className: 'st-reset-confirm-title' }, `${t('roleResetConfirmTitle')} ${resetTargetLabel}`),
+              h('div', {}, t('roleResetConfirmText')),
+              h('div', { className: 'st-reset-confirm-actions' },
+                h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: () => { void resetRoleContext(roleResetConfirm) }, disabled: Boolean(busy) }, busy === 'roleReset' ? t('roleResetPending') : t('roleResetConfirm')),
+                h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => setRoleResetConfirm(null), disabled: Boolean(busy) }, t('cancel'))))
+          : null
+        if (roleResetBanner) bodyChildren.push(roleResetBanner)
         if (measuringMain) {
           bodyChildren.push(renderMainPanelStack())
         } else if (measuringDetail) {
@@ -4288,31 +5847,44 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
               h(Icon, { name: 'check', size: 15 }),
               h('span', {}, notice)))
           }
+          if (usageLoading) {
+            bodyChildren.push(h('div', { key: 'usage-loading', className: 'st-banner', role: 'status' },
+              h(Icon, { name: 'activity', size: 15 }),
+              h('span', {}, t('usageLoadingNotice'))))
+          }
           if (!data.initialized) {
             if (showTemplateBeforeInit) {
               bodyChildren.push(h('div', { key: 'preinit-templates', className: 'st-preinit-templates' },
                 ...renderTemplatesTab()))
             } else {
             const hint = data.session_preset === 'superteam' ? t('initHintSuperteam') : t('initHintOther')
-            const action = data.can_bind
-              ? h('div', { className: 'st-card-actions' },
-                  h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void bindSession() }, disabled: Boolean(busy) },
+            const action = h('div', { className: 'st-card-actions' },
+              data.can_bind
+                ? h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void bindSession() }, disabled: Boolean(busy) },
                     h(Icon, { name: 'team', size: 15 }),
-                    busy === 'bind' ? t('binding') : t('bind')),
-                  data.session_preset === 'superteam'
-                    ? h('button', {
-                        type: 'button',
-                        className: 'st-btn st-btn--secondary',
-                        onClick: () => {
-                          setShowTemplateBeforeInit(true)
-                          setActiveTab('templates')
-                          setTemplateNotice('')
-                          setTemplateActionError('')
-                        },
-                        disabled: Boolean(busy),
-                      }, h(Icon, { name: 'list', size: 15 }), t('templateChooseFirst'))
-                    : null)
-              : null
+                    busy === 'bind' ? t('binding') : t('bind'))
+                : null,
+              data.can_bind && data.session_preset === 'superteam'
+                ? h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--secondary',
+                    onClick: () => {
+                      setShowTemplateBeforeInit(true)
+                      setActiveTab('templates')
+                      setTemplateNotice('')
+                      setTemplateActionError('')
+                    },
+                    disabled: Boolean(busy),
+                  }, h(Icon, { name: 'list', size: 15 }), t('templateChooseFirst'))
+                : null,
+              h('button', {
+                type: 'button',
+                className: data.can_bind ? 'st-btn st-btn--secondary' : 'st-btn st-btn--primary',
+                onClick: () => { void quickCreateTeam() },
+                disabled: Boolean(busy),
+                title: t('quickCreateTeamHint'),
+              }, h(Icon, { name: 'plus', size: 15 }),
+                busy === 'createTeam' ? t('creatingTeam') : t('quickCreateTeam')))
             bodyChildren.push(h('div', { key: 'uninitialized', className: 'st-state-fill' },
               emptyState({
                 icon: 'team',
@@ -4367,6 +5939,38 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
                 onMessage: leaveRoleChatMessage,
                 onForce: forceRoleChatMeeting,
               })
+            : null,
+          meetingOpen && data?.initialized
+            ? h(RoleMeetingDialog, {
+                key: 'superteam-meeting',
+                t,
+                sessionId,
+                roles: data.roles ?? [],
+                onClose: () => setMeetingOpen(false),
+                onOpenPm: (pmSessionId) => {
+                  const workspaceUi = ctx.get('uiWorkspace')
+                  if (workspaceUi && typeof workspaceUi.openSession === 'function') {
+                    workspaceUi.openSession(pmSessionId)
+                    setMeetingOpen(false)
+                    closePanel()
+                  }
+                },
+              })
+            : null,
+          ticketTaskId && data?.initialized
+            ? h(TicketDialog, {
+                key: 'superteam-ticket',
+                t,
+                taskId: ticketTaskId,
+                sessionId,
+                readOnly: !isPrimary,
+                onClose: () => setTicketTaskId(null),
+                displayName,
+                statusLabel,
+                outcomeLabel,
+                priorityLabel,
+                dateLabel,
+              })
             : null)
       }
 
@@ -4391,6 +5995,9 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         const [activeTab, setActiveTab] = React.useState('overview')
         const [taskQuery, setTaskQuery] = React.useState('')
         const [taskStatusFilter, setTaskStatusFilter] = React.useState('all')
+        const [taskTypeFilter, setTaskTypeFilter] = React.useState('all')
+        const [taskLabelFilter, setTaskLabelFilter] = React.useState('all')
+        const [ticketTaskId, setTicketTaskId] = React.useState(null)
         const [roleId, setRoleId] = React.useState(null)
         const [roleTab, setRoleTab] = React.useState('overview')
         const [roleDetail, setRoleDetail] = React.useState(null)
@@ -4400,6 +6007,9 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         const [roleChatBusy, setRoleChatBusy] = React.useState(false)
         const [roleChatError, setRoleChatError] = React.useState('')
         const [roleChatGate, setRoleChatGate] = React.useState(null)
+        const [roleResetConfirm, setRoleResetConfirm] = React.useState(null)
+        const [roleResetBusy, setRoleResetBusy] = React.useState('')
+        const [roleResetError, setRoleResetError] = React.useState('')
 
         const aliveRef = React.useRef(true)
         const teamsRef = React.useRef(null)
@@ -4437,6 +6047,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
             case 'ready_delivery': return t('readyDelivery')
             case 'needs_human': return t('needsHuman')
             case 'delivered': return t('delivered')
+            case 'cancelled': return t('taskCancelled')
             default: return status
           }
         }
@@ -4575,6 +6186,10 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
             statusLabel(task.status),
             task.current_role ? displayName(task.current_role) : '',
             task.priority ? priorityLabel(task.priority) : '',
+            ticketTypeText(task.type, t),
+            task.severity ? ticketSeverityText(task.severity, t) : '',
+            ...(Array.isArray(task.labels) ? task.labels : []),
+            task.resolution ? ticketResolutionText(task.resolution, t) : '',
           ].map((value) => String(value ?? '')).join(' ').toLowerCase()
           return haystack.includes(query)
         }
@@ -4582,6 +6197,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         function clearTaskFilters() {
           setTaskQuery('')
           setTaskStatusFilter('all')
+          setTaskTypeFilter('all')
+          setTaskLabelFilter('all')
           taskSearchRef.current?.focus?.()
         }
 
@@ -4595,6 +6212,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
             h('div', { className: 'st-item-meta' },
               task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
               task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
+              ...ticketMetaItems(task, t),
+              h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen')),
               task.priority && task.priority !== 'normal' ? h('span', {}, priorityLabel(task.priority)) : null),
             task.question ? h('div', { className: 'st-task-question' },
               h(Icon, { name: 'alert', size: 14 }),
@@ -4616,7 +6235,9 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
               task.status === 'delivered'
                 ? h('span', {}, `${t('delivered')} · ${dateLabel(task.delivered_at ?? task.updated_at)}`)
                 : h('span', {}, dateLabel(task.updated_at)),
-              task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null),
+              task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
+              ...ticketMetaItems(task, t),
+              h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen'))),
             task.question ? h('div', { className: 'st-task-question' },
               h(Icon, { name: 'alert', size: 14 }),
               h('span', {}, task.question)) : null)
@@ -4756,6 +6377,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
         function openRoleDetail(role) {
           setActionError('')
           setRoleChatError('')
+          setRoleResetConfirm(null)
+          setRoleResetError('')
           roleRequestRef.current += 1
           roleSeqRef.current += 1
           roleFetchInFlightRef.current = null
@@ -4788,6 +6411,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           setRoleLoading(false)
           setRoleLoadingMore('')
           setRoleError('')
+          setRoleResetConfirm(null)
+          setRoleResetError('')
         }
 
         function loadMoreRole(tab) {
@@ -4864,6 +6489,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
               setActiveTab('overview')
               setTaskQuery('')
               setTaskStatusFilter('all')
+              setTaskTypeFilter('all')
+              setTaskLabelFilter('all')
               setSelectedId(nextId)
               selectedIdRef.current = nextId
               setTeam(null)
@@ -4904,6 +6531,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           setActiveTab('overview')
           setTaskQuery('')
           setTaskStatusFilter('all')
+          setTaskTypeFilter('all')
+          setTaskLabelFilter('all')
           resetRoleView()
           void loadTeam(workspaceId)
         }
@@ -4984,6 +6613,10 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
             roleFetchInFlightRef.current = null
           }
         }, [])
+
+        React.useEffect(() => {
+          setTicketTaskId(null)
+        }, [selectedId])
 
         React.useEffect(() => {
           if (topTabFocusRef.current) {
@@ -5069,6 +6702,41 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           }
         }
 
+        async function resetRoleChatFromHome(targetRoleId) {
+          const workspaceId = selectedIdRef.current
+          if (!aliveRef.current || !workspaceId || !targetRoleId || roleResetBusy) return
+          const workspaceUi = ctx.get('uiWorkspace')
+          if (!workspaceUi || typeof workspaceUi.openSession !== 'function') {
+            setRoleResetError(`${t('roleResetFailed')} ${t('roleChatUiUnavailable')}`)
+            return
+          }
+          setRoleResetBusy('roleReset')
+          setRoleResetError('')
+          try {
+            const result = await call('resetRoleChat', {
+              role: targetRoleId,
+              workspace_id: workspaceId,
+              confirm: true,
+            })
+            if (aliveRef.current) setRoleResetConfirm(null)
+            const sessionsUi = ctx.get('sessions')
+            if (sessionsUi && typeof sessionsUi.refresh === 'function') {
+              try {
+                await sessionsUi.refresh()
+              } catch {
+                // The session-added event also catalogues the new session; opening still follows.
+              }
+            }
+            workspaceUi.openSession(result.chat.session_id)
+          } catch (err) {
+            if (aliveRef.current) {
+              setRoleResetError(`${t('roleResetFailed')} ${err instanceof Error ? err.message : String(err)}`)
+            }
+          } finally {
+            if (aliveRef.current) setRoleResetBusy('')
+          }
+        }
+
         async function leaveRoleChatMessageFromHome(content) {
           const gate = roleChatGate
           if (!gate) return
@@ -5115,7 +6783,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
                   role.assignable ? h(Icon, { name: 'check', size: 12 }) : null,
                   role.assignable ? t('assignableShort') : role.role === 'pm' ? t('pmRole') : t('nonAssignableShort')),
                 role.wake?.enabled ? h(Badge, { tone: 'accent' }, t('autonomousBadge')) : null,
-                memoryStat?.needs_compaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)),
+                memoryStat?.needs_compaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null),
+              roleStatsLine(role, t)),
             h('div', { className: 'st-role-model' },
               h('span', { className: 'st-mini-label' }, t('model')),
               modelNode),
@@ -5138,6 +6807,38 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
                 : null))
         }
 
+        function renderIterationHomeCard() {
+          const iteration = team.iteration ?? null
+          const state = iteration?.state ?? 'off'
+          const stateTone = state === 'active' ? 'accent' : state === 'paused' ? 'warn' : 'neutral'
+          const active = iteration?.active ?? null
+          const queue = iteration?.queue ?? []
+          const rows = []
+          if (active) {
+            rows.push(h('div', { key: 'current', className: 'st-meta-item' },
+              h('span', { className: 'st-meta-label' }, t('iterationCurrent')),
+              h('span', { className: 'st-meta-value' }, `${active.label || active.id} · ${active.title} · ${iterationVersionStatusText(active.status, t)}`)))
+            rows.push(h('div', { key: 'progress', className: 'st-meta-item' },
+              h('span', { className: 'st-meta-label' }, t('iterationProgress')),
+              h('span', { className: 'st-meta-value' }, `${active.items_delivered}/${active.items_total}`)))
+          }
+          rows.push(h('div', { key: 'queue', className: 'st-meta-item' },
+            h('span', { className: 'st-meta-label' }, t('iterationQueue')),
+            h('span', { className: 'st-meta-value' }, queue.length > 0
+              ? queue.map(item => `${item.label || item.id} · ${item.title}`).join(' / ')
+              : t('iterationNoNext'))))
+          if (iteration?.grant) {
+            rows.push(h('div', { key: 'budget', className: 'st-meta-item' },
+              h('span', { className: 'st-meta-label' }, t('iterationBudget')),
+              h('span', { className: 'st-meta-value' }, `${iteration.grant.versions_started}/${iteration.grant.max_versions}`)))
+          }
+          return h('section', { key: 'iteration', className: 'st-card' },
+            h('div', { className: 'st-card-head' },
+              h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('iteration')),
+              h(Badge, { tone: stateTone, dot: state === 'active' }, iterationStateText(state, t))),
+            h('div', { className: 'st-meta-grid' }, ...rows))
+        }
+
         function renderOverviewTab() {
           const summary = team.summary ?? {}
           const tasks = team.tasks ?? []
@@ -5148,7 +6849,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
             [t('needsHuman'), summary.needs_human ?? 0, 'warn'],
             [t('delivered'), summary.delivered ?? 0, 'success'],
           ]
-          const focusPool = tasks.filter((task) => task.status !== 'delivered' && task.status !== 'pending')
+          const focusPool = tasks.filter((task) => !['delivered', 'cancelled'].includes(task.status) && task.status !== 'pending')
           const focusSource = focusPool.length > 0 ? focusPool : tasks.filter((task) => task.status === 'pending')
           const focusTasks = focusSource.slice()
             .sort((a, b) => focusRank(a) - focusRank(b) || String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')))
@@ -5156,6 +6857,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           return [
             h('div', { key: 'stats', className: 'st-stat-grid' },
               ...overviewStats.map(([label, value, tone]) => statTile(label, value, Number(value) > 0 ? tone : '', label))),
+            renderIterationHomeCard(),
             h('section', { key: 'focus', className: 'st-card' },
               h('div', { className: 'st-card-head' },
                 h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('focus'))),
@@ -5236,12 +6938,19 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
             ['ready_delivery', t('readyDelivery'), 'accent'],
             ['needs_human', t('needsHuman'), 'warn'],
             ['delivered', t('delivered'), 'success'],
+            ['cancelled', t('taskCancelled'), ''],
           ]
           const query = taskQuery.trim().toLowerCase()
-          const filterActive = Boolean(query) || taskStatusFilter !== 'all'
+          const typeDefs = ['feature', 'bug', 'task', 'research', 'chore', 'epic']
+          const labelOptions = [...new Set(tasks.flatMap(task => Array.isArray(task.labels) ? task.labels : []))].sort((a, b) => a.localeCompare(b))
+          if (taskLabelFilter !== 'all' && !labelOptions.includes(taskLabelFilter)) labelOptions.push(taskLabelFilter)
+          const filterActive = Boolean(query) || taskStatusFilter !== 'all' || taskTypeFilter !== 'all' || taskLabelFilter !== 'all'
           const visibleTasks = tasks.slice()
             .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || String(b.id ?? '').localeCompare(String(a.id ?? '')))
-            .filter((task) => (taskStatusFilter === 'all' || task.status === taskStatusFilter) && taskMatchesQuery(task, query))
+            .filter((task) => (taskStatusFilter === 'all' || task.status === taskStatusFilter)
+              && (taskTypeFilter === 'all' || (task.type ?? 'task') === taskTypeFilter)
+              && (taskLabelFilter === 'all' || (Array.isArray(task.labels) && task.labels.includes(taskLabelFilter)))
+              && taskMatchesQuery(task, query))
           const countLabel = filterActive
             ? `${t('visibleTasks')} ${visibleTasks.length} / ${tasks.length}`
             : `${t('taskCount')}: ${tasks.length}`
@@ -5261,6 +6970,16 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
               h('select', { className: 'st-input st-select', value: taskStatusFilter, onChange: (event) => setTaskStatusFilter(event.target.value) },
                 h('option', { value: 'all' }, t('allStatuses')),
                 ...statusDefs.map(([key, label]) => h('option', { key, value: key }, label)))),
+            h('label', { className: 'st-task-filter' },
+              h('span', { className: 'st-sr-only' }, t('ticketTypeFilterLabel')),
+              h('select', { className: 'st-input st-select', value: taskTypeFilter, onChange: (event) => setTaskTypeFilter(event.target.value) },
+                h('option', { value: 'all' }, t('ticketAllTypes')),
+                ...typeDefs.map(type => h('option', { key: type, value: type }, ticketTypeText(type, t))))),
+            h('label', { className: 'st-task-filter' },
+              h('span', { className: 'st-sr-only' }, t('ticketLabelFilterLabel')),
+              h('select', { className: 'st-input st-select', value: taskLabelFilter, onChange: (event) => setTaskLabelFilter(event.target.value) },
+                h('option', { value: 'all' }, t('ticketAllLabels')),
+                ...labelOptions.map(label => h('option', { key: label, value: label }, label)))),
             filterActive
               ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: clearTaskFilters }, t('clearFilters'))
               : null)
@@ -5375,7 +7094,26 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
           const currentIds = new Set(currentTasks.map((task) => task.id))
           const recentTasks = uniqueTasks.filter((task) => !currentIds.has(task.id))
           const memoryChars = roleDetail?.memory?.chars ?? 0
+          const resetConfirm = roleResetConfirm === roleId && roleId && roleDetail?.role_chat
+            ? h('div', {
+                key: 'role-reset-confirm',
+                className: 'st-reset-confirm',
+                role: 'region',
+                'aria-label': t('roleResetConfirmTitle'),
+              },
+                h('div', { className: 'st-reset-confirm-title' }, `${t('roleResetConfirmTitle')} ${role ? roleDisplayName(role) : roleId}`),
+                h('div', {}, t('roleResetConfirmText')),
+                h('div', { className: 'st-reset-confirm-actions' },
+                  h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: () => { void resetRoleChatFromHome(roleId) }, disabled: roleResetBusy === 'roleReset' }, roleResetBusy === 'roleReset' ? t('roleResetPending') : t('roleResetConfirm')),
+                  h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => { setRoleResetConfirm(null); setRoleResetError('') }, disabled: roleResetBusy === 'roleReset' }, t('cancel'))))
+            : null
           return [
+            resetConfirm,
+            roleResetError
+              ? h('div', { key: 'role-reset-error', className: 'st-alert', role: 'alert' },
+                  h(Icon, { name: 'alert', size: 16 }),
+                  h('span', {}, roleResetError))
+              : null,
             h('section', { key: 'activity', className: 'st-card' },
               h('div', { className: 'st-card-head' },
                 h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('activity')),
@@ -5386,6 +7124,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
                 metaItem(t('lastActivity'), dateLabel(roleActivity.last_activity_at)),
                 metaItem(t('memoryChars'), h(React.Fragment, null, String(memoryChars),
                   memoryNeedsCompaction(memoryChars) ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)))),
+            roleId === 'pm' ? null : roleStatsCard(roleDetail?.stats ?? role?.stats, t),
             h('section', { key: 'charter', className: 'st-card' },
               h('h3', { className: 'st-card-title' }, t('charter')),
               h('p', { className: 'st-record-summary st-charter-text' }, role?.charter ?? '-')),
@@ -5515,6 +7254,20 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
                   onClick: () => { void openRoleChatFromHome(roleId) },
                   disabled: roleChatBusy,
                 }, roleChatBusy ? t('roleChatOpening') : t('roleChat'))
+              : null,
+            roleId && roleDetail?.role_chat
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--reset st-btn--sm',
+                  onClick: () => {
+                    setRoleResetConfirm(roleId)
+                    setRoleResetError('')
+                    setRoleTab('overview')
+                  },
+                  disabled: roleResetBusy === 'roleReset',
+                  title: t('roleResetHint'),
+                  'aria-label': `${t('roleReset')}: ${roleId}`,
+                }, h(Icon, { name: 'memory', size: 14 }), roleResetBusy === 'roleReset' ? t('roleResetPending') : t('roleReset'))
               : null)
           let bodyChildren
           if (roleLoading && !roleDetail) {
@@ -5678,6 +7431,21 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
                 onMessage: leaveRoleChatMessageFromHome,
                 onForce: forceRoleChatMeetingFromHome,
               })
+            : null,
+          ticketTaskId
+            ? h(TicketDialog, {
+                key: 'superteam-ticket',
+                t,
+                taskId: ticketTaskId,
+                workspaceId: selectedId,
+                readOnly: true,
+                onClose: () => setTicketTaskId(null),
+                displayName,
+                statusLabel,
+                outcomeLabel,
+                priorityLabel,
+                dateLabel,
+              })
             : null)
       }
 
@@ -5704,6 +7472,12 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
       ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
         name: 'conversation.composer.dock', id: 'superteam-panel', order: 30, locale: NS,
       }, PanelDock))
+      ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+        name: 'conversation.input.dock', id: 'superteam-work-notice', order: 20, locale: NS,
+      }, RoleWorkBanner))
+      ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
+        name: 'conversation.input.overlay', id: 'superteam-composer-guard', order: 10, locale: NS,
+      }, RoleComposerGuard))
     }
 
     return {

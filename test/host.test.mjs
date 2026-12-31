@@ -6,8 +6,9 @@ import path from 'node:path'
 import { apply as applyHost } from '../index.js'
 import { TeamStore } from '../src/team-store.mjs'
 import { cloneBuiltinTemplates } from '../src/team-templates.mjs'
+import { readTaskHistory, snapshotLedger } from './storage-helpers.mjs'
 
-async function makeHost(t, { preset = 'superteam', presetForSession = null, schedule = null, liveSessions = null, withWorkspaceRegistry = true, subagents = null } = {}) {
+async function makeHost(t, { preset = 'superteam', presetForSession = null, schedule = null, liveSessions = null, withWorkspaceRegistry = true, subagents = null, sessionQuery = null, sessionProjections = null } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-host-test-'))
   const templateDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-host-templates-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
@@ -17,12 +18,23 @@ async function makeHost(t, { preset = 'superteam', presetForSession = null, sche
   const renamed = []
   const injected = []
   const cancelled = []
+  const selectedModels = []
+  const followups = []
+  const archived = []
+  const archivedSessionIds = []
+  const createdSessions = []
+  const agentHooks = { onFollowup: null, idlePromises: new Map() }
   let liveIds = liveSessions ? new Set(liveSessions) : null
   const workspaceEntries = []
   const workspaceRegistry = {
+    archivedSessionIds,
     list: () => workspaceEntries.map((entry) => entry.workspace),
     get: (id) => workspaceEntries.find((entry) => entry.workspace.id === id)?.workspace,
     resolveBySession: (sessionId) => workspaceEntries.find((entry) => entry.workspace.sessionIds?.includes(sessionId))?.workspace,
+    archiveSession: async (sessionId) => {
+      archived.push(sessionId)
+      if (!archivedSessionIds.includes(sessionId)) archivedSessionIds.push(sessionId)
+    },
     environments: {
       mainDirectory: (environmentId) => {
         const entry = workspaceEntries.find((candidate) => candidate.workspace.defaultEnvironmentId === environmentId)
@@ -31,9 +43,22 @@ async function makeHost(t, { preset = 'superteam', presetForSession = null, sche
       },
     },
   }
+  const sessionController = {
+    create: async (request) => {
+      const sessionId = `session-new-${createdSessions.length + 1}`
+      createdSessions.push({ request, sessionId })
+      const entry = workspaceEntries.find((candidate) => candidate.workspace.id === request.workspaceId)
+      entry?.workspace.sessionIds.push(sessionId)
+      if (liveIds) liveIds.add(sessionId)
+      return { sessionId, agentPreset: request.agentPreset }
+    },
+  }
   const services = {
     schedule,
     subagents,
+    sessionQuery,
+    sessionProjections,
+    sessionController,
     agentPresets: { presetForSession: presetForSession ?? (() => preset) },
     sessionTitle: { rename: (session, title) => renamed.push({ session, title }) },
     workspaceRegistry: withWorkspaceRegistry ? workspaceRegistry : undefined,
@@ -54,7 +79,20 @@ async function makeHost(t, { preset = 'superteam', presetForSession = null, sche
         session: { id: sessionId },
         status: 'idle',
         cancel: (cause) => cancelled.push({ sessionId, cause }),
-        whenIdle: async () => {},
+        model: {
+          select: (selection) => {
+            selectedModels.push({ sessionId, selection })
+          },
+        },
+        followup: (message) => {
+          followups.push({ sessionId, message })
+          const pending = agentHooks.onFollowup?.(sessionId, message)
+          if (pending && typeof pending.then === 'function') agentHooks.idlePromises.set(sessionId, pending)
+        },
+        whenIdle: async () => {
+          const pending = agentHooks.idlePromises.get(sessionId)
+          if (pending) await pending
+        },
         inject: (message) => injected.push({ sessionId, message }),
       }),
     },
@@ -70,8 +108,15 @@ async function makeHost(t, { preset = 'superteam', presetForSession = null, sche
     renamed,
     injected,
     cancelled,
+    selectedModels,
+    followups,
+    archived,
+    createdSessions,
     store: new TeamStore(root),
     call: (endpoint, payload = {}) => rpcHandler(endpoint, payload),
+    setOnFollowup(handler) {
+      agentHooks.onFollowup = handler
+    },
     addWorkspace(id, workspaceRoot = root, title = path.basename(workspaceRoot)) {
       const workspace = {
         id,
@@ -85,7 +130,32 @@ async function makeHost(t, { preset = 'superteam', presetForSession = null, sche
     setLiveSessions(ids) {
       liveIds = ids ? new Set(ids) : null
     },
+    markArchived(sessionId) {
+      if (!archivedSessionIds.includes(sessionId)) archivedSessionIds.push(sessionId)
+    },
   }
+}
+
+function makeMeetingSubagents({ limit = 8, running = 0 } = {}) {
+  const activations = []
+  const disposed = []
+  const service = {
+    capacityOf: () => ({ running, limit }),
+    startActivation: async (spec) => {
+      activations.push(spec)
+      const index = activations.length
+      return {
+        childId: `meeting-child-${index}`,
+        name: spec.name,
+        result: Promise.resolve({
+          stopReason: 'completed',
+          output: [{ type: 'text', text: `${spec.name} 的会议发言` }],
+        }),
+        dispose: async () => { disposed.push(spec.name) },
+      }
+    },
+  }
+  return { activations, disposed, service }
 }
 
 test('Host getPanel is read-only for an uninitialized workspace', async (t) => {
@@ -120,6 +190,33 @@ test('Host bind and saveRole update the panel and project title', async (t) => {
   assert.equal(saved.ok, true)
   assert.equal(saved.value.panel.roles.find((role) => role.role === 'planner').name, '主策划')
   assert.equal(saved.value.panel.roles.find((role) => role.role === 'planner').model.model, 'moonshotai/Kimi-K3.2-Flash')
+})
+
+test('Host createTeam creates and binds a fresh superteam session from a normal workspace session', async (t) => {
+  const host = await makeHost(t, {
+    presetForSession: (session) => session.id === 'session-normal' ? 'default' : 'superteam',
+  })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-normal')
+
+  const created = await host.call('createTeam', { sessionId: 'session-normal' })
+  assert.equal(created.ok, true, JSON.stringify(created.error ?? null))
+  assert.equal(created.value.created, true)
+  assert.equal(created.value.already_initialized, false)
+  assert.equal(created.value.session_id, 'session-new-1')
+  assert.equal(created.value.panel.initialized, true)
+  assert.equal(created.value.panel.office.pm_session_id, 'session-new-1')
+  assert.equal(created.value.panel.office.is_primary_pm, true)
+  assert.equal(created.value.panel.can_write, true)
+  assert.deepEqual(host.createdSessions[0].request, { workspaceId: 'ws-a', agentPreset: 'superteam' })
+  assert.match(host.renamed.at(-1).title, /^PM · /)
+
+  const again = await host.call('createTeam', { sessionId: 'session-normal' })
+  assert.equal(again.ok, true)
+  assert.equal(again.value.created, false)
+  assert.equal(again.value.already_initialized, true)
+  assert.equal(again.value.session_id, 'session-new-1')
+  assert.equal(host.createdSessions.length, 1)
 })
 
 test('Host write routes reject secondary sessions and the wrong preset', async (t) => {
@@ -249,6 +346,68 @@ test('Host getRoleDetail is read-only before initialization and from secondary o
   assert.equal(invalid.error.code, 'superteam/invalid-args')
 })
 
+test('Host ticket detail is read-only and only the primary PM can add comments', async (t) => {
+  const host = await makeHost(t)
+  host.addWorkspace('ws-a', host.root, 'Team A')
+  const empty = await host.call('getTicketDetail', { sessionId: 'session-pm-a', task_id: 'T0001' })
+  assert.equal(empty.ok, false)
+  assert.equal(empty.error.code, 'superteam/not-initialized')
+  await assert.rejects(() => fs.access(path.join(host.root, '.super-team')))
+
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const created = await host.store.taskCreate({
+    sessionId: 'session-pm-a',
+    title: 'Ticket detail test',
+    objective: 'Show ticket details.',
+    acceptance: 'Detail loads.',
+    steps: ['developer'],
+    type: 'bug',
+    severity: 'major',
+    labels: ['ui'],
+  })
+
+  const detail = await host.call('getTicketDetail', { sessionId: 'session-pm-b', task_id: created.task_id })
+  assert.equal(detail.ok, true)
+  assert.equal(detail.value.ticket.task_id, created.task_id)
+  assert.equal(detail.value.ticket.type, 'bug')
+  assert.equal(detail.value.ticket.objective, 'Show ticket details.')
+  assert.equal(detail.value.ticket.acceptance, 'Detail loads.')
+  assert.equal(detail.value.comments_count, 0)
+  assert.ok(Array.isArray(detail.value.history))
+
+  const byWorkspace = await host.call('getTicketDetail', { workspace_id: 'ws-a', task_id: created.task_id })
+  assert.equal(byWorkspace.ok, true)
+  assert.equal(byWorkspace.value.ticket.task_id, created.task_id)
+  assert.equal(byWorkspace.value.ticket.severity, 'major')
+
+  const missing = await host.call('getTicketDetail', { sessionId: 'session-pm-b', task_id: 'T9999' })
+  assert.equal(missing.ok, false)
+  assert.equal(missing.error.code, 'superteam/task-not-found')
+  const noTask = await host.call('getTicketDetail', { sessionId: 'session-pm-b' })
+  assert.equal(noTask.error.code, 'superteam/invalid-args')
+
+  const denied = await host.call('addTicketComment', {
+    sessionId: 'session-pm-b',
+    task_id: created.task_id,
+    content: 'Secondary note',
+  })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'superteam/not-primary-pm')
+
+  const added = await host.call('addTicketComment', {
+    sessionId: 'session-pm-a',
+    task_id: created.task_id,
+    content: 'PM note',
+  })
+  assert.equal(added.ok, true)
+  assert.equal(added.value.comment.content, 'PM note')
+
+  const after = await host.call('getTicketDetail', { sessionId: 'session-pm-b', task_id: created.task_id })
+  assert.equal(after.value.comments_count, 1)
+  assert.equal(after.value.comments[0].content, 'PM note')
+  assert.equal(after.value.comments[0].author, 'pm')
+})
+
 test('Host deleteRole applies existing preset and PM permissions and returns the updated panel', async (t) => {
   const host = await makeHost(t)
   await host.store.status({ sessionId: 'session-pm-a' })
@@ -301,9 +460,7 @@ test('Host listTeams discovers only registered workspaces with team ledgers and 
   await otherStore.status({ sessionId: 'session-pm-b' })
 
   const before = await Promise.all([host.root, otherRoot, emptyRoot].map(async (root) => {
-    const state = await fs.readFile(path.join(root, '.super-team', 'state.json'), 'utf8').catch(() => null)
-    const office = await fs.readFile(path.join(root, '.super-team', 'office.json'), 'utf8').catch(() => null)
-    return { state, office }
+    return snapshotLedger(root)
   }))
   const listed = await host.call('listTeams', {})
 
@@ -323,9 +480,7 @@ test('Host listTeams discovers only registered workspaces with team ledgers and 
   assert.equal(b.pm_live, false)
   assert.equal(b.workspace, otherRoot)
   const after = await Promise.all([host.root, otherRoot, emptyRoot].map(async (root) => {
-    const state = await fs.readFile(path.join(root, '.super-team', 'state.json'), 'utf8').catch(() => null)
-    const office = await fs.readFile(path.join(root, '.super-team', 'office.json'), 'utf8').catch(() => null)
-    return { state, office }
+    return snapshotLedger(root)
   }))
   assert.deepEqual(after, before)
   assert.deepEqual(host.renamed, [])
@@ -342,10 +497,7 @@ test('Host global team reads stay workspace-scoped and read-only regardless of a
     acceptance: 'The ledger files do not change.',
     steps: ['developer', 'tester'],
   })
-  const ledger = path.join(host.root, '.super-team')
-  const before = await Promise.all(['config.json', 'state.json', 'office.json', 'BOARD.md'].map(async (name) => {
-    return fs.readFile(path.join(ledger, name), 'utf8')
-  }))
+  const before = await snapshotLedger(host.root)
 
   const team = await host.call('getTeam', { workspace_id: 'ws-a', sessionId: 'session-pm-a' })
   assert.equal(team.ok, true)
@@ -375,10 +527,7 @@ test('Host global team reads stay workspace-scoped and read-only regardless of a
   assert.equal(detail.value.memory.content.length, 20)
   assert.equal(detail.value.memory.has_more, true)
 
-  const after = await Promise.all(['config.json', 'state.json', 'office.json', 'BOARD.md'].map(async (name) => {
-    return fs.readFile(path.join(ledger, name), 'utf8')
-  }))
-  assert.deepEqual(after, before)
+  assert.deepEqual(await snapshotLedger(host.root), before)
   assert.deepEqual(host.renamed, [])
 
   const missing = await host.call('getTeam', { workspace_id: 'ws-missing' })
@@ -393,7 +542,9 @@ test('Host listTeams isolates broken ledgers and fails clearly without a workspa
   const host = await makeHost(t)
   host.addWorkspace('ws-broken', host.root, 'Broken Team')
   await host.store.status({ sessionId: 'session-pm-a' })
-  await fs.writeFile(path.join(host.root, '.super-team', 'state.json'), '{broken', 'utf8')
+  const brokenTask = path.join(host.root, '.super-team', 'tasks', 'T0001')
+  await fs.mkdir(brokenTask, { recursive: true })
+  await fs.writeFile(path.join(brokenTask, 'task.json'), '{broken', 'utf8')
 
   const listed = await host.call('listTeams', {})
   assert.equal(listed.ok, true)
@@ -604,11 +755,27 @@ test('Host role-chat routes bind a worker session, inject role-only context and 
   assert.match(injectedText, /superteam_role_chat\(action="read"\)/)
   assert.match(injectedText, /不要声称已经打断、接管或取消了它/)
   assert.match(injectedText, /只能留言/)
+  assert.equal(bound.value.kickoff?.started, true)
+  assert.equal(host.followups.length, 1)
+  assert.equal(host.followups[0].sessionId, 'role-chat-session')
+  assert.match(host.followups[0].message.content[0].text, /【岗位直聊开始】/)
+  const detailAfterBind = await host.call('getRoleDetail', { sessionId: 'session-pm-a', role: 'tester', memory_limit: 60000 })
+  assert.equal(detailAfterBind.value.role_chat?.role, 'tester')
 
   const after = await host.call('getRoleChat', { workspace_id: 'ws-a', role: 'tester' })
   assert.equal(after.ok, true)
   assert.equal(after.value.chat.session_id, 'role-chat-session')
   assert.equal(after.value.workspace_id, 'ws-a')
+
+  const guarded = await host.call('getRoleChatForSession', { sessionId: 'role-chat-session' })
+  assert.equal(guarded.ok, true)
+  assert.equal(guarded.value.chat.role, 'tester')
+  assert.equal(guarded.value.chat.session_id, 'role-chat-session')
+  assert.equal(guarded.value.workspace_id, 'ws-a')
+  const notRoleChat = await host.call('getRoleChatForSession', { sessionId: 'session-pm-a' })
+  assert.equal(notRoleChat.ok, true)
+  assert.equal(notRoleChat.value.chat, null)
+  assert.equal(notRoleChat.value.activity, null)
 
   const wrongPreset = await host.call('bindRoleChat', { sessionId: 'session-pm-a', role: 'developer' })
   assert.equal(wrongPreset.ok, false)
@@ -617,6 +784,683 @@ test('Host role-chat routes bind a worker session, inject role-only context and 
   assert.equal(pmRole.ok, false)
   assert.equal(pmRole.error.code, 'superteam/role-chat-pm')
   await fs.access(path.join(host.root, '.super-team', 'roles', 'tester', 'chat.json'))
+})
+
+test('Host ensureRoleChatStarted repairs a legacy blank direct chat once', async (t) => {
+  const events = { 'legacy-chat': [] }
+  const host = await makeHost(t, {
+    presetForSession: (session) => session.id === 'legacy-chat' ? 'superteam-worker' : 'superteam',
+    sessionQuery: { readSession: async (sessionId) => ({ events: events[sessionId] ?? [] }) },
+  })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a', 'legacy-chat')
+  await host.store.bindRoleChat({ role: 'tester', sessionId: 'legacy-chat' })
+  assert.equal(host.followups.length, 0)
+
+  const started = await host.call('ensureRoleChatStarted', { sessionId: 'legacy-chat' })
+  assert.equal(started.ok, true, JSON.stringify(started.error ?? null))
+  assert.equal(started.value.started, true)
+  assert.equal(started.value.already_started, false)
+  assert.equal(host.injected.length, 1)
+  assert.match(host.injected[0].message.content[0].text, /【岗位直聊绑定】/)
+  assert.equal(host.followups.length, 1)
+  assert.equal(host.followups[0].sessionId, 'legacy-chat')
+  assert.match(host.followups[0].message.content[0].text, /【岗位直聊开始】/)
+
+  events['legacy-chat'] = [{ type: 'user/message', data: { source: { kind: 'user' } } }]
+  const again = await host.call('ensureRoleChatStarted', { sessionId: 'legacy-chat' })
+  assert.equal(again.ok, true)
+  assert.equal(again.value.already_started, true)
+  assert.equal(host.followups.length, 1)
+
+  const pm = await host.call('ensureRoleChatStarted', { sessionId: 'session-pm-a' })
+  assert.equal(pm.ok, true)
+  assert.equal(pm.value.skipped, true)
+  assert.equal(pm.value.reason, 'not-role-chat')
+})
+
+test('Host bindRoleChat applies the configured role model to the new direct-chat session', async (t) => {
+  const host = await makeHost(t, {
+    presetForSession: (session) => session.id === 'chat-role' ? 'superteam-worker' : 'superteam',
+  })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a', 'chat-role')
+  const saved = await host.call('saveRole', {
+    sessionId: 'session-pm-a',
+    role: 'tester',
+    name: '测试 / 验收',
+    charter: '独立验证。',
+    assignable: true,
+    model: { provider: 'doubao-local', model: 'kimi-k3.2-flash', reasoning_effort: 'high' },
+  })
+  assert.equal(saved.ok, true)
+
+  const bound = await host.call('bindRoleChat', { sessionId: 'chat-role', role: 'tester' })
+  assert.equal(bound.ok, true, JSON.stringify(bound.error ?? null))
+  assert.equal(bound.value.model.applied, true)
+  assert.deepEqual(bound.value.model.selection, {
+    provider: 'doubao-local',
+    model: 'kimi-k3.2-flash',
+    reasoningEffort: 'high',
+  })
+  assert.deepEqual(host.selectedModels.find(item => item.sessionId === 'chat-role')?.selection, {
+    provider: 'doubao-local',
+    model: 'kimi-k3.2-flash',
+    reasoningEffort: 'high',
+  })
+})
+
+test('Host ensureRoleChatStarted applies the role model to an existing worker direct chat', async (t) => {
+  const events = { 'existing-worker': [{ type: 'user/message', data: { source: { kind: 'user' } } }] }
+  const host = await makeHost(t, {
+    presetForSession: (session) => session.id === 'existing-worker' ? 'superteam-worker' : 'superteam',
+    sessionQuery: { readSession: async (sessionId) => ({ events: events[sessionId] ?? [] }) },
+  })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  host.addWorkspace('ws-a', host.root, 'Team A').sessionIds.push('session-pm-a', 'existing-worker')
+  await host.store.bindRoleChat({ role: 'tester', sessionId: 'existing-worker' })
+  await host.call('saveRole', {
+    sessionId: 'session-pm-a',
+    role: 'tester',
+    name: '测试 / 验收',
+    charter: '独立验证。',
+    assignable: true,
+    model: { provider: 'doubao-local', model: 'kimi-k3.2-flash', reasoning_effort: 'high' },
+  })
+
+  const ensured = await host.call('ensureRoleChatStarted', { sessionId: 'existing-worker' })
+  assert.equal(ensured.ok, true, JSON.stringify(ensured.error ?? null))
+  assert.equal(ensured.value.already_started, true)
+  assert.equal(ensured.value.started, false)
+  assert.equal(ensured.value.model.applied, true)
+  assert.deepEqual(host.selectedModels.find(item => item.sessionId === 'existing-worker')?.selection, {
+    provider: 'doubao-local',
+    model: 'kimi-k3.2-flash',
+    reasoningEffort: 'high',
+  })
+})
+
+test('Host ensureRoleChatStarted repairs a direct chat created under the wrong preset', async (t) => {
+  const host = await makeHost(t, {
+    presetForSession: (session) => {
+      if (session.id === 'legacy-standard') return 'standard'
+      if (session.id === 'session-pm-a') return 'superteam'
+      return 'superteam-worker'
+    },
+  })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a', 'legacy-standard')
+  await host.store.bindRoleChat({ role: 'tester', sessionId: 'legacy-standard' })
+  await host.call('saveRole', {
+    sessionId: 'session-pm-a',
+    role: 'tester',
+    name: '测试 / 验收',
+    charter: '独立验证。',
+    assignable: true,
+    model: { provider: 'doubao-local', model: 'kimi-k3.2-flash', reasoning_effort: 'high' },
+  })
+
+  const result = await host.call('ensureRoleChatStarted', { sessionId: 'legacy-standard' })
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
+  assert.equal(result.value.replaced, true)
+  assert.equal(result.value.started, true)
+  assert.equal(result.value.previous_session_id, 'legacy-standard')
+  assert.equal(result.value.session_id, 'session-new-1')
+  assert.equal(result.value.model.applied, true)
+  assert.equal((await host.store.getRoleChat({ role: 'tester' })).chat.session_id, 'session-new-1')
+  assert.equal(host.followups.at(-1).sessionId, 'session-new-1')
+  assert.match(host.followups.at(-1).message.content[0].text, /【岗位直聊开始】/)
+  assert.deepEqual(host.archived, ['legacy-standard'])
+  assert.deepEqual(host.selectedModels.find(item => item.sessionId === 'session-new-1')?.selection, {
+    provider: 'doubao-local',
+    model: 'kimi-k3.2-flash',
+    reasoningEffort: 'high',
+  })
+})
+
+test('Host ensureRoleChatStarted rebuilds a role chat whose bound session was archived', async (t) => {
+  const host = await makeHost(t, {
+    presetForSession: (session) => session.id === 'archived-chat' ? 'superteam-worker' : 'superteam',
+    liveSessions: ['session-pm-a'],
+  })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a', 'archived-chat')
+  await host.store.bindRoleChat({ role: 'tester', sessionId: 'archived-chat' })
+  await host.call('saveRole', {
+    sessionId: 'session-pm-a',
+    role: 'tester',
+    name: '测试 / 验收',
+    charter: '独立验证。',
+    assignable: true,
+    model: { provider: 'doubao-local', model: 'kimi-k3.2-flash', reasoning_effort: 'high' },
+  })
+  host.markArchived('archived-chat')
+
+  const result = await host.call('ensureRoleChatStarted', {
+    sessionId: 'archived-chat',
+    role: 'tester',
+    workspace_id: 'ws-a',
+  })
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
+  assert.equal(result.value.replaced, true)
+  assert.equal(result.value.started, true)
+  assert.equal(result.value.previous_session_id, 'archived-chat')
+  assert.equal(result.value.session_id, 'session-new-1')
+  assert.equal(result.value.archived, true)
+  assert.equal(result.value.model.applied, true)
+  assert.equal((await host.store.getRoleChat({ role: 'tester' })).chat.session_id, 'session-new-1')
+  assert.equal(host.followups.at(-1).sessionId, 'session-new-1')
+  assert.deepEqual(host.archived, [])
+  assert.deepEqual(host.selectedModels.find(item => item.sessionId === 'session-new-1')?.selection, {
+    provider: 'doubao-local',
+    model: 'kimi-k3.2-flash',
+    reasoningEffort: 'high',
+  })
+})
+
+test('Host startRoleMeeting convenes role representatives, records their statements and asks the PM to summarize', async (t) => {
+  const meeting = makeMeetingSubagents()
+  const host = await makeHost(t, { subagents: meeting.service })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a')
+  await host.store.memory({
+    sessionId: 'session-pm-a',
+    role: 'planner',
+    action: 'replace',
+    content: '策划私有记忆：优先保证战斗可读性。',
+  })
+
+  const result = await host.call('startRoleMeeting', {
+    sessionId: 'session-pm-a',
+    roles: ['planner', 'tester'],
+    topic: '第一阶段下一步优先做什么？',
+    confirm: true,
+  })
+
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
+  assert.equal(result.value.participants.length, 2)
+  assert.equal(result.value.pm_session_id, 'session-pm-a')
+  assert.equal(result.value.pm_notified, true)
+  assert.equal(result.value.interrupted.length, 0)
+  assert.equal(meeting.activations.length, 2)
+  assert.equal(meeting.activations[0].agentPreset, 'superteam-worker')
+  assert.equal(meeting.activations[0].delivery, 'caller')
+  assert.match(meeting.activations[0].prompt[0].text, /策划私有记忆：优先保证战斗可读性/)
+  assert.match(meeting.activations[0].prompt[0].text, /不要调用任何工具/)
+  assert.doesNotMatch(meeting.activations[1].prompt[0].text, /策划私有记忆/)
+  assert.match(meeting.activations[1].prompt[0].text, /测试 \/ 验收/)
+  assert.equal(meeting.disposed.length, 2)
+
+  assert.equal(host.followups.length, 1)
+  assert.equal(host.followups[0].sessionId, 'session-pm-a')
+  assert.match(host.followups[0].message.content[0].text, /【会议纪要整理】/)
+  assert.match(host.followups[0].message.content[0].text, /planner/)
+  assert.match(host.followups[0].message.content[0].text, /tester/)
+  assert.ok(result.value.record_path.startsWith('.super-team/meetings/'))
+  const record = await fs.readFile(path.join(host.root, result.value.record_path), 'utf8')
+  assert.match(record, /第一阶段下一步优先做什么/)
+  assert.match(record, new RegExp(`${meeting.activations[0].name} 的会议发言`))
+  assert.equal((await host.store.panelSnapshot({})).tasks.length, 0)
+})
+
+test('Host startRoleMeeting interrupts only selected working roles after separate confirmation', async (t) => {
+  const meeting = makeMeetingSubagents()
+  const host = await makeHost(t, { subagents: meeting.service })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a')
+  await host.store.taskCreate({
+    sessionId: 'session-pm-a',
+    title: 'Meeting interrupt',
+    objective: 'Check forced interruption.',
+    acceptance: 'The task waits for a decision.',
+    steps: ['planner'],
+  })
+  await host.store.claim({ sessionId: 'session-pm-a', task_id: 'T0001' })
+
+  const unconfirmed = await host.call('startRoleMeeting', {
+    sessionId: 'session-pm-a',
+    roles: ['planner', 'tester'],
+    topic: '讨论一下',
+    confirm: true,
+    interrupt: true,
+  })
+  assert.equal(unconfirmed.ok, false)
+  assert.equal(unconfirmed.error.code, 'superteam/confirmation-required')
+  assert.equal(meeting.activations.length, 0)
+  assert.equal((await host.store.panelSnapshot({})).tasks[0].status, 'active')
+
+  const result = await host.call('startRoleMeeting', {
+    sessionId: 'session-pm-a',
+    roles: ['planner', 'tester'],
+    topic: '讨论一下',
+    confirm: true,
+    interrupt: true,
+    interrupt_confirmed: true,
+  })
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
+  assert.equal(result.value.interrupted.length, 1)
+  assert.equal(result.value.interrupted[0].role, 'planner')
+  assert.equal(result.value.interrupted[0].task_id, 'T0001')
+  assert.deepEqual(result.value.interrupt_skipped, ['tester'])
+  assert.equal((await host.store.panelSnapshot({})).tasks[0].status, 'needs_human')
+  assert.equal(meeting.activations.length, 2)
+})
+
+test('Host startRoleMeeting reports capacity limits and keeps partial results when one participant fails', async (t) => {
+  const limited = makeMeetingSubagents({ limit: 1, running: 0 })
+  const limitedHost = await makeHost(t, { subagents: limited.service })
+  await limitedHost.store.status({ sessionId: 'session-pm-a' })
+  limitedHost.addWorkspace('ws-a', limitedHost.root, 'Team A').sessionIds.push('session-pm-a')
+  const blocked = await limitedHost.call('startRoleMeeting', {
+    sessionId: 'session-pm-a',
+    roles: ['planner', 'tester'],
+    topic: '容量测试',
+    confirm: true,
+  })
+  assert.equal(blocked.ok, false)
+  assert.equal(blocked.error.code, 'superteam/meeting-capacity')
+  assert.equal(limited.activations.length, 0)
+
+  const partialService = {
+    capacityOf: () => ({ running: 0, limit: 8 }),
+    startActivation: async (spec) => {
+      if (spec.name.includes('tester')) throw new Error('model route unavailable')
+      return {
+        childId: 'meeting-child-partial',
+        name: spec.name,
+        result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text: '策划的发言' }] }),
+        dispose: async () => {},
+      }
+    },
+  }
+  const host = await makeHost(t, { subagents: partialService })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  host.addWorkspace('ws-a', host.root, 'Team A').sessionIds.push('session-pm-a')
+  const result = await host.call('startRoleMeeting', {
+    sessionId: 'session-pm-a',
+    roles: ['planner', 'tester'],
+    topic: '部分失败测试',
+    confirm: true,
+  })
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
+  assert.equal(result.value.participants.length, 2)
+  assert.equal(result.value.participants.find(item => item.role === 'planner').ok, true)
+  const failed = result.value.participants.find(item => item.role === 'tester')
+  assert.equal(failed.ok, false)
+  assert.match(failed.diagnostic, /model route unavailable/)
+  assert.equal(host.followups.length, 1)
+  assert.match(host.followups[0].message.content[0].text, /发言失败/)
+})
+
+test('Host role stats aggregate work time and DSH session token usage per role', async (t) => {
+  const sessionEvents = new Map([
+    ['role-chat-session', [
+      {
+        type: 'assistant/message',
+        data: {
+          usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 2 },
+          message: { content: [{ type: 'text', text: 'hi' }] },
+        },
+      },
+    ]],
+    ['worker-legacy-1', [
+      {
+        type: 'assistant/message',
+        data: {
+          usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 30, cacheWriteTokens: 0 },
+          message: { content: [{ type: 'tool-call' }] },
+        },
+      },
+      {
+        type: 'assistant/message',
+        data: {
+          usage: { inputTokens: 40, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          message: { content: [{ type: 'text', text: 'done' }] },
+        },
+      },
+    ]],
+    ['worker-legacy-dev', [
+      { type: 'user/message', data: { message: { content: [{ type: 'text', text: '# Superteam work packet\n- Task: T0009 — old\n- Role: 开发（developer）' }] } } },
+      {
+        type: 'assistant/message',
+        data: {
+          usage: { inputTokens: 200, outputTokens: 50, cacheReadTokens: 10, cacheWriteTokens: 0 },
+          message: { content: [{ type: 'tool-call' }] },
+        },
+      },
+    ]],
+  ])
+  let root = null
+  const sessionQuery = {
+    listSessions: async () => [
+      { header: { id: 'role-chat-session', cwd: root, agentPreset: 'superteam-worker' }, live: false },
+      { header: { id: 'worker-legacy-1', cwd: root, agentPreset: 'superteam-worker', origin: 'subagent' }, live: false },
+      { header: { id: 'worker-legacy-dev', cwd: root, agentPreset: 'superteam-worker', origin: 'subagent' }, live: false },
+      { header: { id: 'unrelated-chat', cwd: root, agentPreset: 'standard' }, live: false },
+    ],
+    readSession: async (sessionId) => ({ events: sessionEvents.get(sessionId) ?? [] }),
+  }
+  const host = await makeHost(t, {
+    presetForSession: (session) => session.id === 'role-chat-session' ? 'superteam-worker' : 'superteam',
+    sessionQuery,
+  })
+  root = host.root
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a', 'role-chat-session')
+  await host.store.bindRoleChat({ role: 'tester', sessionId: 'role-chat-session' })
+
+  const created = await host.store.taskCreate({
+    sessionId: 'session-pm-a',
+    title: 'Stats task',
+    objective: 'Check stats.',
+    acceptance: 'Stats include tokens.',
+    steps: ['tester'],
+  })
+  const claim = await host.store.claim({ sessionId: 'session-pm-a', task_id: created.task_id })
+  await host.store.markWorkerDispatched({
+    sessionId: 'session-pm-a',
+    workerName: claim.worker_name,
+    workerSessionId: 'worker-legacy-1',
+  })
+  await host.store.complete({
+    sessionId: 'session-pm-a',
+    task_id: created.task_id,
+    token: claim.token,
+    outcome: 'done',
+    summary: 'Checked.',
+    evidence: 'Local composite.',
+  })
+  const historyEntry = (await readTaskHistory(host.root, created.task_id)).find((entry) => entry.role === 'tester')
+  assert.equal(historyEntry.workerSessionId, 'worker-legacy-1')
+  assert.equal(historyEntry.claimant, 'pm')
+
+  const detail = await host.call('getRoleDetail', { sessionId: 'session-pm-a', role: 'tester', memory_limit: 60000 })
+  assert.equal(detail.ok, true)
+  assert.equal(detail.value.stats.work.attempts, 1)
+  assert.equal(detail.value.stats.work.done, 1)
+  assert.equal(detail.value.stats.usage_available, true)
+  assert.deepEqual(detail.value.stats.usage, {
+    sessions: 2,
+    model_steps: 3,
+    tool_calls: 1,
+    input_tokens: 150,
+    output_tokens: 35,
+    cache_read_tokens: 30,
+    cache_write_tokens: 2,
+    total_tokens: 217,
+  })
+
+  const panel = await host.call('getPanel', { sessionId: 'session-pm-a' })
+  const tester = panel.value.roles.find((role) => role.role === 'tester')
+  const developer = panel.value.roles.find((role) => role.role === 'developer')
+  assert.equal(tester.stats.work.attempts, 1)
+  assert.equal(tester.stats.usage.total_tokens, 217)
+  assert.equal(tester.stats.usage_available, true)
+  assert.equal(developer.stats.usage.total_tokens, 260)
+  assert.equal(developer.stats.usage.sessions, 1)
+  assert.equal(developer.stats.usage.tool_calls, 1)
+  assert.equal(panel.value.roles.find((role) => role.role === 'pm').stats.usage.total_tokens, 0)
+
+  const lazyPanel = await host.call('getPanel', { sessionId: 'session-pm-a', include_usage: false })
+  assert.equal(lazyPanel.ok, true)
+  assert.equal(lazyPanel.value.usage_pending, true)
+  assert.equal(lazyPanel.value.roles.find((role) => role.role === 'tester').stats.usage, undefined)
+  const usage = await host.call('getRoleUsage', { sessionId: 'session-pm-a' })
+  assert.equal(usage.ok, true)
+  assert.equal(usage.value.available, true)
+  assert.equal(usage.value.by_role.tester.total_tokens, 217)
+  assert.equal(usage.value.by_role.developer.total_tokens, 260)
+})
+
+test('Host role usage prefers cached DSH projections and PM subagent attribution over full log reads', async (t) => {
+  let repoRoot = null
+  let readSessionCalls = 0
+  const records = []
+  const sessionQuery = {
+    listSessions: async () => records,
+    readSession: async () => {
+      readSessionCalls += 1
+      throw new Error('usage should come from cached projections')
+    },
+  }
+  const sessionProjections = {
+    getProjections: (session) => {
+      if (session.id === 'session-pm-a') {
+        return {
+          values: {
+            subagentCatalog: {
+              head: { values: [{ childId: 'worker-fast-1', name: 'dev-t0001-1' }] },
+            },
+          },
+        }
+      }
+      return { values: {} }
+    },
+    getProjectionsFromCache: (header) => {
+      if (header.id === 'worker-fast-1') {
+        return {
+          values: {
+            tokenUsage: {
+              totals: {
+                uncachedInputTokens: 100,
+                outputTokens: 20,
+                cacheReadTokens: 50,
+                cacheWriteTokens: 5,
+              },
+            },
+            sessionStats: { steps: 2 },
+            contextTimeline: { surface: [{ cat: 'assistant' }, { cat: 'tool' }, { cat: 'tool' }] },
+          },
+        }
+      }
+      return { values: {} }
+    },
+  }
+  const host = await makeHost(t, {
+    liveSessions: ['session-pm-a'],
+    sessionQuery,
+    sessionProjections,
+  })
+  repoRoot = host.root
+  await host.store.status({ sessionId: 'session-pm-a' })
+  host.addWorkspace('ws-a', repoRoot, 'Team A').sessionIds.push('session-pm-a')
+  records.push(
+    { header: { id: 'session-pm-a', cwd: repoRoot, agentPreset: 'superteam' } },
+    { header: { id: 'worker-fast-1', cwd: repoRoot, agentPreset: 'superteam-worker' } },
+  )
+
+  const usage = await host.call('getRoleUsage', { sessionId: 'session-pm-a' })
+  assert.equal(usage.ok, true, JSON.stringify(usage.error ?? null))
+  assert.equal(usage.value.available, true)
+  assert.deepEqual(usage.value.by_role.developer, {
+    sessions: 1,
+    model_steps: 2,
+    tool_calls: 2,
+    input_tokens: 100,
+    output_tokens: 20,
+    cache_read_tokens: 50,
+    cache_write_tokens: 5,
+    total_tokens: 175,
+  })
+  assert.equal(readSessionCalls, 0)
+})
+
+test('Host resetRoleChat tidies memory, binds a fresh session and archives the old one', async (t) => {
+  const host = await makeHost(t, {
+    presetForSession: (session) => session.id === 'old-chat' ? 'superteam-worker' : 'superteam',
+  })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a', 'old-chat')
+  await host.store.memory({ sessionId: 'session-pm-a', role: 'tester', action: 'replace', content: '旧的长期记忆' })
+  await host.store.bindRoleChat({ role: 'tester', sessionId: 'old-chat' })
+
+  host.setOnFollowup(async (sessionId, message) => {
+    const text = message.content[0].text
+    if (text.startsWith('【岗位直聊开始】')) {
+      assert.match(text, /【岗位直聊开始】/)
+      return
+    }
+    assert.match(text, /【记忆整理】/)
+    assert.match(text, /full_memory=true/)
+    assert.match(text, /replace_memory/)
+    assert.match(text, /不要调用 superteam_role_work/)
+    await host.store.replaceRoleChatMemory({
+      role: 'tester',
+      sessionId,
+      content: '整理后的长期记忆\n- 只保留仍然有效的教训',
+    })
+  })
+
+  const unconfirmed = await host.call('resetRoleChat', { sessionId: 'old-chat' })
+  assert.equal(unconfirmed.ok, false)
+  assert.equal(unconfirmed.error.code, 'superteam/confirmation-required')
+  assert.equal(host.followups.length, 0)
+
+  const result = await host.call('resetRoleChat', { sessionId: 'old-chat', confirm: true })
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
+  assert.equal(result.value.previous_session_id, 'old-chat')
+  assert.equal(result.value.chat.role, 'tester')
+  assert.notEqual(result.value.chat.session_id, 'old-chat')
+  assert.equal(result.value.memory_updated, true)
+  assert.equal(result.value.archived, true)
+  assert.equal(result.value.kickoff?.started, true)
+  assert.equal(host.followups.length, 2)
+  assert.equal(host.followups[0].sessionId, 'old-chat')
+  assert.match(host.followups[0].message.content[0].text, /【记忆整理】/)
+  const newSessionId = result.value.chat.session_id
+  assert.equal(host.followups[1].sessionId, newSessionId)
+  assert.match(host.followups[1].message.content[0].text, /【岗位直聊开始】/)
+  assert.deepEqual(host.archived, ['old-chat'])
+  assert.deepEqual(host.createdSessions.map((entry) => entry.request), [
+    { workspaceId: 'ws-a', agentPreset: 'superteam-worker' },
+  ])
+  assert.equal((await host.store.getRoleChatBySession({ sessionId: 'old-chat' })), null)
+  assert.equal((await host.store.getRoleChatBySession({ sessionId: newSessionId })).role, 'tester')
+  const detail = await host.store.roleDetail({ role: 'tester', memory_limit: 60000 })
+  assert.match(detail.memory.content, /整理后的长期记忆/)
+  assert.doesNotMatch(detail.memory.content, /旧的长期记忆/)
+  assert.ok(host.injected.some((item) => item.sessionId === newSessionId
+    && /【岗位直聊绑定】/.test(item.message.content[0].text)))
+  assert.ok(host.renamed.some((item) => item.session.id === newSessionId))
+})
+
+test('Host resetRoleChat can target a bound role from another session and starts the new chat', async (t) => {
+  const host = await makeHost(t, {
+    presetForSession: (session) => session.id === 'old-chat' ? 'superteam-worker' : 'superteam',
+  })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a', 'old-chat')
+  await host.store.bindRoleChat({ role: 'tester', sessionId: 'old-chat' })
+  host.setOnFollowup(async (sessionId, message) => {
+    const text = message.content[0].text
+    if (text.startsWith('【记忆整理】')) {
+      await host.store.replaceRoleChatMemory({ role: 'tester', sessionId, content: '整理后的记忆' })
+    }
+  })
+
+  const result = await host.call('resetRoleChat', { sessionId: 'session-pm-a', role: 'tester', confirm: true })
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
+  assert.equal(result.value.previous_session_id, 'old-chat')
+  assert.equal(result.value.chat.role, 'tester')
+  assert.notEqual(result.value.chat.session_id, 'old-chat')
+  assert.equal(result.value.kickoff?.started, true)
+  assert.equal(host.followups.length, 2)
+  assert.equal(host.followups[0].sessionId, 'old-chat')
+  assert.equal(host.followups[1].sessionId, result.value.chat.session_id)
+  assert.match(host.followups[1].message.content[0].text, /【岗位直聊开始】/)
+  assert.deepEqual(host.archived, ['old-chat'])
+})
+
+test('Host resetRoleChat keeps the old session when the employee did not write back memory', async (t) => {
+  const host = await makeHost(t, {
+    presetForSession: (session) => session.id === 'old-chat' ? 'superteam-worker' : 'superteam',
+  })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a', 'old-chat')
+  await host.store.bindRoleChat({ role: 'tester', sessionId: 'old-chat' })
+
+  const result = await host.call('resetRoleChat', { sessionId: 'old-chat', confirm: true })
+  assert.equal(result.ok, false)
+  assert.equal(result.error.code, 'superteam/role-memory-not-tidied')
+  assert.equal(host.followups.length, 1)
+  assert.deepEqual(host.archived, [])
+  assert.equal(host.createdSessions.length, 0)
+  assert.equal((await host.store.getRoleChat({ role: 'tester' })).chat.session_id, 'old-chat')
+})
+
+test('Host resetRoleChat resets the PM headquarters after tidying PM memory', async (t) => {
+  const host = await makeHost(t)
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a')
+  await host.store.memory({ sessionId: 'session-pm-a', role: 'pm', action: 'replace', content: '旧的 PM 长期记忆' })
+  const beforeDetail = await host.store.roleDetail({ role: 'pm', memory_limit: 60000 })
+  assert.equal(beforeDetail.role_chat?.session_id, 'session-pm-a')
+
+  host.setOnFollowup(async (sessionId, message) => {
+    const text = message.content[0].text
+    if (text.startsWith('【记忆整理】')) {
+      assert.match(text, /superteam_memory\(action="read", role="pm", full=true\)/)
+      assert.match(text, /superteam_memory\(action="replace", role="pm"/)
+      await host.store.memory({ sessionId, role: 'pm', action: 'replace', content: '整理后的 PM 长期记忆' })
+    }
+  })
+
+  const result = await host.call('resetRoleChat', { role: 'pm', sessionId: 'session-pm-a', confirm: true })
+  assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
+  assert.equal(result.value.chat.role, 'pm')
+  assert.notEqual(result.value.chat.session_id, 'session-pm-a')
+  assert.equal(result.value.previous_session_id, 'session-pm-a')
+  assert.equal(result.value.adopted?.adopted, true)
+  assert.equal(result.value.archived, true)
+  assert.equal(result.value.kickoff?.started, true)
+  assert.deepEqual(host.createdSessions.map((entry) => entry.request), [
+    { workspaceId: 'ws-a', agentPreset: 'superteam' },
+  ])
+  const newSessionId = result.value.chat.session_id
+  assert.equal(host.followups.length, 2)
+  assert.equal(host.followups[0].sessionId, 'session-pm-a')
+  assert.match(host.followups[0].message.content[0].text, /【记忆整理】/)
+  assert.equal(host.followups[1].sessionId, newSessionId)
+  assert.match(host.followups[1].message.content[0].text, /【PM 指挥台新会话】/)
+  const snapshot = await host.store.panelSnapshot({})
+  assert.equal(snapshot.office.pm_session_id, newSessionId)
+  const afterDetail = await host.store.roleDetail({ role: 'pm', memory_limit: 60000 })
+  assert.match(afterDetail.memory.content, /整理后的 PM 长期记忆/)
+  assert.doesNotMatch(afterDetail.memory.content, /旧的 PM 长期记忆/)
+  assert.equal(afterDetail.role_chat?.session_id, newSessionId)
+  assert.ok(host.renamed.some((item) => item.session.id === newSessionId && /PM · /.test(item.title)))
+})
+
+test('Host PM resetRoleChat refuses while the project has active or delivering work', async (t) => {
+  const host = await makeHost(t)
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a')
+  const created = await host.store.taskCreate({
+    sessionId: 'session-pm-a',
+    title: 'Busy PM',
+    objective: 'Keep a task active.',
+    acceptance: 'Blocked while active.',
+    steps: ['tester'],
+  })
+  await host.store.claim({ sessionId: 'session-pm-a', task_id: created.task_id })
+
+  const result = await host.call('resetRoleChat', { role: 'pm', sessionId: 'session-pm-a', confirm: true })
+  assert.equal(result.ok, false)
+  assert.equal(result.error.code, 'superteam/active-task')
+  assert.equal(host.followups.length, 0)
+  assert.equal((await host.store.panelSnapshot({})).office.pm_session_id, 'session-pm-a')
 })
 
 test('Host blocks direct chat while a role is working and keeps messages for its return', async (t) => {
@@ -708,6 +1552,12 @@ test('Host role codename/wake settings and forced meeting interrupt an autonomou
   const busy = await host.call('getRoleChat', { workspace_id: 'ws-a', role: 'tester' })
   assert.equal(busy.value.activity.working, true)
   assert.equal(busy.value.activity.current_tasks[0].active_worker.claimant, 'role-seat')
+  const guarded = await host.call('getRoleChatForSession', { sessionId: 'seat-tester' })
+  assert.equal(guarded.ok, true)
+  assert.equal(guarded.value.chat.role, 'tester')
+  assert.equal(guarded.value.workspace_id, 'ws-a')
+  assert.equal(guarded.value.activity.working, true)
+  assert.equal(guarded.value.activity.current_tasks[0].active_worker.claimant, 'role-seat')
 
   const left = await host.call('leaveRoleMessage', { workspace_id: 'ws-a', role: 'tester', content: '会议前先把这个验收点核对完。' })
   assert.equal(left.ok, true)
@@ -766,5 +1616,5 @@ test('Host forced meeting interrupts a PM-dispatched worker through the subagent
   assert.equal(forced.value.cancellation.method, 'subagent-interrupt')
   assert.deepEqual(interrupted, ['child-worker-1'])
   assert.equal((await host.store.panelSnapshot({})).tasks[0].status, 'needs_human')
-  await fs.access(path.join(host.root, '.super-team', 'state.json'))
+  await fs.access(path.join(host.root, '.super-team', 'tasks', 'T0001', 'task.json'))
 })

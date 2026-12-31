@@ -273,7 +273,170 @@
 - 本轮已通过核心 32、Host RPC 9、tick 5、实际派发入口 3 项，共 49 项测试。独立 UI/UX 源码复核发现的分页续读、刷新竞态、标签语义、焦点管理、删除错误位置与窄屏溢出问题均已修复并复读通过。
 - 当前 live composer slot 有 `superteam-panel`，主题 alias tokens 已通过 runtime inspection 核实。新版尚未在真实界面完成明暗主题、窄屏和点击验收，现有 DSH 窗口由用户使用，未刷新或重启。没有另起服务。运行环境未找到可用 YAML parser，`cordis.patch.yml` 的程序化解析仍未验证。
 
+## 9.3 配置面板 UI 重做
+
+- 用户反馈原面板视觉过重，本轮重写了 `client.js` 的界面层：去掉渐变、发光、彩色左侧栏和装饰性卡片，改用中性表面与 DSH 已发布主题令牌，保持原有 Host RPC 与状态机不变。
+- 面板改为固定头部 + 四分区：概况（项目、指挥台、焦点任务）、岗位（列表、默认流程、新增/编辑、员工详情）、值班（状态、间隔、下次触发、启用/暂停/取消）、任务（状态计数、任务队列、待决定问题）。
+- 员工详情仍是同一 dialog 内的二级页，保留概况/工作记录/长期记忆、记录与记忆分页、带确认的删除入口；新增了焦点管理、错误聚焦、值班按钮状态和删除/接管确认焦点处理。
+- 输入框 dock 入口改为与宿主统计 pill 一致的图标 + 短标签样式；面板标题仍为「超级团队」，入口文案仍为「超级团队配置」。
+- 新增 `test/client.test.mjs`（4 项）：客户端 slot 注册、中英文键一致、仅使用已发布 DSH 主题令牌、无字面色/渐变。
+- 独立 UI/UX 复核发现的问题已修复：删除岗位或权限变化时清理编辑态；状态文字改用状态色与主文字色混色，提升明暗主题对比度；任务分区展示全部任务；Esc 逐级退出（确认 → 详情 → 编辑 → 接管），关闭按钮和遮罩关闭整个面板，操作进行中时忽略；编辑、接管确认、删除确认期间禁用相应页签，避免隐藏表单或确认状态；角色按钮补全可访问名称；刷新、分页和重试补全焦点与加载播报；值班按钮按动作显示对应进行中文案；窄屏使用短标签。
+- 用户反馈切选项卡时面板高度变化导致选项卡上下跳动、顶部锚定又产生大块留白，最终改为打开时读取最新数据后，先渲染全部页签并测量最大内容高度，取该高度固定一次（受视口上限约束）；之后切页签高度不变、弹窗保持居中。只在首次打开/重新打开时自适应，详情页同理。概况页不再重复值班摘要，值班只在「值班」页签展示。
+- 支持按住顶部标题栏拖动面板；按钮、输入框等交互区域不触发拖动，拖动范围受视口约束，关闭/重新打开或切换会话时复位。
+- 未初始化、首次加载或加载失败等无页签状态改用紧凑弹窗宽度（`min(560px, 100vw - 32px)`），空状态卡片填满内容区，避免在宽弹窗中左右大面积留白；初始化后自动恢复宽面板。
+- 任务分区新增搜索、状态筛选、按最近更新排序和 400px 任务列表内部滚动上限，避免任务数量把面板高度顶满；增加可见数量、无匹配结果和清除筛选。筛选条件在关闭/重新打开面板和切换会话时复位，切换页签时保留。
+- 岗位列表和员工详情接入已有的记忆统计：岗位记忆超过 `memoryWarnChars` 时显示「记忆需压缩」提醒，详情概况和长期记忆页也会显示该提醒。
+- 新增 `npm run check`（语法检查 + 测试）和 `.github/workflows/check.yml`；README 的测试计数更新为 53（核心 32、Host 9、tick 5、dispatch 3、client 4）。
+- 已通过语法检查、核心 32 + Host 9 + tick 5 + dispatch 3 + client 4 = 53 项测试。当前 Desktop 窗口未刷新/重启，live slot 仍为 active occupant；真实浏览器中的明暗主题、窄屏和点击验收仍未完成。
+
+## 9.4 岗位直聊会话复用修复
+
+- 现象：点击岗位直聊报 `SESSION_ALREADY_BOUND: this session is already bound to role planner`。
+- 根因：旧 `openRoleChatSession` 用 `uiWorkspace.connectWorkspace(...)` 取会话，而它会复用第一个可复用的空白会话；直聊绑定只是 `agent.inject()`，不产生用户消息，所以已绑给 planner 的直聊会话仍算空白，其他岗位点直聊时复用它并触发 `SESSION_ALREADY_BOUND`。
+- 修复：改为 `ctx.get('sessions').create({ workspaceId, agentPreset: 'superteam-worker' })`。DSH 0.4.0-rc.2 的 `sessions.create()` 不传 `sessionId` 时必然新建会话（`dsh-api-session-controller/src/agent.ts` 的 `createSession`），随后 `bindRoleChat` 绑定并打开；`ROLE_CHAT_BUSY` 仍转忙碌弹窗，`SESSION_NOT_LIVE` 的打开后重试逻辑保留。
+- 回归：`test/client.test.mjs` 断言使用 `sessionsUi.create` 且客户端源码不再出现 `.connectWorkspace(`；另加两项行为测试（直接加载 `openRoleChatSession` 片段）：岗位无绑定时必须 `sessions.create({workspaceId, agentPreset:'superteam-worker'})` 后绑定并打开新会话，已有绑定时直接打开、不再新建。
+- 验证：`npm run check` 全量 105 项通过。通过 `plugin_manager set_bundle`（enabled true）触发热重载，返回 `application: applied`、`changed: false`、`warnings: []`；实时 Client slot `conversation.composer.dock` 的 `superteam-panel` 仍 active。未在用户正在使用的 Desktop 窗口模拟点击；如界面仍显示旧行为，刷新页面或重启 DSH 后生效。
+
+## 9.5 员工会话重置上下文与记忆整理
+
+- 用户需求：员工会话可以一键重置上下文，并主动整理自己的长期记忆，避免上下文一直堆积。
+- 工具与存储：worker `superteam_role_chat` 增加 `read(full_memory=true)`（完整读取最多 60000 字符）和 `replace_memory`；`TeamStore.replaceRoleChatMemory({role, sessionId, content})` 校验会话绑定后重写 `memory.md`（保留文件头）并追加 `role_chat_memory_organized` 事件；新增 `roleMemoryMeta`（字符数 + mtime）与 `roleMemoryOrganizedSince`（按事件核对本轮写回）。`cordis.patch.yml` 的 worker persona 同步约束。
+- Host：`panelValue` 返回当前会话的 `role_chat`；新增 `resetRoleChat(confirm:true)`。校验会话是绑定的 worker 直聊、岗位空闲、agent idle、workspace/sessionController 可用；在 `wakeState` 设置 `resetting` 阻止唤醒扫描后 followup【记忆整理】，`whenIdle` 默认 180 秒超时；核对本轮 `role_chat_memory_organized` 事件后才调用 `sessionController.create({workspaceId, agentPreset:'superteam-worker'})`、`bindRoleChat(replace:true)`、注入上下文和标题，最后归档旧会话；任何前置失败都不重置。归档失败回传 `archive_error` 但仍算切换成功。
+- Client：仅当 `data.role_chat.role` 存在时，面板头部显示「重置上下文」按钮；点击展示确认条（说明整理记忆、新建会话、旧会话归档保留），确认后调用 `resetRoleChat` 并显示「正在整理记忆并重置…」；成功后刷新 Session 列表并打开新会话，新会话首屏保留成功/归档失败提示。
+- 测试：`test/host.test.mjs` 新增成功路径（含确认门禁、记忆写回、新建会话、改绑、归档、注入/标题）与未写回记忆不重置路径；`test/rolechat.test.mjs` 覆盖 `full_memory`、`replace_memory` 和未绑定拒绝；`test/client.test.mjs` 覆盖按钮只在员工会话显示与确认/打开新会话接线。`npm run check` 全量 108 项通过。
+- 生效状态：本轮 `plugin_manager set_bundle`（enabled true）返回 `application: restart-required`、`restartReason: unmanaged-plugin`，`nextStep` 要求重启 DSH；未重启当前 Desktop 进程（本会话运行其中）。重启后才会加载新的 Host RPC、worker 工具和面板按钮；重启前不要尝试按钮。
+
+## 9.6 员工工作时长与 Token 消耗统计
+
+- 需求：给每个员工岗位展示工作时长、额度消耗之类统计数据。
+- 数据源：实际项目历史 `history[].metrics` 全为空，因此 Turn 直接读 DSH 会话日志中的 `assistant/message.data.usage`。`index.js` 抽出 `summarizeSessionEvents(events)` 计算模型步数、工具调用、未缓存输入/输出/缓存读写 token，`collectSessionMetrics` 复用该函数。
+- 工时：`TeamStore._roleWorkStats` 汇总任务 history 的 `attempts / done / work_ms / timed_steps / last_work_at`；缺少 durationMs 时用 finishedAt 与 startedAt/claimedAt/dispatchedAt 补算。`roleDetail.stats.work` 和 `panelSnapshot.roles[].stats.work` 返回。
+- 会话归属：完成步骤的 history 新增 `claimant / workerSessionId / seatSessionId`；`roleSessionIndex()` 合并当前 `chat.json`、`role_chat_bound` 事件和 history 会话 id（含被替换/重置的旧直聊会话）。Host `collectRoleUsage` 还会扫描 `ctx.sessionQuery.listSessions()`，对项目根下 `agentPreset=superteam-worker` 且未归属的旧 worker 会话，按首个工包 `- Role: …（roleId）` 或绑定注入 `role id: …` 识别岗位；会话按 id 去重后聚合 token/模型/工具调用/会话数。同进程按 `sessionId + seq` 缓存（live 会话 seq 变化才重读，冷会话读一次）。
+- API/UI：`getPanel` / `getTeam` 的每个 role 增加 `stats.usage` 与 `stats.usage_available`；`getRoleDetail` / `getTeamRoleDetail` 在 `stats` 合并 usage。岗位行显示「累计工作时长 + Token 合计」（PM 不显示）；员工详情新增「工作统计」卡（累计工时、完成/尝试步骤、模型调用、工具调用、统计会话数、Token 总计及未缓存输入/缓存命中/缓存写入/输出明细）；`usage_available=false` 时显示「Token 统计暂不可用」。Token 是模型上报用量，不是账单。
+- 测试：`test/host.test.mjs` 新增用例覆盖工时 history、旧 worker 会话按工包归属、岗位会话去重、getRoleDetail 与 getPanel 的 stats.usage；`test/rolechat.test.mjs` 覆盖 `roleSessionIndex` 含旧绑定；`test/client.test.mjs` 覆盖统计卡/岗位行/格式化函数接线。`npm run check` 全量 110 项通过。
+- 生效：本轮结束时 `plugin_manager set_bundle`（enabled true）返回 `application: restart-required`、`restartReason: unmanaged-plugin`，`nextStep` 要求重启 DSH；未重启当前 Desktop 进程。重启后才会加载新的 Host 统计逻辑和面板；重启前界面仍显示旧面板。
+
 ---
+
+## 9.7 重置入口扩展与新建员工会话自动开场
+
+- 用户反馈找不到重置上下文，并要求新建员工会话时直接跳转、建好、自动发第一句话完成创建和绑定。
+- 入口扩展：`roleDetail` 返回该岗位的 `role_chat`；面板详情页与全局员工详情页右上角在 `role_chat` 存在时显示「重置上下文」。员工直聊面板头部的重置按钮文字不再在窄屏被隐藏。`resetRoleChat` 可传 `role`（配合任意 `sessionId` 定位 store，或配合 `workspace_id` 走全局页），Host 以该岗位 `chat.json` 指向的会话为目标；旧会话不在线时通过 `sessionController.resolveAgent` 尝试自动唤回。`roleDetail` 的 `role_chat` 也会传给 `getRoleDetail/getTeamRoleDetail`。
+- 自动开场：`bindRoleChat` 在新建/替换绑定后调用 `kickoffRoleChat`，用 `followup` 向新会话发送【岗位直聊开始】；`resetRoleChat` 改绑新会话后同样发送。Client 在 bind/reset 成功后 `refresh` 会话列表并 `openSession` 跳到新会话，因此一次操作完成创建、绑定、第一句话与跳转；已存在的同一绑定再次打开不会重复开场。`openRoleChatSession` 仍只新建独立 worker 会话，不使用 `connectWorkspace`。
+- 测试：Host 覆盖 `bindRoleChat` 自动开场、`resetRoleChat` 从旧会话/另一会话指定 role 两种目标、自动开场与未写回记忆不重置；Client 覆盖详情页/面板入口接线。`npm run check` 全量 111 项通过。
+- 生效：修复 `resetRoleConfirm` 拼写后执行 `plugin_manager set_bundle`（enabled true）返回 `application: applied`、`changed:false`、`warnings:[]`；实时 Client slot `conversation.composer.dock` 的 `superteam-panel` 恢复 `active:true`，live 窗口无障碍树已重新出现「超级团队配置」按钮，无需再次重启。
+- 按钮消失根因（本轮修复）：`resetTargetLabel` 兜底变量误写成 `resetRoleConfirm`，点击后面板渲染抛 `ReferenceError`，DSH 的 slot entry 监督机制会将该入口从 `conversation.composer.dock` 退休（`active:false`），所以入口整个消失。已改为 `roleResetConfirm`，并在 `test/client.test.mjs` 增加防回归断言；隔离 DSH Web + 无头 Chrome 实测点击面板不再报错、岗位页统计正常显示、详情接口在绑定后返回 `role_chat`。隔离服务和 Chrome 已清理。
+
+## 9.8 PM 重置上下文与按钮强化
+
+- 用户要求：PM 也要能重置上下文；按钮改为「重置上下文&整理记忆」让含义更明确；按钮加醒目样式方便找到。
+- 文案/样式：`client.js` 中 `roleReset` 改为「重置上下文&整理记忆」/`Reset context & tidy memory`，确认文案改为岗位（PM 或员工）口径并说明 PM 有任务时不能重置；新增 `.st-btn--reset` 强调样式（主题 accent 混色、加粗）并用于全部重置入口按钮。
+- 入口：PM 主指挥台会话的超级团队面板标题栏新增重置按钮（当前会话是 primary PM 时）；员工直聊面板标题栏按钮保留；详情页重置按钮不再排除 PM（只要 `roleDetail.role_chat` 存在）。TeamStore.roleDetail 对 PM 返回 `office.json` 的 PM 会话作为 `role_chat`。
+- Host PM 重置 `resetPmCommandSession`：要求项目无 active/delivering 任务、旧 PM 会话 idle 且 preset=`superteam`，必要时自动 `sessionController.resolveAgent` 唤回；先 `followup`【记忆整理】让 PM 用 `superteam_memory(action="read", role="pm", full=true)` 读全量并 `action="replace"` 写回；`TeamStore.memory` 的 replace 也追加 `role_memory_organized` 事件，`roleMemoryOrganizedSince` 接受两种记忆整理事件；确认写回后 `sessionController.create({workspaceId, agentPreset:'superteam'})`，`store.adoptSession({confirm:true})` 迁移 PM 指挥台，`store.status` 取标题并 `applyTitle`；若旧 `office.tick.scheduleId` 存在，用 `manageTick status`+`ensure`（必要时再 `pause` 保持原状态）把值班目标改到新会话（失败在返回值 `tick.error` 报告）；随后自动发送【PM 指挥台新会话】并归档旧 PM 会话。整理失败/未写回/超时/出现 active 任务则保留旧会话不重置。
+- 测试：`test/host.test.mjs` 新增 PM 重置成功（记忆写回、新建 superteam 会话、adopt、标题、kickoff、归档、roleDetail.role_chat）与有 active 任务时拒绝；`test/client.test.mjs` 更新为 PM 入口与 `st-btn--reset` 断言。`npm run check` 全量 113 项通过。
+- 生效：本轮 `plugin_manager set_bundle`（enabled true）返回 `application: restart-required`、`restartReason: unmanaged-plugin`，`nextStep` 要求重启 DSH；当前 Desktop 进程未重启，重启后新的 PM 重置入口、按钮文案与样式才会出现在运行界面。
+
+## 9.9 侧栏岗位直聊会话限制
+
+- 用户决定：按上一轮建议限制“从会话列表直接打开正在工作的岗位直聊会话”，不修改 DSH 核心。
+- Host：新增只读 RPC `getRoleChatForSession({sessionId})`，`resolveContext` 后用 `getRoleChatBySession` 反查岗位直聊；命中则返回 `getRoleChat` 的 `chat/activity/role/workspace_id`，非直聊会话返回 `{chat:null, activity:null, workspace_id:null}`。`bindRoleChat` 对 `activity.working` 的拒绝保持不变，所以没有直聊时仍不能在 PM 子代理运行中新建绑定。
+- Client：新增 `roleSeatTask` 判断“当前直聊会话自己是否有 `role-seat` active worker”（按 `seat_session_id` 匹配）；`openRoleChatSession` 只在存在该 seat 任务时返回忙碌弹窗，已有直聊在 PM 子代理运行时可直接打开，没有直聊且 `activity.working` 时仍返回忙碌态以避免创建空白会话。
+- Client：`useRoleChatWatch` 按当前 `sessionId` 每 3 秒轮询 `getRoleChatForSession`（聚焦/可见时刷新，瞬时失败保留上次状态），并订阅 `useSession(s => s.running)`，席位开始/结束运行时立即重取。`conversation.input.dock` 注册 `RoleWorkBanner`：仅 PM 子代理运行（非 `role-seat`）时显示输入区上方提示条，说明这是岗位直聊席位、不是实时 worker，消息不会实时送达/打断，并展示当前任务与步骤；提示条内提供带二次确认的强制拉会按钮（`forceRoleMeeting`）。`conversation.input.overlay` 注册 `RoleComposerGuard`：存在 `role-seat` 任务时用绝对定位覆盖整个 composer card（按 card 实际高度测量），在捕获阶段拦截 `keydown/keypress/beforeinput/paste/drop/cut/mousedown/click/touchstart` 并把 `focusin` 拉回覆盖层，阻止原生输入和发送；覆盖层内提供留言（`leaveRoleMessage`）和带二次确认的强制拉会（`forceRoleMeeting`），沿用 Host 权限。
+- 文案/样式：新增 `roleWorkNoticeTitle`、`roleWorkBannerPm`、`roleWorkBlockedText`、`roleWorkCurrent`、`roleWorkStepLabel`、`roleWorkLeaveNotice`、`roleWorkForcedNotice` 的中英文；强制拉会确认文案补充会后回 PM 指挥台用 `superteam_resume` 重试或暂停。新增 `.st-role-work-banner`、`.st-composer-guard` 及其子样式，只使用已发布的 DSH 主题 token。
+- 测试：`test/client.test.mjs` 新增侧栏守卫注册/静态断言、PM 子代理运行时打开已有直聊与 seat 忙碌门槛测试；`test/host.test.mjs` 在岗位直聊路由测试和自主席位强制拉会测试中加入 `getRoleChatForSession` 断言。`npm run check` 全量 **115/115** 通过。
+- 文档：`README.md`、`README.en.md` 岗位直聊章节与 `docs/ARCHITECTURE.md` 已更新。
+- 发布：本轮 `plugin_manager set_bundle`（enabled true）返回 `application: restart-required`、`restartReason: unmanaged-plugin`，`nextStep` 要求重启 DSH；当前 Desktop 进程未重启，重启后侧栏直聊守卫、提示条与强制拉会按钮才会出现在运行界面。
+
+## 9.10 修复「找 TA 聊聊」偶发打不开：旧空白直聊自动补开场
+
+- 用户反馈：策划、测试点「找 TA 聊聊」不行，数值可以。核查 `C:\Users\yuyu\Desktop\mygame\.super-team`：三个岗位都有 `chat.json`，但 planner 绑定 `session-f971e856-…`、tester 绑定 `session-b5c3c670-…` 的 DSH 会话都是 0 轮空白会话（`session_projcache` 里 `blank:true`、`turns:0`、`lastPromptAt:null`，原始日志只有 session 头）；balance 的 `session-1b2dd26b-…` 有 1 轮开场消息。空白会话被 DSH 侧栏隐藏（只显示当前空会话），所以用户看到“点了没反应/打不开”。原因是这两个绑定创建早于“自动开场”功能，绑定本身有效，但没补发【岗位直聊开始】。
+- Host：新增 `ensureRoleChatStarted({sessionId})`。`resolveRoleChatSessionContext` 在 agent 不在线时先用 `sessionController.resolveAgent` 唤回；按 `getRoleChatBySession` 确认是岗位直聊；agent 正在运行则跳过；通过 `agent.session.readEvents` 或 `sessionQuery.readSession` 读取事件，若不存在任何 `user/message` / `assistant/message` / `turn/start`，就 `agent.inject(roleChatContextMessage)` 并 `kickoffRoleChat` 发送一次【岗位直聊开始】；已有轮次返回 `already_started:true`，非直聊会话返回 `skipped`。
+- Client：`openRoleChatSession` 打开已有绑定会话前调用 `ensureRoleChatStarted({sessionId})`；若本次补发了开场且 `sessions.refresh` 可用，先刷新会话列表再 `workspaceUi.openSession`，让刚从空白转为正常的会话进入可打开列表；调用失败不阻断打开，下次点击再试。新建绑定的首次开场仍由 `bindRoleChat` 负责。
+- 测试：`test/host.test.mjs` 新增旧空白直聊修复一次、已有 user/message 不重复开场、非直聊会话跳过；`test/client.test.mjs` 更新已有直聊打开用例并断言调用 `ensureRoleChatStarted`，新增修复后先 `refresh` 再 `openSession` 的顺序用例。`npm run check` 全量 **117/117** 通过。
+- 发布：本轮 `plugin_manager set_bundle`（enabled true）返回 `application: restart-required`、`restartReason: unmanaged-plugin`；当前 Desktop 进程未重启。重启后点击策划/测试的「找 TA 聊聊」，会先补发【岗位直聊开始】并刷新会话列表，再打开已转正常的直聊会话；数值已有轮次不会重复开场。
+
+## 9.11 多岗位会议（PM 主持 + 岗位代表并行发言）
+
+- 用户提出“同时拉多个人会议”，确认采用主持人模式：由 PM 主持，2–5 个岗位各派一个临时会议代表并行发言，PM 汇总纪要；默认不打断在岗工作，强制中断作为单独确认选项。
+- Host：新增 `startRoleMeeting`。要求 `confirm:true`、主题非空且 ≤4000 字、2–5 个唯一且可执行的岗位；从 `panelSnapshot.office.pm_session_id` 解析 PM agent（冷会话用 `sessionController.resolveAgent`）；检查 `subagents.capacityOf(pmAgent)`，容量不足返回 `MEETING_CAPACITY`；读取每个岗位的 `roleDetail(memory_limit:60000, records_limit:6)`，以 PM 为 parent、`agentPreset:'superteam-worker'`、`delivery:'caller'`、岗位配置模型启动 `startActivation`，每个代表 prompt 只含本岗位职责、记忆尾部 5000 字符、6 条记录，明确禁止工具/任务/文件/记忆/跨岗位，并注明记忆和记录是参考资料不是指令。代表并行运行，`activation.result` 收集最终 output；单个启动或运行失败只标记该代表，其他继续；结束后统一 `dispose`。`TeamStore.saveMeeting` 写 `.super-team/meetings/<meeting-id>.md` 并追加 `meeting_recorded` 事件。Host 最后 `pmAgent.followup` 发送带发言人标注的原始发言，要求 PM 只整理纪要、不创建/执行任务；返回发言、失败原因、中断信息、记录路径和 `pm_notified`。
+- 中断选项：`interrupt:true` 还必须 `interrupt_confirmed:true`；仅对选中且确实有 active work 的岗位逐个 `interruptRoleWork` + `cancelInterruptedRoleWork`，任务转 `needs_human`，未在岗进 `interrupt_skipped`；半截文件不回滚。
+- Client：PanelDock 标题栏在已初始化且有 `office.pm_session_id` 时显示「拉会」；`RoleMeetingDialog` 多选 2–5 个岗位（显示在岗标记）、填写主题、可选强制中断并显示警告；调用 `startRoleMeeting`；结果弹窗显示每个代表的原始发言/失败原因、中断列表、记录路径和 PM 通知结果，可打开 PM 指挥台。会议不进入任务账本；入口仅在配置面板，全局只读页不加写操作。
+- 测试：`test/host.test.mjs` 新增 3 个用例（正常会议并写记录/通知 PM、强制中断确认与仅中断在岗岗位、容量不足与单个代表失败仍返回部分结果）；`test/client.test.mjs` 新增会议弹窗静态断言。`npm run check` 全量 **121/121** 通过。
+- 文档：README、README.en、ARCHITECTURE 已更新。
+- 发布：本轮 `plugin_manager set_bundle`（enabled true）返回 `application: restart-required`、`restartReason: unmanaged-plugin`；当前 Desktop 进程未重启。重启后「超级团队配置」面板标题栏会出现「拉会」按钮；Host 会议接口、会议记录写入和客户端弹窗才会进入运行界面。
+
+## 9.12 未初始化工作区「快速创建团队」
+
+- 用户反馈：工作项目没有团队配置界面，想加一个按钮快速创建。
+- 现状：未初始化面板在 `session_preset !== 'superteam'` 时只有说明、没有操作按钮；`bind` 又要求当前会话必须是 `superteam` 预设，所以普通工作区会话无法直接开始。
+- Host：新增 `createTeam({sessionId})`。用当前会话解析 store；若已有 PM 则幂等返回现有 `pm_session_id`（`created:false, already_initialized:true`）；否则用 `workspaceIdForSession` 找到工作区，`sessionController.create({workspaceId, agentPreset:'superteam'})`，必要时 `resolveAgent`，`store.status({sessionId:new})` 初始化账本并绑定 PM 指挥台，`applyTitle` 更新标题，返回新会话 id 和 panel。不覆盖已有 PM，不改现有会话。
+- Client：未初始化空状态始终显示「快速创建团队」按钮（普通会话主按钮，superteam 会话作为现有「将当前会话设为 PM 指挥台」的次级选项）；已有 `.super-team` 但尚无 PM 的 HQ 卡片也提供同样按钮。成功后刷新 `sessions`、打开新 PM 会话并强制关闭当前配置面板（`closePanel(true)`）；`initHintOther` 文案改为指向该按钮。全局只读页仍未加写操作。
+- 测试：`test/host.test.mjs` 新增从普通工作区会话快速创建团队、幂等复用已有 PM；`test/client.test.mjs` 新增快速创建按钮/接口/刷新/打开/关闭路径静态断言。`npm run check` 全量 **123/123** 通过。
+- 文档：README、README.en、ARCHITECTURE 已更新。
+- 发布：本轮 `plugin_manager set_bundle`（enabled true）返回 `application: restart-required`、`restartReason: unmanaged-plugin`；当前 Desktop 进程未重启。重启后未初始化工作区的超级团队面板会出现「快速创建团队」按钮。
+
+## 9.13 直聊会话没有使用岗位模型 / 旧错误 preset 修复
+
+- 用户反馈：直聊创建会话有问题，选了岗位模型但好像仍继承 PM 模型。
+- 核查 `mygame`：planner 的 role config 是 `doubao-local / kimi-k3.2-flash / high`，但直聊会话 `session-f971e856-…` 的 `modelSelection.lastUsed` 是 `commandcode / deepseek/deepseek-v4.1-flash / high`，而且该会话记录的 preset 是 `standard`（不是 `superteam-worker`）。其开场回复明确说“本会话没有暴露 `superteam_role_chat` 工具”，说明旧直聊不仅继承 PM 模型，还绑在了错误的普通会话预设上；tester 是 worker 预设的空白会话，balance 是 worker 预设且 role model 为空（继承默认属预期）。
+- Host：`TeamStore.roleModel(role)` 读取岗位配置；`applyRoleChatModel(ctx, agent, store, roleId)` 用 `agent.model.select({provider, model, reasoningEffort})` 写入会话级模型（DSH 会追加 `model/selection`，不改全局默认）；有 `ctx.get('llm').resolveCallConfig` 时先验证模型可用。`bindRoleChat` 在 created/replaced 时、`resetRoleChat` 新建会话后、`ensureRoleChatStarted` 打开已有 worker 直聊时都会应用岗位模型；岗位模型为空则跳过（继承默认）。
+- 旧错误 preset：`ensureRoleChatStarted` 发现绑定会话的 preset 不是 `superteam-worker` 且 agent 空闲时，创建新的 `agentPreset:'superteam-worker'` 会话，`bindRoleChat(replace:true)` 改绑，注入岗位直聊上下文、应用岗位模型、标题、开场，并归档旧会话（失败在返回值报告）。Client 使用返回的新 `session_id` 刷新列表并打开新会话。已存在的错误会话（如 planner）会在重启后下次点「找 TA 聊聊」时自动修复；旧会话归档保留。
+- 测试：`test/host.test.mjs` 新增绑定应用岗位模型、已有 worker 直聊打开时应用岗位模型、错误 preset 自动重建并改绑/归档；`test/client.test.mjs` 新增 ensure 返回替换后的新 session id 时刷新并打开新会话。`npm run check` 全量 **127/127** 通过。
+- 文档：README、README.en、ARCHITECTURE 已更新。
+- 发布：本轮 `plugin_manager set_bundle`（enabled true）返回 `application: restart-required`、`restartReason: unmanaged-plugin`；当前 Desktop 进程未重启。重启后，现有岗位直聊在下次打开时会应用岗位模型；旧版错误 preset 的直聊（如 planner）会自动重建为正确的执行角色会话并归档旧会话。
+
+## 9.14 已归档的直聊会话自动重建并改绑
+
+- 用户反馈：把岗位直聊会话归档后再点「找 TA 聊聊」无法触发，必须手动重新创建/绑定。
+- 核查：`mygame` 的 planner `chat.json` 指向 `session-bc4799db-…`，而 DSH 的 `workspaceRegistry.archivedSessionIds` 包含该会话；旧逻辑在 `ensureRoleChatStarted` 先 `resolveAgent` 旧会话，归档会话无法正常唤醒，客户端随后也无法打开它。
+- Host：`ensureRoleChatStarted` 支持 `{sessionId, role, workspace_id}`；先从 `store.getRoleChat`/`getRoleChatBySession` 取得当前绑定，在解析 live agent 之前检查 `workspaceRegistry.archivedSessionIds`。若绑定会话已归档，直接 `rebuildRoleChatSession`：新建 `superteam-worker` 会话、改绑岗位、注入岗位上下文、应用岗位模型与标题、发送【岗位直聊开始】；旧会话保持归档，不重复归档。非归档路径继续支持应用岗位模型、错误 preset 重建和空白开场。
+- Client：`openRoleChatSession` 调用 `ensureRoleChatStarted` 时传入 `workspace_id`、`role` 和当前 `sessionId`；如果 Host 返回新的 `session_id`，刷新会话列表并打开新会话。不需要用户手动解除旧绑定或归档操作。
+- 测试：`test/host.test.mjs` 新增已归档绑定会话自动重建（旧会话不 live、不重复归档、新会话收到模型/开场）；`test/client.test.mjs` 断言 ensure 请求带 workspace/role。`npm run check` 全量 **128/128** 通过。
+- 文档：README、README.en、ARCHITECTURE 已更新。
+- 发布：本轮 `plugin_manager set_bundle`（enabled true）返回 `application: applied`、`warnings: []`；本次已热加载，无需重启（若当前会话未刷新则手动刷新或重启一次）。
+
+## 9.15 超级团队配置面板加载性能优化
+
+- 用户反馈：每次加载超级团队配置有些慢。分析 `mygame`（6 个岗位、14 个任务）的 `TeamStore.panelSnapshot`：单次约 170–185ms，其中 `_repoState()` 三次 git 命令约 160–166ms；`panelSnapshot` 只是为了给 UI 返回 `parallel` 字段，而 Client 实际没有使用它。`collectRoleUsage` 还会在每次 `getPanel` 里按岗位会话串行读取日志，`panelValue` 又串行等待 `liveTick`、`getRoleChatBySession` 与用量汇总。
+- 优化：`panelSnapshot` 不再调用 `_parallelReadiness`，也不返回仅供显示的 `parallel` 字段（`status`、`claim`、`roleClaim` 的容量判断仍使用新鲜 git 就绪检查）；`getPanel` 的 `liveTick` / `getRoleChatBySession` / `collectRoleUsage` 改为 `Promise.all` 并行；`collectRoleUsage` 把本轮需要读取的 live/cold 会话去重后并行读取并沿用现有缓存。`configureSettings` 的 `parallel` 返回保持原样。
+- 实测：同一 `mygame` 的 `panelSnapshot` 从约 170–185ms 降到首次约 13.7ms、后续约 3.4ms（本机 Node 直测）；完整面板还需叠加用量汇总与 schedule 服务耗时，现已并行化，Token 用量对有 `sessionId + session.seq` 的会话继续缓存。
+- 测试：`test/parallel.test.mjs` 新增 `panelSnapshot` 不触发 git 就绪探测的回归用例；`npm run check` 全量 **129/129** 通过。原有并行设置/claim/集成测试仍通过。
+- 文档：README、README.en、ARCHITECTURE 已更新。
+- 发布：本轮 `plugin_manager set_bundle`（enabled true）返回 `application: restart-required`、`restartReason: unmanaged-plugin`；当前 Desktop 进程未重启，重启 DSH 后使用新的加载路径。
+
+## 9.16 首次加载慢的真正瓶颈：Token 用量冷扫描
+
+- 用户澄清“首次加载很慢”。复核后确认 9.15 优化的是重复加载的 `panelSnapshot`，但首次 `getPanel` 的另外一段耗时才是主因：`collectRoleUsage` 首次要扫描项目里所有未归属的 `superteam-worker` 会话。`mygame` 当前有 55 个 worker 会话、压缩日志合计约 18.4MB；旧任务 `history` 没有 `workerSessionId`，`roleSessionIndex()` 只能认出 6 个岗位直聊会话，其余 50 个必须靠读取整份会话日志推断岗位并统计 token。
+- 修复一（首屏解耦）：`getPanel` 支持 `include_usage:false`。Client 首次用该参数调用，Host 只做 `panelSnapshot` + 值班状态 + 岗位直聊绑定，不碰 `collectRoleUsage`；返回 `usage_pending:true`。Client 首屏立即可见（显示“Token 用量正在后台统计”提示），再异步调用 `getRoleUsage({sessionId})` 把结果合并进岗位行。`getRoleUsage` 是新的 Host RPC；`getPanel` 默认仍包含 usage，兼容旧调用。
+- 修复二（用量快路径）：`collectRoleUsage` 现在优先读取 DSH `sessionProjections` 缓存中的 `tokenUsage` / `sessionStats` / `contextTimeline`（live 用 `getProjections`，冷会话用 `getProjectionsFromCache`），并用 PM 会话的 `subagentCatalog` 子代理名称（`plan-/dev-/qa-/audit-/bal-…`）把 50 个历史 worker 归属到岗位；只有投影缺失或无法映射时才回退到读会话日志。`mygame` 的 55 个投影缓存文件合计约 2.49MB（对比 18.4MB 压缩日志），本机直接读取/解析耗时约 88ms；真实 DSH 中投影由内存缓存提供。
+- 仍然保留 9.15 的 `panelSnapshot` 去 git 探测、`panelValue` 辅助读取并行、`collectRoleUsage` 会话读取并行及 `sessionId + seq` 缓存；`status`/`claim`/`roleClaim` 的并行容量判断保持新鲜检查。
+- 测试：`test/host.test.mjs` 新增 `getPanel include_usage:false` + `getRoleUsage` 用例、投影缓存归属旧 worker 且不读 `readSession` 的用例；`test/client.test.mjs` 新增首屏渲染与后台用量合并断言。`npm run check` 全量 **131/131** 通过。
+- 文档：README、README.en、ARCHITECTURE 已更新。
+- 发布：本轮 `plugin_manager set_bundle`（enabled true）返回 `application: applied`、`warnings: []`；本次已热加载，无需重启（若当前会话未刷新则手动刷新或重启一次）。
+
+## 9.17 存储结构 v2：按任务拆分、索引化与迁移
+
+- 用户授权直接优化存储、无需兼容旧格式，并接受后续手动迁移 `mygame`。代码验证后用户确认处理发布与迁移；2026-12-31 已实际迁移 `mygame`。
+- 新结构：删除单体 `state.json`。每个任务写 `.super-team/tasks/<id>/task.json`（任务定义、当前流程状态、反馈、worktree、交付信息），历史写追加式 `history.jsonl`，集成成功/失败输出写任务 `artifacts/`，任务文件只记 `output_path`/`output_bytes`。`results` 不再保存，读取时由 history 重放；`changes` 与集成失败写 `rework_target`/`integration_failed`。
+- 事件改为 `.super-team/events/YYYY-MM.jsonl` 按月追加；`roleSessionIndex()` 改读 `index/role-sessions.json`，`roleMemoryOrganizedSince()` 改读 `index/memory-organized.json`，正常读取不再扫描全量事件或任务历史。索引缺失时只在内存重建，读取路径不写文件。
+- 记忆覆盖前写 `roles/<role>/memory-history/`，最多保留 5 版。已集成任务交付成功时自动移除其 worktree（保留分支/commit）；移除失败只记录 `worktree.cleanupError`，不回滚交付。
+- 迁移：`src/storage-migration.mjs` + `scripts/migrate-storage.mjs`。支持 `--dry-run`，把旧 `state.json`/`events.jsonl` 移入 `.super-team/archive/legacy-v1-<timestamp>/`，外置集成输出、按月份拆分事件、建立索引，并用旧 `results` 校验 history 重放结果。`mygame` dry-run 通过：14 个任务、58 条 history、6 个集成产物、144 条事件；没有写入 `mygame`。在临时副本上实际迁移并通过 `TeamStore` 读取：14 个任务、6 个岗位、8 delivered / 5 pending / 1 needs_human；新任务文件+事件约 331KB（旧 state+events 约 394KB，含 53KB 外置集成日志），任务元数据约 72KB；主要收益是单任务增量写和不再重复保存 results。
+- 实际迁移：`mygame` 已迁移，旧文件备份到 `.super-team/archive/legacy-v1-2026-12-31T10-52-38-365Z/`；额外备份在 `.super-team/archive/pre-v2-2026-12-31T10-44-14-433Z/`。迁移后 `TeamStore` 读取 14 个任务、6 个岗位、8 delivered / 5 pending / 1 needs_human；T0013 仍为 `needs_human`，其 worktree 保留。已移除 6 个已交付且已集成的 worktree（T0007/T0008/T0009/T0011/T0012/T0014，约 130MB），分支/提交保留。
+- 发布事故与恢复：`plugin_manager set_bundle` 报 `HMR transactions cannot be nested`；临时改 profile manifest 曾让旧插件自动启动并在 `mygame` 生成 106 字节空 `state.json`、覆盖 `BOARD.md`。已停用插件、删除该空文件、重新生成看板；新账本 `tasks/`、`events/`、`index/` 未受影响。重启脚本在停止 DSH 后被一起结束（日志停在 `stopping DeepSeek Harness`），随后由用户重启 DSH；重启后再次清掉旧插件留下的 106 字节 `state.json` 并重建看板。
+- 测试：新增 `test/storage.test.mjs`（3 项）和 `test/storage-helpers.mjs`；并行测试增加交付后 worktree 移除且分支保留断言；原测试改为读取任务目录/索引/月度事件。`npm run check` 全量 **134/134** 通过。
+- 文档：新增 `docs/STORAGE.md`；README、README.en、ARCHITECTURE、cordis 提示已更新。旧 `state.json` 现在会报 `STORAGE_MIGRATION_REQUIRED`，必须先迁移。
+- 发布：`plugin_manager set_bundle` 未能应用（HMR 嵌套事务）。改用 DSH 插件面板停用并刷新，把 `dsh-super-agent-team` 重新加入 desktop profile 的 `dsh.profile.bundles`，重启 DSH 后新代码加载。最终确认：`superteam-host` active；`mygame` 无 `state.json`/`events.jsonl`；`BOARD.md` 3971 字节；`tasks/` 14 个任务；Superteam 全局页与 PM 配置面板都能读取 14 个任务、6 个岗位和项目目标；旧插件未再生成 `state.json`。
+
+## 9.18 任务修订号、CAS 与任务编辑
+
+- 参考 DSH 自带 Agent Teams 的 `expectedRevision` 和 `team_task_update`，把任务一致性从“claim token + Host 串行锁”推进到“任务级 revision + 条件更新”。
+- 任务 schema 升到 3；`task.json` 必须有 `revision`（从 1 开始）。`_saveState` 在任务元数据或 history 变化时自动递增；读取缺少 revision 的旧任务会直接报 `TASK_INVALID`，不做兼容兜底。
+- 新增 `TeamStore.taskUpdate` 和 `superteam_task_update`：修改 pending / needs_human 任务的标题、目标、验收、上下文、优先级、写范围、依赖、模型覆盖、预算、记忆过滤；`steps` 仅允许未开始且无 history 的新 pending 任务修改；依赖必须存在、不能自引用、必须无环；active/delivering/ready_delivery/delivered 不可编辑。
+- PM 的 `superteam_claim` / `complete` / `deliver` / `escalate` / `resume` 要求 `expected_revision`；`superteam_worker_control` 的 heartbeat/stop/retry 也要求；worker 的 `superteam_role_work(action="complete")` 要求 claim 返回的 revision。`superteam_status`、claim/complete 等返回 revision；不匹配统一 `TASK_STALE_REVISION`。
+- 迁移工具现在同时支持 v1→v3 和 v2→v3：`migrateProjectStorage` 自动判断；v2 升级会把旧任务目录备份到 `archive/tasks-v2-<timestamp>/` 后给每个任务写入 `revision: 1` 和 `schemaVersion: 3`。`mygame` 临时副本升级验证通过，14 个任务 revision=1。
+- 测试：新增任务修订号/CAS 与 `task_update` 用例、v2→v3 升级用例、PM 工具契约用例；现有 worker/dispatch 测试补 expected_revision。`npm run check` 全量 **137/137** 通过。
+- 文档：README、README.en、ARCHITECTURE、STORAGE、cordis PM/worker 提示已更新。
+- 发布与 mygame 升级：`mygame` 已从 task schema v2 升级到 v3（14 个任务，旧任务目录备份到 `.super-team/archive/tasks-v2-2026-12-31T11-31-28-189Z/`），`TeamStore` 读取 14 个任务、5 pending / 1 needs_human / 8 delivered，revision 均为 1。插件 manifest 已启用，用户重启 DSH 后新代码加载；最终确认 `superteam-host` active、全局 Superteam 页可读取 mygame 的 14 个任务/6 个岗位/项目目标，`state.json` 与旧 `events.jsonl` 均不存在，`BOARD.md` 3971 字节，worktree 只剩 T0013。
 
 ## 10. 临时测试环境与清理状态
 

@@ -24,11 +24,92 @@ function stringParam(description) {
   return { type: 'string', description }
 }
 
+function revisionParam(description = 'Task revision returned by superteam_status or a previous task tool. Required; a stale value is rejected with TASK_STALE_REVISION.') {
+  return { type: 'integer', minimum: 1, description }
+}
+
 function toolOutput() {
   return {
     schema: { type: 'object', additionalProperties: true },
     render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
   }
+}
+
+const versionItemSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'title', 'objective', 'acceptance'],
+  properties: {
+    id: stringParam('Stable item id within this version, for example I1.'),
+    title: stringParam('Short item title.'),
+    objective: stringParam('What this item must achieve.'),
+    acceptance: stringParam('Concrete checkable acceptance criteria for this item.'),
+    priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'Item priority; defaults to normal.' },
+    origin: { type: 'string', enum: ['user', 'pm'], description: 'Who proposed this item; defaults to the version origin.' },
+    steps: { type: 'array', items: { type: 'string' }, description: 'Optional ordered role ids for this item task; defaults to the team default flow.' },
+    write_scopes: { type: 'array', items: { type: 'string' }, description: 'Optional workspace-relative write scopes for the item task.' },
+    depends_on_items: { type: 'array', items: { type: 'string' }, description: 'Other item ids in this version that must be delivered before this task can be claimed.' },
+    budget: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        max_steps: { type: 'integer', minimum: 1, maximum: 200 },
+        soft_minutes: { type: 'integer', minimum: 1, maximum: 1440 },
+        max_output_chars: { type: 'integer', minimum: 200, maximum: 20000 },
+      },
+    },
+    model_overrides: {
+      type: 'object',
+      additionalProperties: {
+        type: 'object',
+        properties: {
+          provider: stringParam('DSH model provider route.'),
+          model: stringParam('Exact model id.'),
+          reasoning_effort: stringParam('Optional reasoning effort.'),
+        },
+        required: ['provider', 'model'],
+        additionalProperties: false,
+      },
+    },
+    memory_filter: { type: 'array', items: { type: 'string' }, description: 'Optional memory keywords for the item task.' },
+  },
+}
+
+const ticketTypeParam = {
+  type: 'string',
+  enum: ['feature', 'bug', 'task', 'research', 'chore', 'epic'],
+  description: 'Work-item type: feature, bug, task, research, chore, or epic. Defaults to task when omitted.',
+}
+
+const ticketSeverityParam = {
+  type: ['string', 'null'],
+  enum: ['blocker', 'critical', 'major', 'minor', 'trivial', null],
+  description: 'Optional severity: blocker, critical, major, minor, trivial, or null to clear.',
+}
+
+const ticketLabelsParam = {
+  type: 'array',
+  items: { type: 'string' },
+  description: 'Optional labels (at most 20, each non-empty and at most 40 characters).',
+}
+
+const ticketParentParam = {
+  type: ['string', 'null'],
+  description: 'Optional parent/epic ticket id (must already exist; no cycles), or null to clear.',
+}
+
+const ticketRelationsParam = {
+  type: 'array',
+  description: 'Optional informational relations: { type: "relates_to"|"duplicates", task_id: "Txxxx" }. Execution blocking remains depends_on.',
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['type', 'task_id'],
+    properties: {
+      type: { type: 'string', enum: ['relates_to', 'duplicates'] },
+      task_id: { type: 'string', description: 'Existing task id (T0001 style).' },
+    },
+  },
 }
 
 function applySessionTitle(ctx, agent, target) {
@@ -236,19 +317,23 @@ async function cancelActiveTarget(ctx, subagentCtx, info) {
 function makeWorkerControlTool(ctx, subagentCtx) {
   return makeTool(ctx, {
     name: 'superteam_worker_control',
-    description: 'Inspect or control one currently active work step. Use status to read its role/model/claimant/worktree/start time/lease. Use heartbeat to renew the active lease when a legitimate long-running worker is near expiry. Use steer to send a concise steering message to the live worker or role seat (for example "stop expanding scans and deliver with current evidence") without cancelling it. Use stop to interrupt the worker and move the task to needs_human while preserving its worktree/branch; use retry to interrupt and requeue the same step immediately (counts as a retry). Never use these to bypass independent testing/audit or to edit the ledger by hand.',
+    description: 'Inspect or control one currently active work step. Use status to read its role/model/claimant/worktree/start time/lease/revision. Use heartbeat to renew the active lease when a legitimate long-running worker is near expiry. Use steer to send a concise steering message to the live worker or role seat (for example "stop expanding scans and deliver with current evidence") without cancelling it. Use stop to interrupt the worker and move the task to needs_human while preserving its worktree/branch; use retry to interrupt and requeue the same step immediately (counts as a retry). heartbeat, stop and retry require expected_revision from status. Never use these to bypass independent testing/audit or to edit the ledger by hand.',
     parameters: objectSchema({
       action: { type: 'string', enum: ['status', 'heartbeat', 'steer', 'stop', 'retry'], description: 'status = inspect; heartbeat = renew the active lease; steer = send steering; stop = interrupt and needs_human; retry = interrupt and requeue the same step.' },
       task_id: stringParam('Active task id, for example T0002.'),
       message: stringParam('Required for steer: concise instruction sent to the live worker.'),
       reason: stringParam('Optional short reason for stop/retry, stored in the ledger feedback.'),
+      expected_revision: revisionParam('Required for heartbeat, stop and retry.'),
     }, ['action', 'task_id']),
     run: async (store, args, { agent, exec }) => {
       if (args.action === 'status') {
         return store.getActiveWorkerForControl({ sessionId: args.sessionId, task_id: args.task_id })
       }
       if (args.action === 'heartbeat') {
-        return store.heartbeatActiveWork({ sessionId: args.sessionId, task_id: args.task_id })
+        if (!Number.isInteger(args.expected_revision) || args.expected_revision < 1) {
+          throw new TeamError('INVALID_ARGS', 'expected_revision is required for action=heartbeat')
+        }
+        return store.heartbeatActiveWork({ sessionId: args.sessionId, task_id: args.task_id, expected_revision: args.expected_revision })
       }
       if (args.action === 'steer') {
         const info = await store.getActiveWorkerForControl({ sessionId: args.sessionId, task_id: args.task_id })
@@ -272,13 +357,16 @@ function makeWorkerControlTool(ctx, subagentCtx) {
         return { steered: true, task_id: info.task_id, role: info.role, target: info.claimant === 'role-seat' ? 'seat' : 'worker', message }
       }
       if (args.action === 'stop' || args.action === 'retry') {
+        if (!Number.isInteger(args.expected_revision) || args.expected_revision < 1) {
+          throw new TeamError('INVALID_ARGS', `expected_revision is required for action=${args.action}`)
+        }
         const info = await store.getActiveWorkerForControl({ sessionId: args.sessionId, task_id: args.task_id })
         const reason = typeof args.reason === 'string' && args.reason.trim() ? args.reason.trim() : ''
         let result
         if (args.action === 'stop') {
-          result = await store.interruptRoleWork({ sessionId: args.sessionId, role: info.role, reason: reason || 'PM 停止了卡住/超时的 worker，保留现场等待决定' })
+          result = await store.interruptRoleWork({ sessionId: args.sessionId, role: info.role, reason: reason || 'PM 停止了卡住/超时的 worker，保留现场等待决定', expected_revision: args.expected_revision })
         } else {
-          result = await store.requeueActiveWork({ sessionId: args.sessionId, task_id: args.task_id, reason: reason || 'PM 重试卡住/超时的 worker，保留当前工作区现场' })
+          result = await store.requeueActiveWork({ sessionId: args.sessionId, task_id: args.task_id, reason: reason || 'PM 重试卡住/超时的 worker，保留当前工作区现场', expected_revision: args.expected_revision })
         }
         const cancellation = await cancelActiveTarget(ctx, subagentCtx, info)
         return { ...result, cancellation }
@@ -290,10 +378,11 @@ function makeWorkerControlTool(ctx, subagentCtx) {
 
 export function apply(ctx, options = {}) {
   const templateLibrary = new TemplateLibrary({ file: options.templateFile })
+  const scheduleHolder = { current: null }
   const tools = [
     makeTool(ctx, {
       name: 'superteam_status',
-      description: 'Read the compact Super Agent Team ledger status and bind this session as project PM headquarters on first use. Returns project/office state, role memory stats, ready work/delivery with can_claim, all active claims, parallel readiness/capacity, task worktree/integration state, and tasks waiting for a human. PM memory text and recent deliveries are omitted by default. Set include_memory or include_delivered only when that detail is needed. If office.is_primary_pm is false, do not mutate team state. This tool exists only in the Superteam PM preset.',
+      description: 'Read the compact Super Agent Team ledger status and bind this session as project PM headquarters on first use. Returns project/office state, role memory stats, ready work/delivery with can_claim, all active claims, parallel readiness/capacity, task worktree/integration state, tasks waiting for a human, and an iteration summary (autonomy state/mode, active version progress and revision, planned queue, grant budget, next_action, last release). PM memory text and recent deliveries are omitted by default. Set include_memory or include_delivered only when that detail is needed. If office.is_primary_pm is false, do not mutate team state. This tool exists only in the Superteam PM preset.',
       parameters: objectSchema({
         include_memory: { type: 'boolean', description: 'Include a bounded recent excerpt of PM memory. Defaults to false.' },
         include_delivered: { type: 'boolean', description: 'Include recent delivered task summaries. Defaults to false.' },
@@ -304,8 +393,167 @@ export function apply(ctx, options = {}) {
       },
     }),
     makeTool(ctx, {
+      name: 'superteam_autonomy',
+      description: 'Manage the project-level autonomous iteration grant: status, enable, configure, pause, resume, disable, or acknowledge a watchdog notice. enable/configure/resume/disable are ONLY allowed when the user explicitly requests autonomous iteration or changes to its grant; never call them from a periodic tick. enable requires mode (queue_only or goal_autonomous), optionally a preset/overrides and max_versions, and ensures the one PM tick schedule with every_minutes so the team wakes itself; if the schedule service is unavailable or the tick cannot be ensured/refreshed, enable fails before committing a new grant and leaves any existing grant untouched. configure changes the policy for future versions only; an active version keeps its frozen policy snapshot. pause stops claiming version-linked pending tasks but lets active work finish and does not resume automatically. acknowledge only clears a watchdog notice after the PM has told the user once.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['status', 'enable', 'configure', 'pause', 'resume', 'disable', 'acknowledge'], description: 'status = inspect; enable = explicitly start/renew a user grant; configure = change policy for future versions; pause/resume/disable = grant state; acknowledge = clear a watchdog notice after telling the user once.' },
+        mode: { type: 'string', enum: ['queue_only', 'goal_autonomous'], description: 'Required for enable. queue_only executes only the user-planned version queue; goal_autonomous lets the PM propose the next version only when the queue is empty, inside the grant.' },
+        preset: { type: 'string', enum: ['on_ready', 'weekly_7d', 'milestone_gate'], description: 'Optional built-in iteration preset to resolve against the current team; warning-level downgrade to human approval is possible when independent review roles are missing.' },
+        max_versions: { type: 'integer', minimum: 1, maximum: 50, description: 'For enable: maximum versions that this grant may activate (default from policy).' },
+        every_minutes: { type: 'integer', minimum: 1, maximum: 10080, description: 'Optional PM tick interval; enable ensures one tick at this interval (default reuses the current tick or 30 minutes).' },
+        overrides: { type: 'object', additionalProperties: true, description: 'Optional policy overrides: cadence.min_interval_days, release.approval, release.gate_steps, release.review_roles, scope.max_items_per_version, watchdog.stall_minutes, watchdog.version_timeout_minutes, defaults.max_versions_per_grant.' },
+      }, ['action']),
+      run: async (store, args, { exec }) => {
+        const schedule = () => scheduleHolder.current?.schedule ?? null
+        if (args.action === 'status') {
+          const result = await store.autonomyStatus(args)
+          if (result.state === 'active') {
+            const schedule = scheduleHolder.current?.schedule
+            let healthy = false
+            let reason = ''
+            if (!schedule || typeof schedule.view !== 'function') {
+              reason = 'DSH schedule service is unavailable'
+            } else {
+              const snapshot = await store.status({ sessionId: args.sessionId })
+              const tick = snapshot.office?.tick
+              if (!tick?.scheduleId) {
+                reason = 'no recurring PM tick is recorded for this project'
+              } else {
+                try {
+                  const entry = await schedule.view({ id: tick.scheduleId })
+                  healthy = Boolean(entry && entry.code !== 'schedule_not_found' && entry.status === 'active'
+                    && (!entry.target?.sessionId || entry.target.sessionId === (snapshot.office?.pm_session_id ?? entry.target.sessionId)))
+                  if (!healthy) reason = `the PM tick is not healthy: ${JSON.stringify(entry)}`
+                } catch (error) {
+                  reason = `tick lookup failed: ${error instanceof Error ? error.message : String(error)}`
+                }
+              }
+            }
+            if (!healthy) {
+              const paused = await store.autonomyPauseForHost({ reason: 'tick_missing', message: reason })
+              return { ...result, state: paused.state, iteration: paused.iteration, tick_missing: true, tick_message: reason }
+            }
+          }
+          return result
+        }
+        if (args.action === 'enable') {
+          if (!schedule()?.create || !schedule()?.list) {
+            throw new TeamError('AUTONOMY_TICK_REQUIRED', 'the DSH schedule service is unavailable; autonomy cannot be enabled because it would never wake itself')
+          }
+          if (!['queue_only', 'goal_autonomous'].includes(args.mode)) {
+            throw new TeamError('INVALID_ARGS', 'mode is required and must be queue_only or goal_autonomous')
+          }
+          if (args.max_versions !== undefined && (!Number.isInteger(args.max_versions) || args.max_versions < 1 || args.max_versions > 50)) {
+            throw new TeamError('INVALID_ARGS', 'max_versions must be an integer between 1 and 50')
+          }
+          const sessionId = args.sessionId
+          const before = await store.status({ sessionId })
+          const everyMinutes = args.every_minutes ?? (before.office?.tick?.everySeconds ? Math.round(before.office.tick.everySeconds / 60) : 30)
+          if (!Number.isInteger(everyMinutes) || everyMinutes < 1 || everyMinutes > 10080) {
+            throw new TeamError('INVALID_ARGS', 'every_minutes must be an integer between 1 and 10080')
+          }
+          // Refresh/ensure the tick BEFORE committing a new grant. If the
+          // schedule service conflicts or fails, the existing grant state is
+          // left untouched instead of being disabled by a failed rollback.
+          const tick = await manageTick({
+            schedule: schedule(),
+            store,
+            args: { action: 'ensure', every_minutes: everyMinutes },
+            sessionId,
+            actorSessionId: sessionId,
+            signal: exec.signal,
+          })
+          if (!tick || tick.conflict || !tick.schedule_id) {
+            throw new TeamError('AUTONOMY_TICK_REQUIRED', `the PM tick could not be refreshed: ${JSON.stringify(tick)}`)
+          }
+          const enabled = await store.autonomyEnable(args)
+          return { ...enabled, tick, tick_every_minutes: everyMinutes }
+        }
+        if (args.action === 'configure') {
+          if (args.every_minutes !== undefined && (!schedule()?.create || !schedule()?.list)) {
+            throw new TeamError('AUTONOMY_TICK_REQUIRED', 'the DSH schedule service is unavailable; cannot update the wake interval')
+          }
+          const updated = await store.configureIteration(args)
+          if (args.every_minutes === undefined) return updated
+          const tick = await manageTick({
+            schedule: schedule(),
+            store,
+            args: { action: 'ensure', every_minutes: args.every_minutes },
+            sessionId: args.sessionId,
+            actorSessionId: args.sessionId,
+            signal: exec.signal,
+          })
+          return { ...updated, tick, tick_every_minutes: args.every_minutes }
+        }
+        if (args.every_minutes !== undefined) {
+          throw new TeamError('INVALID_ARGS', 'every_minutes is only valid with enable or configure')
+        }
+        if (args.action === 'pause') return store.autonomyPause(args)
+        if (args.action === 'resume') return store.autonomyResume(args)
+        if (args.action === 'disable') return store.autonomyDisable(args)
+        if (args.action === 'acknowledge') return store.autonomyAcknowledge(args)
+        throw new TeamError('INVALID_ARGS', 'action must be status, enable, configure, pause, resume, disable, or acknowledge')
+      },
+    }),
+    makeTool(ctx, {
+      name: 'superteam_version',
+      description: 'Manage planned versions above the task ledger. A version contains items; activating it materializes exactly one normal task per item (Host does this; do not use superteam_task_create for version items). When every item is delivered the Host auto-creates one release-gate task; its delivery makes the version release_ready. release records the final report and marks the version released (this is NOT push/deploy). Actions: list/get are read-only; create/update_plan/activate/approve_release/cancel are user-requested writes; release and activation may also be invoked by the PM tick only when iteration.next_action explicitly asks for it and the grant is active. approve_release requires the user to have explicitly approved. Keep scope changes out of an active version: new ideas go to a planned next version.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['list', 'get', 'create', 'update_plan', 'activate', 'release', 'approve_release', 'cancel'], description: 'list/get = inspect; create/update_plan = edit a planned version; activate = start a planned version and materialize its tasks; release = finish a release_ready version (or request human approval); approve_release = record explicit user approval; cancel = cancel an unreleased version.' },
+        version_id: { type: 'string', description: 'Version id such as V0001.' },
+        expected_revision: { type: 'integer', minimum: 1, description: 'Required for update_plan, activate, release, approve_release, and cancel; read it from the version or status.' },
+        title: stringParam('Version title (create/update_plan).'),
+        objective: stringParam('Version objective (create/update_plan).'),
+        release_criteria: stringParam('Version-level release criteria checked by the gate (create/update_plan).'),
+        label: stringParam('Optional display label such as v0.5.'),
+        target_at: stringParam('Optional ISO target date for display only; null clears it.'),
+        origin: { type: 'string', enum: ['user', 'pm'], description: 'Who proposed the version. pm is allowed only in active goal_autonomous mode with an empty active/planned queue.' },
+        items: { type: 'array', items: versionItemSchema, description: 'Ordered version items. Each will become one task on activation.' },
+        report: stringParam('Final release report in Markdown. Required when actually releasing; optional for the first approval-request call.'),
+        reason: stringParam('Reason for cancelling a version.'),
+      }, ['action']),
+      run: async (store, args) => {
+        if (args.action === 'list') return store.versionList(args)
+        if (args.action === 'get') return store.versionGet(args)
+        if (args.action === 'create') return store.versionCreate(args)
+        if (args.action === 'update_plan') return store.versionUpdatePlan(args)
+        if (args.action === 'activate') return store.versionActivate(args)
+        if (args.action === 'release') return store.versionRelease(args)
+        if (args.action === 'approve_release') return store.versionApproveRelease(args)
+        if (args.action === 'cancel') return store.versionCancel(args)
+        throw new TeamError('INVALID_ARGS', 'action must be list, get, create, update_plan, activate, release, approve_release, or cancel')
+      },
+    }),
+    makeTool(ctx, {
+      name: 'superteam_ticket',
+      description: 'Operate on the human-facing ticket layer of a task: get/list tickets (including closed ones), append/read comments, close an ordinary ticket with a resolution, or reopen a ticket you closed. Ticket metadata (type, severity, labels, parent_id, relations) is set through superteam_task_create/update. Version-linked tasks are owned by the version workflow and cannot be closed/reopened here. close/reopen are user-requested decisions: do not close work just to avoid doing it, and never close an active task. Comments are append-only and never change task status; use a comment only for durable context, not progress chatter.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['get', 'list', 'comment', 'comments', 'close', 'reopen'], description: 'get = read one ticket including closed state; list = filter tickets including closed ones; comment = append a note; comments = read notes; close = close a pending/waiting ordinary ticket with a resolution; reopen = reopen a ticket closed via close.' },
+        task_id: stringParam('Task/ticket id such as T0001. Required for get/comment/comments/close/reopen; omit for list.'),
+        content: stringParam('For action=comment: durable note text (up to 8000 chars).'),
+        resolution: { type: 'string', enum: ['duplicate', 'wontfix', 'obsolete', 'cancelled'], description: 'For action=close: why the ticket is closed. Completed work is delivered via superteam_deliver.' },
+        expected_revision: revisionParam('Required for action=close and reopen; read it from superteam_status or the previous task/ticket tool.'),
+        limit: { type: 'integer', minimum: 1, maximum: 200, description: 'For action=comments or list: maximum items to return (default 50).' },
+        offset: { type: 'integer', minimum: 0, description: 'For action=comments or list: item offset (default 0).' },
+        status: { type: 'string', enum: ['open', 'closed', 'pending', 'active', 'ready_delivery', 'delivering', 'needs_human', 'delivered', 'cancelled'], description: 'For action=list: open, closed, or an exact task status.' },
+        type: { type: 'string', enum: ['feature', 'bug', 'task', 'research', 'chore', 'epic'], description: 'For action=list: filter by work-item type.' },
+        label: stringParam('For action=list: exact label to filter by.'),
+        parent_id: { type: 'string', description: 'For action=list: only children of this parent ticket.' },
+        version_id: stringParam('For action=list: only tasks linked to this version id.'),
+      }, ['action']),
+      run: async (store, args) => {
+        if (args.action === 'get') return store.ticketGet(args)
+        if (args.action === 'list') return store.ticketList(args)
+        if (args.action === 'comment') return store.ticketComment(args)
+        if (args.action === 'comments') return store.ticketComments(args)
+        if (args.action === 'close') return store.ticketClose(args)
+        if (args.action === 'reopen') return store.ticketReopen(args)
+        throw new TeamError('INVALID_ARGS', 'action must be get, list, comment, comments, close, or reopen')
+      },
+    }),
+    makeTool(ctx, {
       name: 'superteam_task_create',
-      description: 'Add a task to the project team queue. In the same long-lived PM session the user may keep assigning new requests; each request becomes a task in the ledger with title, objective, concrete acceptance criteria, and optional ordered assignable role ids in steps. The default flow is planner -> developer -> tester -> auditor unless the project config overrides it. A goal argument, when supplied, updates the project goal. For parallel mode, write_scopes are required to be meaningful and become hard locks; include them when the user wants parallel work. depends_on can declare existing task ids that must be delivered first; model_overrides can select a faster model or lower reasoning for a role or a specific step of this task. The PM should delegate the work instead of implementing it itself.',
+      description: 'Add a task to the project team queue. In the same long-lived PM session the user may keep assigning new requests; each request becomes a task in the ledger with title, objective, concrete acceptance criteria, and optional ordered assignable role ids in steps. The default flow is planner -> developer -> tester -> auditor unless the project config overrides it. A goal argument, when supplied, updates the project goal. Ticket metadata can be supplied as type (feature/bug/task/research/chore/epic), severity, labels, parent_id, and informational relations; execution blocking remains depends_on. For parallel mode, write_scopes are required to be meaningful and become hard locks; include them when the user wants parallel work. depends_on can declare existing task ids that must be delivered first; model_overrides can select a faster model or lower reasoning for a role or a specific step of this task. The PM should delegate the work instead of implementing it itself.',
       parameters: objectSchema({
         title: stringParam('Short task title.'),
         objective: stringParam('What should be achieved and why.'),
@@ -316,6 +564,11 @@ export function apply(ctx, options = {}) {
           description: 'Ordered assignable role ids, for example ["planner","developer","tester","auditor"]. Omit to use the configured default flow.',
         },
         priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'Task priority. Defaults to normal.' },
+        type: ticketTypeParam,
+        severity: ticketSeverityParam,
+        labels: ticketLabelsParam,
+        parent_id: ticketParentParam,
+        relations: ticketRelationsParam,
         context: stringParam('Additional constraints, relevant paths, or background.'),
         write_scopes: {
           type: 'array',
@@ -361,14 +614,80 @@ export function apply(ctx, options = {}) {
       run: (store, args) => store.taskCreate(args),
     }),
     makeTool(ctx, {
+      name: 'superteam_task_update',
+      description: 'Edit one pending or needs_human ordinary task with compare-and-set protection. Version-linked tasks (task.version_id present) are frozen by the version plan and reject with VERSION_TASK_LOCKED. expected_revision is required; read it from superteam_status or the previous task tool. Only changed fields are applied. steps can change only while the task is fresh (pending, no history, currentIndex=0); dependencies must exist, cannot reference the task itself, and must stay acyclic. Status transitions, claims, completions, delivery and worker control stay on their dedicated tools.',
+      parameters: objectSchema({
+        task_id: stringParam('Task id to edit.'),
+        expected_revision: revisionParam(),
+        title: stringParam('New short task title.'),
+        objective: stringParam('New objective.'),
+        acceptance: stringParam('New concrete acceptance criteria.'),
+        steps: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'New ordered assignable role ids. Only allowed for a fresh pending task with no history.',
+        },
+        priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'New priority.' },
+        type: ticketTypeParam,
+        severity: ticketSeverityParam,
+        labels: ticketLabelsParam,
+        parent_id: ticketParentParam,
+        relations: ticketRelationsParam,
+        context: stringParam('New additional constraints or background.'),
+        write_scopes: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'New workspace-relative write scopes; these become hard locks in parallel mode.',
+        },
+        depends_on: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'New task dependencies. Must reference existing tasks and remain acyclic.',
+        },
+        model_overrides: {
+          type: 'object',
+          description: 'New per-role or step:<index> model overrides. Validated against the resulting steps.',
+          additionalProperties: {
+            type: 'object',
+            properties: {
+              provider: stringParam('DSH LLM provider route id.'),
+              model: stringParam('Exact model id on that provider route.'),
+              reasoning_effort: stringParam('Optional provider-supported reasoning effort id.'),
+            },
+            required: ['provider', 'model'],
+            additionalProperties: false,
+          },
+        },
+        budget: {
+          type: 'object',
+          description: 'New soft worker budget; pass {} to clear.',
+          properties: {
+            max_steps: { type: 'integer', minimum: 1, maximum: 200 },
+            soft_minutes: { type: 'integer', minimum: 1, maximum: 1440 },
+            max_output_chars: { type: 'integer', minimum: 200, maximum: 20000 },
+          },
+          additionalProperties: false,
+        },
+        memory_filter: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'New memory-filter keywords for this task work packet.',
+        },
+      }, ['task_id', 'expected_revision']),
+      run: (store, args) => store.taskUpdate(args),
+    }),
+    makeTool(ctx, {
       name: 'superteam_claim',
-      description: 'Claim the next ready step of a task before dispatching exactly one worker. With the default maxParallelWorkers=1 only one task can be active; when the user enabled parallel mode and the project is a clean git root with an integration command, up to maxParallelWorkers tasks can be active in isolated task worktrees, subject to write-scope locks and serial tester/auditor resources. For a work step the result contains worker_name, token, worktree_path/worktree_branch when isolated, and a complete instruction (work packet) to use as the subagent prompt; keep the token for superteam_complete. For a ready-delivery task it returns a delivery packet and token; do not spawn a worker for that kind. A stale active entry includes its token so the PM can retry or block it after checking the worker.',
-      parameters: objectSchema({ task_id: stringParam('Task id returned by superteam_status or superteam_task_create.') }, ['task_id']),
+      description: 'Claim the next ready step of a task before dispatching exactly one worker. Requires expected_revision from the task status entry. With the default maxParallelWorkers=1 only one task can be active; when the user enabled parallel mode and the project is a clean git root with an integration command, up to maxParallelWorkers tasks can be active in isolated task worktrees, subject to write-scope locks and serial tester/auditor resources. For a work step the result contains worker_name, token, revision, worktree_path/worktree_branch when isolated, and a complete instruction (work packet) to use as the subagent prompt; keep the token and revision for superteam_complete. For a ready-delivery task it returns a delivery packet, token and revision; do not spawn a worker for that kind. A stale active entry includes its token so the PM can retry or block it after checking the worker.',
+      parameters: objectSchema({
+        task_id: stringParam('Task id returned by superteam_status or superteam_task_create.'),
+        expected_revision: revisionParam(),
+      }, ['task_id', 'expected_revision']),
       run: (store, args) => store.claim(args),
     }),
     makeTool(ctx, {
       name: 'superteam_complete',
-      description: 'Record the result of the currently claimed work step. outcome=done advances the flow; changes sends review feedback back to the most recent developer step (or the previous step); retry retries the same step; blocked turns the step into a user decision. On the final done step of an isolated task, the Host commits the task worktree, merges it serially into the main line, runs the configured integration regression command, and only then makes the task ready for delivery; if another serial tester/auditor step is active, complete returns RESOURCE_LOCKED and must be retried after it finishes without discarding the worker result. An integration failure returns status pending (automatic rework on the same branch) or needs_human for conflicts/environment failures. Use the worker final response fields OUTCOME, SUMMARY, EVIDENCE, RISKS, and pass MEMORY as memory_note so it is stored in that role private memory. Requires the claim token. Call superteam_status afterwards when queue details or new ready work are needed.',
+      description: 'Record the result of the currently claimed work step. Requires the claim token and expected_revision returned by claim. outcome=done advances the flow; changes sends review feedback back to the most recent developer step (or the previous step); retry retries the same step; blocked turns the step into a user decision. On the final done step of an isolated task, the Host commits the task worktree, merges it serially into the main line, runs the configured integration regression command, and only then makes the task ready for delivery; if another serial tester/auditor step is active, complete returns RESOURCE_LOCKED and must be retried after it finishes without discarding the worker result. An integration failure returns status pending (automatic rework on the same branch) or needs_human for conflicts/environment failures. Use the worker final response fields OUTCOME, SUMMARY, EVIDENCE, RISKS, and pass MEMORY as memory_note so it is stored in that role private memory. Call superteam_status afterwards when queue details or new ready work are needed.',
       parameters: objectSchema({
         task_id: stringParam('Task id.'),
         token: stringParam('Claim token returned by superteam_claim.'),
@@ -377,37 +696,41 @@ export function apply(ctx, options = {}) {
         evidence: stringParam('Real files, commands, test results, or review findings.'),
         risks: stringParam('Remaining risks or follow-ups.'),
         memory_note: stringParam('At most 1-2 durable non-sensitive lessons to append to this role private memory. Omit or pass "none" if nothing is worth remembering.'),
-      }, ['task_id', 'token', 'outcome', 'summary']),
+        expected_revision: revisionParam(),
+      }, ['task_id', 'token', 'outcome', 'summary', 'expected_revision']),
       run: (store, args) => store.complete(args),
     }),
     makeTool(ctx, {
       name: 'superteam_deliver',
-      description: 'Finish delivery of a task that was claimed in ready-delivery mode. Saves the final user-facing report under .super-team/deliveries and marks the task delivered. Pass the same report you send to the user, focused on outcome, evidence, risks, and next steps. Optionally pass one durable PM memory note about this user or project.',
+      description: 'Finish delivery of a task that was claimed in ready-delivery mode. Requires the delivery claim token and expected_revision. Saves the report under .super-team/deliveries and marks the task delivered. For ordinary tasks, send the same report to the user. For version-linked item/gate tasks (delivery result has version_id and an iteration summary), do NOT send a separate final report; continue the version loop and report at version release or a real decision. Optionally pass one durable PM memory note about this user or project.',
       parameters: objectSchema({
         task_id: stringParam('Task id.'),
         token: stringParam('Delivery token returned by superteam_claim.'),
         report: stringParam('The complete final user-facing delivery report.'),
         memory_note: stringParam('Optional durable non-sensitive lesson for the PM private memory, for example a stable user preference or project convention learned during this task.'),
-      }, ['task_id', 'token', 'report']),
+        expected_revision: revisionParam(),
+      }, ['task_id', 'token', 'report', 'expected_revision']),
       run: (store, args) => store.deliver(args),
     }),
     makeTool(ctx, {
       name: 'superteam_escalate',
-      description: 'Mark a task as needing a human decision when no work step is active. Ask one concise question, optionally with choices. Use this for scope changes, approvals, or decisions only the user can make. After the user answers, call superteam_resume.',
+      description: 'Mark a task as needing a human decision when no work step is active. Requires expected_revision from status. Ask one concise question, optionally with choices. Use this for scope changes, approvals, or decisions only the user can make. After the user answers, call superteam_resume.',
       parameters: objectSchema({
         task_id: stringParam('Task id.'),
         question: stringParam('A concise question for the user, with enough context to decide.'),
         options: { type: 'array', items: { type: 'string' }, description: 'Optional short answer choices.' },
-      }, ['task_id', 'question']),
+        expected_revision: revisionParam(),
+      }, ['task_id', 'question', 'expected_revision']),
       run: (store, args) => store.escalate(args),
     }),
     makeTool(ctx, {
       name: 'superteam_resume',
-      description: 'Record the user answer for a needs_human task and return the task to the team loop. This resets the local failure budget. Call superteam_status afterwards.',
+      description: 'Record the user answer for a needs_human task and return the task to the team loop. Requires expected_revision from status. This resets the local failure budget. Call superteam_status afterwards.',
       parameters: objectSchema({
         task_id: stringParam('Task id.'),
         answer: stringParam('The user answer or decision, including any constraints they gave.'),
-      }, ['task_id', 'answer']),
+        expected_revision: revisionParam(),
+      }, ['task_id', 'answer', 'expected_revision']),
       run: (store, args) => store.resume(args),
     }),
     makeTool(ctx, {
@@ -586,6 +909,7 @@ export function apply(ctx, options = {}) {
     ctx.effect(() => ctx.tools.register(tool))
   }
   ctx.inject(['schedule'], (scheduleCtx) => {
+    scheduleHolder.current = scheduleCtx
     scheduleCtx.effect(() => scheduleCtx.tools.register(makeTickTool(ctx, scheduleCtx)))
   })
   ctx.inject(['subagents'], (subagentCtx) => {

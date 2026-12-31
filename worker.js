@@ -46,11 +46,12 @@ function toolOutput() {
 export function apply(ctx) {
   const tool = {
     name: 'superteam_role_chat',
-    description: 'Only usable in a session bound as a direct role chat (.super-team/roles/<role>/chat.json); task workers receive NOT_ROLE_CHAT. action="read" returns only this role\'s charter, private memory, recent work records/evidence, current durable activity, and unread user messages left while the role was working; reading consumes those inbox messages unless include_messages=false (the autonomous wake uses false so messages stay for the later direct chat). It never returns PM-private memory or claim tokens. action="remember" appends a user-confirmed lesson to this role\'s own long-term memory. Use remember only when the user explicitly asks to record the lesson; do not write memory automatically. While another task worker is running, this tool reports durable state but does not interrupt, steer or speak to that worker.',
+    description: 'Only usable in a session bound as a direct role chat (.super-team/roles/<role>/chat.json); task workers receive NOT_ROLE_CHAT. action="read" returns only this role\'s charter, private memory, recent work records/evidence, current durable activity, and unread user messages left while the role was working; reading consumes those inbox messages unless include_messages=false (the autonomous wake uses false so messages stay for the later direct chat). Pass full_memory=true before replacing memory so the whole long-term memory is read instead of the recent excerpt. It never returns PM-private memory or claim tokens. action="remember" appends a user-confirmed lesson to this role\'s own long-term memory. action="replace_memory" replaces the whole long-term memory with a consolidated version the user explicitly asked you to tidy; never use it to silently drop or rewrite memory. While another task worker is running, this tool reports durable state but does not interrupt, steer or speak to that worker.',
     parameters: objectSchema({
-      action: { type: 'string', enum: ['read', 'remember'], description: 'read = load this role\'s own memory, records and activity; remember = append a user-confirmed lesson to this role\'s own memory.' },
-      content: { type: 'string', description: 'For action=remember: the concise, non-sensitive lesson to append. Required only for remember.' },
+      action: { type: 'string', enum: ['read', 'remember', 'replace_memory'], description: 'read = load this role\'s own memory, records and activity; remember = append a user-confirmed lesson; replace_memory = replace the whole memory with a user-requested tidied version.' },
+      content: { type: 'string', description: 'For action=remember: the concise, non-sensitive lesson to append. For action=replace_memory: the complete tidied memory body (no file header), at most 60000 characters. Required for remember and replace_memory.' },
       include_messages: { type: 'boolean', description: 'For action=read: include and consume unread user messages (default true for direct chat). Pass false during autonomous work so messages stay unread for the later direct chat.' },
+      full_memory: { type: 'boolean', description: 'For action=read: return the full long-term memory (up to 60000 characters) instead of the recent 12000-character excerpt. Use before replace_memory.' },
     }, ['action']),
     output: toolOutput(),
     async execute(args, exec) {
@@ -69,7 +70,7 @@ export function apply(ctx) {
           const detail = await store.roleDetail({
             role: binding.role,
             records_limit: 20,
-            memory_limit: 12000,
+            memory_limit: input.full_memory === true ? 60000 : 12000,
           })
           const includeMessages = input.include_messages !== false
           const inbox = includeMessages
@@ -99,7 +100,17 @@ export function apply(ctx) {
             content: input.content,
           })
         }
-        throw new TeamError('INVALID_ARGS', 'action must be read or remember')
+        if (input.action === 'replace_memory') {
+          if (typeof input.content !== 'string' || !input.content.trim()) {
+            throw new TeamError('INVALID_ARGS', 'content is required for action=replace_memory')
+          }
+          return await store.replaceRoleChatMemory({
+            role: binding.role,
+            sessionId,
+            content: input.content,
+          })
+        }
+        throw new TeamError('INVALID_ARGS', 'action must be read, remember, or replace_memory')
       } catch (error) {
         if (error instanceof TeamError) throw new Error(error.message)
         throw error
@@ -110,7 +121,7 @@ export function apply(ctx) {
 
   const workTool = {
     name: 'superteam_role_work',
-    description: 'Only usable in a session bound as a direct role chat whose role has autonomous wake enabled. action="claim" lets this role seat claim the next ready step assigned to this exact role when no other task is active; action="complete" reports the result with the claim token and true summary/evidence. This tool cannot create tasks, change steps/priorities/roles, deliver to the user, or complete for another role or an ordinary PM-dispatched worker.',
+    description: 'Only usable in a session bound as a direct role chat whose role has autonomous wake enabled. action="claim" lets this role seat claim the next ready step assigned to this exact role when no other task is active; action="complete" reports the result with the claim token, the expected_revision returned by claim, and true summary/evidence. This tool cannot create tasks, change steps/priorities/roles, deliver to the user, or complete for another role or an ordinary PM-dispatched worker.',
     parameters: objectSchema({
       action: { type: 'string', enum: ['claim', 'complete'], description: 'claim = claim the next step for this role; complete = submit the claimed step result.' },
       task_id: { type: 'string', description: 'Required for complete: task id returned by claim.' },
@@ -120,6 +131,7 @@ export function apply(ctx) {
       evidence: { type: 'string', description: 'Required for complete when outcome=done: real files, commands, outputs and checks.' },
       risks: { type: 'string', description: 'Optional residual risks.' },
       memory_note: { type: 'string', description: 'Optional work lesson for this role\'s own long-term memory. Do not store secrets or hidden reasoning.' },
+      expected_revision: { type: 'integer', minimum: 1, description: 'Required for complete: the revision returned by action="claim". A stale revision is rejected with TASK_STALE_REVISION.' },
     }, ['action']),
     output: toolOutput(),
     async execute(args, exec) {
@@ -151,6 +163,9 @@ export function apply(ctx) {
           return result
         }
         if (input.action === 'complete') {
+          if (!Number.isInteger(input.expected_revision) || input.expected_revision < 1) {
+            throw new TeamError('INVALID_ARGS', 'expected_revision is required for action=complete')
+          }
           const result = await store.roleComplete({
             role: binding.role,
             sessionId,
@@ -161,6 +176,7 @@ export function apply(ctx) {
             evidence: input.evidence,
             risks: input.risks,
             memory_note: input.memory_note,
+            expected_revision: input.expected_revision,
           })
           if (typeof ctx.workingDirectory.set === 'function') {
             const current = await ctx.workingDirectory.ensure(agent, exec.signal)

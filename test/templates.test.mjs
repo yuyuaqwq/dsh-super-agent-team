@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { TeamStore } from '../src/team-store.mjs'
 import { apply as applyPreset } from '../preset.js'
+import { readEvents } from './storage-helpers.mjs'
 import {
   BUILTIN_TEMPLATES,
   TemplateLibrary,
@@ -225,7 +226,7 @@ test('store applies a built-in template to a fresh project, keeps old memory fil
   await fs.access(path.join(root, '.super-team', 'roles', 'concept-artist', 'memory.md'))
   await fs.access(path.join(root, '.super-team', 'roles', 'planner', 'memory.md'))
   assert.deepEqual(result.roles_removed.sort(), ['auditor', 'balance', 'developer', 'planner', 'tester'])
-  const events = (await fs.readFile(path.join(root, '.super-team', 'events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line))
+  const events = await readEvents(root)
   assert.ok(events.some((event) => event.event === 'team_template_applied' && event.templateId === 'art-team'))
 })
 

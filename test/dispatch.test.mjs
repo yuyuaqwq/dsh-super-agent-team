@@ -59,7 +59,7 @@ test('normal subagent entry dispatches the saved complete claim packet', async (
   assert.equal(sent.length, 1)
   assert.equal(sent[0].targetId, 'child-1')
   assert.match(sent[0].content[0].text, /收束扫描/)
-  const retried = await control.execute({ action: 'retry', task_id: 'T0001', reason: '卡住了' }, exec)
+  const retried = await control.execute({ action: 'retry', task_id: 'T0001', reason: '卡住了', expected_revision: status.revision }, exec)
   assert.equal(retried.status, 'pending')
   assert.equal(retried.cancellation.cancelled, true)
   assert.deepEqual(interrupted, ['child-1'])
@@ -107,4 +107,38 @@ test('a failed handoff write leaves the task claimable', async (t) => {
   assert.equal((await store.panelSnapshot()).tasks[0].status, 'pending')
   store._writeFileAtomic = originalWrite
   assert.equal((await store.claim({ task_id: 'T0001' })).kind, 'work')
+})
+
+test('PM task-mutation tools require expected_revision and expose task_update', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-tool-revision-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const tools = new Map()
+  const ctx = {
+    workingDirectory: { ensure: async () => root },
+    tools: { register: tool => tools.set(tool.name, tool) },
+    effect: effect => effect(),
+    inject: (services, callback) => {
+      if (!services.includes('subagents')) return
+      callback({
+        tools: ctx.tools,
+        effect: ctx.effect,
+        subagents: {
+          startActivation: async () => ({}),
+          sendMessage: async () => 'message-1',
+          interruptByUser: async () => ({ accepted: true }),
+        },
+      })
+    },
+  }
+  apply(ctx)
+  const update = tools.get('superteam_task_update')
+  assert.ok(update)
+  assert.deepEqual(update.parameters.required, ['task_id', 'expected_revision'])
+  for (const name of ['superteam_claim', 'superteam_complete', 'superteam_deliver', 'superteam_escalate', 'superteam_resume']) {
+    const tool = tools.get(name)
+    assert.ok(tool, name)
+    assert.ok(tool.parameters.required.includes('expected_revision'), `${name} must require expected_revision`)
+  }
+  const control = tools.get('superteam_worker_control')
+  assert.ok(control.parameters.properties.expected_revision)
 })

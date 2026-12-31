@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { TeamError, TeamStore, createDefaultConfig, TEAM_DIR } from '../src/team-store.mjs'
+import { readEventsText, readTaskHistory, readTaskLedgerText, snapshotLedger, writeTaskHistory } from './storage-helpers.mjs'
 
 async function makeStore(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-test-'))
@@ -50,9 +51,10 @@ test('initializes a team ledger with default roles, memory files, and a board', 
   assert.match(detailedStatus.pm_memory, /Private long-term memory/)
   assert.equal(status.role_memory.length, 6)
   await fs.access(path.join(root, TEAM_DIR, 'config.json'))
-  await fs.access(path.join(root, TEAM_DIR, 'state.json'))
+  await fs.access(path.join(root, TEAM_DIR, 'tasks'))
   await fs.access(path.join(root, TEAM_DIR, 'BOARD.md'))
   await fs.access(path.join(root, TEAM_DIR, 'roles', 'developer', 'memory.md'))
+  await assert.rejects(() => fs.access(path.join(root, TEAM_DIR, 'state.json')))
 })
 
 test('runs a task through planner, developer, tester, auditor, and delivery', async (t) => {
@@ -151,9 +153,9 @@ test('runs a task through planner, developer, tester, auditor, and delivery', as
   const pmMemory = await fs.readFile(path.join(root, TEAM_DIR, 'roles', 'pm', 'memory.md'), 'utf8')
   assert.match(pmMemory, /concise Chinese delivery reports/)
   assert.match(pmMemory, /T0001/)
-  const rawState = await fs.readFile(path.join(root, TEAM_DIR, 'state.json'), 'utf8')
+  const rawState = await readTaskLedgerText(root)
   assert.doesNotMatch(rawState, /only in memory/)
-  const events = await fs.readFile(path.join(root, TEAM_DIR, 'events.jsonl'), 'utf8')
+  const events = await readEventsText(root)
   assert.match(events, /"event":"task_created"/)
   assert.match(events, /"event":"delivered"/)
 })
@@ -787,13 +789,12 @@ test('role deletion cleans default steps while retaining role files and delivere
   const memoryFile = path.join(roleDir, 'memory.md')
   await fs.writeFile(path.join(roleDir, 'archive.txt'), 'Historical attachment')
   const memory = await fs.readFile(memoryFile, 'utf8')
-  const stateFile = path.join(root, TEAM_DIR, 'state.json')
-  const state = await fs.readFile(stateFile, 'utf8')
+  const state = await readTaskLedgerText(root)
   const deleted = await store.configureRole({ action: 'delete', role: 'planner' })
   assert.deepEqual(deleted, { action: 'delete', role: 'planner', default_steps: ['developer', 'tester', 'auditor'] })
   assert.equal(await fs.readFile(memoryFile, 'utf8'), memory)
   assert.equal(await fs.readFile(path.join(roleDir, 'archive.txt'), 'utf8'), 'Historical attachment')
-  assert.equal(await fs.readFile(stateFile, 'utf8'), state)
+  assert.equal(await readTaskLedgerText(root), state)
   const panel = await store.panelSnapshot()
   assert.equal(panel.roles.some(role => role.role === 'planner'), false)
   const next = await createTask(store)
@@ -853,12 +854,10 @@ test('role detail exposes real workers and failed attempts with stable bounded r
   const current = await store.claim({ task_id: 'T0001' })
   await store.markWorkerDispatched({ workerName: current.worker_name })
 
-  const stateFile = path.join(root, TEAM_DIR, 'state.json')
-  const state = JSON.parse(await fs.readFile(stateFile, 'utf8'))
-  for (const entry of state.tasks[0].history) entry.at = '2026-12-29T00:00:00.000Z'
-  await fs.writeFile(stateFile, JSON.stringify(state))
-  const files = ['config.json', 'state.json', 'office.json', 'events.jsonl', 'BOARD.md']
-  const before = await Promise.all(files.map(file => fs.readFile(path.join(root, TEAM_DIR, file), 'utf8')))
+  const history = await readTaskHistory(root, 'T0001')
+  for (const entry of history) entry.at = '2026-12-29T00:00:00.000Z'
+  await writeTaskHistory(root, 'T0001', history)
+  const before = await snapshotLedger(root)
 
   const developer = await store.roleDetail({ role: 'developer', records_limit: 2 })
   assert.equal(developer.records.total, 3)
@@ -886,8 +885,7 @@ test('role detail exposes real workers and failed attempts with stable bounded r
   assert.equal(panel.roles.find(role => role.role === 'developer').activity.current_tasks.length, 0)
   assert.doesNotMatch(JSON.stringify({ developer, tester, panel }), new RegExp(current.token))
   assert.equal(JSON.stringify(tester).includes('"token"'), false)
-  const after = await Promise.all(files.map(file => fs.readFile(path.join(root, TEAM_DIR, file), 'utf8')))
-  assert.deepEqual(after, before)
+  assert.deepEqual(await snapshotLedger(root), before)
   const exhausted = await store.roleDetail({ role: 'developer', records_offset: 99 })
   assert.deepEqual(exhausted.records.items, [])
   assert.equal(exhausted.records.has_more, false)
@@ -935,8 +933,7 @@ test('delivery adds a PM work record while preserving existing worker history', 
   await createTask(store, { steps: ['developer'] })
   await passStep(store, 'T0001', { summary: 'Worker implementation', evidence: 'Worker test evidence' })
   const workerRecords = (await store.roleDetail({ role: 'developer' })).records
-  const stateFile = path.join(root, TEAM_DIR, 'state.json')
-  const originalHistory = JSON.parse(await fs.readFile(stateFile, 'utf8')).tasks[0].history
+  const originalHistory = await readTaskHistory(root, 'T0001')
   assert.equal((await store.roleDetail({ role: 'pm' })).records.total, 0)
   const delivery = await store.claim({ task_id: 'T0001' })
   const report = 'Delivered implementation with verified test evidence.'
@@ -956,7 +953,7 @@ test('delivery adds a PM work record while preserving existing worker history', 
     evidence: delivered.delivery_path,
     risks: '',
   })
-  const history = JSON.parse(await fs.readFile(stateFile, 'utf8')).tasks[0].history
+  const history = await readTaskHistory(root, 'T0001')
   assert.deepEqual(history.slice(0, -1), originalHistory)
   const worker = await store.roleDetail({ role: 'developer' })
   assert.equal(worker.records.total, workerRecords.total)

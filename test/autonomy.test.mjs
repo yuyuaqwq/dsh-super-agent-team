@@ -235,6 +235,7 @@ test('worker role-work tool claims and completes only for its bound seat', async
     outcome: 'done',
     summary: 'Tool path completed.',
     evidence: 'Tool output and state transition verified.',
+    expected_revision: claim.revision,
   }, exec)
   assert.equal(result.status, 'ready_delivery')
   const directRead = await roleChat.execute({ action: 'read' }, exec)

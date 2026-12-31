@@ -50,6 +50,20 @@ async function createTask(store, title, steps, scopes, dependsOn = []) {
   })
 }
 
+test('panelSnapshot stays a display-only read and does not probe git readiness', async (t) => {
+  const root = await makeRepo(t)
+  const store = new TeamStore(root)
+  await store.status({ sessionId: 'pm-session' })
+  await configureParallel(store, 'node -e "process.exit(0)"', 2)
+  store._git = async () => {
+    throw new Error('panelSnapshot must not probe git readiness')
+  }
+
+  const snapshot = await store.panelSnapshot({ sessionId: 'pm-session' })
+  assert.equal(snapshot.initialized, true)
+  assert.equal('parallel' in snapshot, false)
+})
+
 test('parallel mode creates isolated worktrees, enforces capacity and merges finished tasks serially', async (t) => {
   const root = await makeRepo(t)
   const store = new TeamStore(root)
@@ -132,6 +146,9 @@ test('parallel mode creates isolated worktrees, enforces capacity and merges fin
     report: 'Task A delivered.',
   })
   assert.equal(delivered.delivered, true)
+  assert.equal(delivered.worktree_cleanup.removed, true)
+  await assert.rejects(() => fs.access(claimA.worktree_path))
+  assert.match(git(root, ['branch', '--list', claimA.worktree_branch]), new RegExp(claimA.worktree_branch))
   assert.match(git(root, ['log', '--oneline']), /superteam: T0001 Task A|superteam-integration/)
 })
 

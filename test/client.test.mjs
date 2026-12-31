@@ -85,6 +85,75 @@ test('client registers its locale and composer dock entry', () => {
   })
 })
 
+test('client guards working role direct chats opened from the sidebar with a notice and composer cover', () => {
+  const { registrations } = loadClient()
+  const notice = registrations.find((entry) => entry.options.name === 'conversation.input.dock')
+  assert.ok(notice, 'the working-role notice should be registered above the composer')
+  assert.equal(typeof notice.component, 'function')
+  assert.deepEqual({ ...notice.options }, {
+    name: 'conversation.input.dock',
+    id: 'superteam-work-notice',
+    order: 20,
+    locale: 'superteam.panel',
+  })
+  const guard = registrations.find((entry) => entry.options.name === 'conversation.input.overlay')
+  assert.ok(guard, 'the autonomous-seat composer cover should be registered')
+  assert.equal(typeof guard.component, 'function')
+  assert.deepEqual({ ...guard.options }, {
+    name: 'conversation.input.overlay',
+    id: 'superteam-composer-guard',
+    order: 10,
+    locale: 'superteam.panel',
+  })
+  assert.match(source, /getRoleChatForSession/)
+  assert.match(source, /claimant === 'role-seat'/)
+  assert.match(source, /leaveRoleMessage/)
+  assert.match(source, /forceRoleMeeting/)
+  assert.match(source, /roleWorkBlockedText/)
+  assert.match(source, /roleWorkBannerPm/)
+  assert.match(source, /roleWorkLeaveNotice/)
+  assert.match(source, /roleWorkForcedNotice/)
+  assert.match(source, /superteam_resume/)
+  assert.match(source, /props\.useSession\(s => s\.running\)/)
+  assert.match(source, /useRoleChatWatch\(props\.sessionId, sessionRunning\)/)
+  assert.match(source, /\.st-role-work-banner\{/)
+  assert.match(source, /\.st-composer-guard\{/)
+})
+
+test('client exposes the multi-role meeting dialog and starts meetings through the Host', () => {
+  assert.match(source, /function RoleMeetingDialog\(/)
+  assert.match(source, /call\('startRoleMeeting', \{/)
+  assert.match(source, /sessionId,\s+roles: selected,\s+topic: topic\.trim\(\),\s+confirm: true,\s+interrupt,/)
+  assert.match(source, /interrupt_confirmed: true/)
+  assert.match(source, /setMeetingOpen\(true\)/)
+  assert.match(source, /meetingOpen && data\?\.initialized/)
+  assert.match(source, /meetingInterruptLabel/)
+  assert.match(source, /meetingStartInterrupt/)
+  assert.match(source, /role\.activity\?\.status === 'working'/)
+  assert.match(source, /\.st-meeting-roles\{/)
+  assert.match(source, /\.st-meeting-speech\{/)
+  assert.match(source, /meetingPmNotified/)
+})
+
+test('client offers quick-create team in an uninitialized workspace and opens the new PM session', () => {
+  assert.match(source, /async function quickCreateTeam\(/)
+  assert.match(source, /call\('createTeam', \{ sessionId \}\)/)
+  assert.match(source, /quickCreateTeamHint/)
+  assert.match(source, /busy === 'createTeam' \? t\('creatingTeam'\) : t\('quickCreateTeam'\)/)
+  assert.match(source, /closePanel\(true\)/)
+  assert.match(source, /sessionsUi && typeof sessionsUi\.refresh === 'function'/)
+  assert.match(source, /initHintOther: '当前会话不是「超级团队」预设。可以点下面的「快速创建团队」/)
+})
+
+test('client renders the panel before token usage finishes and merges usage asynchronously', () => {
+  assert.match(source, /call\('getPanel', \{ sessionId: requestedSessionId, include_usage: false \}\)/)
+  assert.match(source, /async function loadRoleUsage\(requestId, requestedSessionId\)/)
+  assert.match(source, /call\('getRoleUsage', \{ sessionId: requestedSessionId \}\)/)
+  assert.match(source, /applyRoleUsageToPanel/)
+  assert.match(source, /result\.usage_pending === true/)
+  assert.match(source, /usageLoadingNotice/)
+})
+
 test('client registers the Superteam sidebar entry and global home page', () => {
   const { registrations } = loadClient()
   const nav = registrations.find((entry) => entry.options.name === 'sidebar.panellist')
@@ -108,7 +177,7 @@ test('client registers the Superteam sidebar entry and global home page', () => 
     key: 'superteam',
     locale: 'superteam.panel',
   })
-  assert.equal(registrations.length, 3)
+  assert.equal(registrations.length, 5)
 })
 
 test('every client translation key exists in both languages', () => {
@@ -246,6 +315,13 @@ test('client exposes direct role chat from project and global role lists', () =>
   assert.match(source, /call\('getRoleChat'/)
   assert.match(source, /call\('bindRoleChat'/)
   assert.match(source, /agentPreset: 'superteam-worker'/)
+  // A direct chat must always bind a brand-new session: connectWorkspace reuses a
+  // reusable blank, and a bound direct-chat session stays blank, which trips
+  // SESSION_ALREADY_BOUND when another role is opened.
+  assert.match(source, /const sessionsUi = ctx\.get\('sessions'\)/)
+  assert.match(source, /typeof sessionsUi\.create !== 'function'/)
+  assert.match(source, /sessionsUi\.create\(\{\s+workspaceId: targetWorkspace,\s+agentPreset: 'superteam-worker',?\s+\}\)/)
+  assert.doesNotMatch(source, /\.connectWorkspace\(/)
   assert.match(source, /async function openRoleChat\(roleOrId\)/)
   assert.match(source, /async function openRoleChatFromHome\(targetRoleId\)/)
   assert.match(source, /role\.role !== 'pm'/)
@@ -255,13 +331,221 @@ test('client exposes direct role chat from project and global role lists', () =>
   assert.match(source, /roleChatError/)
   assert.match(source, /roleChatBusy/)
   assert.match(source, /if \(lookup\.chat\?\.session_id\)/)
-  assert.match(source, /if \(lookup\.activity\?\.working\)/)
+  assert.match(source, /if \(roleSeatTask\(lookup\)\)/)
+  assert.match(source, /call\('ensureRoleChatStarted'/)
   assert.match(source, /function RoleChatGate\(/)
   assert.match(source, /call\('leaveRoleMessage'/)
   assert.match(source, /call\('forceRoleMeeting'/)
   assert.match(source, /roleChatBusyTitle/)
   assert.match(source, /roleMessageSend/)
   assert.match(source, /roleForceConfirmButton/)
+})
+
+function loadOpenRoleChatSessionFactory() {
+  const start = source.indexOf('      async function openRoleChatSession(')
+  const end = source.indexOf('\n      function RoleChatGate(', start)
+  assert.ok(start >= 0 && end > start, 'openRoleChatSession source should be discoverable')
+  const fnSource = source.slice(start, end)
+  return new Function('ctx', 'call', 'fallbackText', `${fnSource}\nreturn openRoleChatSession`)
+}
+
+test('role direct chat creates a brand-new session when the role has no binding', async () => {
+  const created = []
+  const opened = []
+  const ctx = {
+    get(name) {
+      if (name === 'uiWorkspace') return { openSession: (id) => { opened.push(id) } }
+      if (name === 'sessions') {
+        return {
+          create: async (options) => {
+            created.push(options)
+            return 'session-fresh'
+          },
+        }
+      }
+      return undefined
+    },
+  }
+  async function call(endpoint, payload) {
+    if (endpoint === 'getRoleChat') {
+      assert.deepEqual(payload, { role: 'tester', workspace_id: 'ws-1' })
+      return { role: 'tester', workspace_id: 'ws-1', chat: null, activity: { working: false } }
+    }
+    if (endpoint === 'bindRoleChat') {
+      assert.equal(payload.sessionId, 'session-fresh')
+      assert.equal(payload.role, 'tester')
+      return { chat: { session_id: 'session-fresh', role: 'tester' }, created: true }
+    }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  }
+  const openRoleChatSession = loadOpenRoleChatSessionFactory()(ctx, call, (key) => key)
+  const outcome = await openRoleChatSession({ role: 'tester', workspaceId: 'ws-1' })
+  assert.equal(outcome.status, 'opened')
+  assert.equal(outcome.chat.session_id, 'session-fresh')
+  assert.deepEqual(created, [{ workspaceId: 'ws-1', agentPreset: 'superteam-worker' }])
+  assert.deepEqual(opened, ['session-fresh'])
+})
+
+test('role direct chat opens the existing binding without creating another session', async () => {
+  const opened = []
+  let ensureCalls = 0
+  const ctx = {
+    get(name) {
+      if (name === 'uiWorkspace') return { openSession: (id) => { opened.push(id) } }
+      if (name === 'sessions') return { create: async () => { throw new Error('must not create a session') } }
+      return undefined
+    },
+  }
+  async function call(endpoint, payload) {
+    if (endpoint === 'ensureRoleChatStarted') {
+      ensureCalls += 1
+      assert.deepEqual(payload, {
+        sessionId: 'existing-chat',
+        role: 'tester',
+        workspace_id: 'ws-1',
+      })
+      return { started: false, already_started: true }
+    }
+    assert.equal(endpoint, 'getRoleChat')
+    assert.deepEqual(payload, { role: 'tester', sessionId: 'pm-session' })
+    return {
+      role: 'tester',
+      workspace_id: 'ws-1',
+      chat: { session_id: 'existing-chat', role: 'tester' },
+      activity: { working: false },
+    }
+  }
+  const openRoleChatSession = loadOpenRoleChatSessionFactory()(ctx, call, (key) => key)
+  const outcome = await openRoleChatSession({ role: 'tester', sessionId: 'pm-session' })
+  assert.equal(outcome.status, 'opened')
+  assert.equal(outcome.chat.session_id, 'existing-chat')
+  assert.deepEqual(opened, ['existing-chat'])
+  assert.equal(ensureCalls, 1)
+})
+
+test('role direct chat refreshes the session list before opening a repaired blank chat', async () => {
+  const steps = []
+  const ctx = {
+    get(name) {
+      if (name === 'uiWorkspace') return { openSession: (id) => { steps.push(`open:${id}`) } }
+      if (name === 'sessions') {
+        return {
+          create: async () => { throw new Error('must not create a session') },
+          refresh: async () => { steps.push('refresh') },
+        }
+      }
+      return undefined
+    },
+  }
+  async function call(endpoint) {
+    if (endpoint === 'getRoleChat') {
+      return {
+        role: 'tester',
+        workspace_id: 'ws-1',
+        chat: { session_id: 'legacy-chat', role: 'tester' },
+        activity: { working: false },
+      }
+    }
+    if (endpoint === 'ensureRoleChatStarted') {
+      steps.push('ensure')
+      return { started: true, already_started: false }
+    }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  }
+  const openRoleChatSession = loadOpenRoleChatSessionFactory()(ctx, call, (key) => key)
+  const outcome = await openRoleChatSession({ role: 'tester', sessionId: 'pm-session' })
+  assert.equal(outcome.status, 'opened')
+  assert.deepEqual(steps, ['ensure', 'refresh', 'open:legacy-chat'])
+})
+
+test('role direct chat opens the repaired worker session when the old preset is replaced', async () => {
+  const steps = []
+  const ctx = {
+    get(name) {
+      if (name === 'uiWorkspace') return { openSession: (id) => { steps.push(`open:${id}`) } }
+      if (name === 'sessions') {
+        return {
+          create: async () => { throw new Error('must not create a session') },
+          refresh: async () => { steps.push('refresh') },
+        }
+      }
+      return undefined
+    },
+  }
+  async function call(endpoint) {
+    if (endpoint === 'getRoleChat') {
+      return {
+        role: 'planner',
+        workspace_id: 'ws-1',
+        chat: { session_id: 'legacy-standard', role: 'planner' },
+        activity: { working: false },
+      }
+    }
+    if (endpoint === 'ensureRoleChatStarted') {
+      steps.push('ensure')
+      return {
+        started: true,
+        already_started: false,
+        replaced: true,
+        session_id: 'fresh-worker',
+        previous_session_id: 'legacy-standard',
+      }
+    }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  }
+  const openRoleChatSession = loadOpenRoleChatSessionFactory()(ctx, call, (key) => key)
+  const outcome = await openRoleChatSession({ role: 'planner', sessionId: 'pm-session' })
+  assert.equal(outcome.status, 'opened')
+  assert.equal(outcome.chat.session_id, 'fresh-worker')
+  assert.equal(outcome.replaced, true)
+  assert.deepEqual(steps, ['ensure', 'refresh', 'open:fresh-worker'])
+})
+
+test('role direct chat opens an idle seat while a PM worker runs but gates a running role seat', async () => {
+  const opened = []
+  let ensureCalls = 0
+  const ctx = {
+    get(name) {
+      if (name === 'uiWorkspace') return { openSession: (id) => { opened.push(id) } }
+      if (name === 'sessions') return { create: async () => { throw new Error('must not create a session') } }
+      return undefined
+    },
+  }
+  let working = {
+    id: 'T0001',
+    title: 'Background work',
+    active_worker: { claimant: 'pm', seat_session_id: null },
+  }
+  async function call(endpoint) {
+    if (endpoint === 'ensureRoleChatStarted') {
+      ensureCalls += 1
+      return { started: true }
+    }
+    assert.equal(endpoint, 'getRoleChat')
+    return {
+      role: 'tester',
+      workspace_id: 'ws-1',
+      chat: { session_id: 'existing-chat', role: 'tester' },
+      activity: { working: true, current_tasks: [working] },
+    }
+  }
+  const openRoleChatSession = loadOpenRoleChatSessionFactory()(ctx, call, (key) => key)
+  const pmWorker = await openRoleChatSession({ role: 'tester', sessionId: 'pm-session' })
+  assert.equal(pmWorker.status, 'opened')
+  assert.equal(pmWorker.chat.session_id, 'existing-chat')
+  assert.deepEqual(opened, ['existing-chat'])
+  assert.equal(ensureCalls, 1)
+
+  working = {
+    id: 'T0001',
+    title: 'Background work',
+    active_worker: { claimant: 'role-seat', seat_session_id: 'existing-chat' },
+  }
+  const seat = await openRoleChatSession({ role: 'tester', sessionId: 'pm-session' })
+  assert.equal(seat.status, 'working')
+  assert.equal(seat.lookup.activity.current_tasks[0].active_worker.claimant, 'role-seat')
+  assert.deepEqual(opened, ['existing-chat'])
+  assert.equal(ensureCalls, 1)
 })
 
 test('client exposes codename and per-role autonomous wake in the role editor', () => {
@@ -273,4 +557,52 @@ test('client exposes codename and per-role autonomous wake in the role editor', 
   assert.match(source, /wake_every_minutes: Number\(form\.wakeMinutes\)/)
   assert.match(source, /roleWakeEveryInvalid/)
   assert.match(source, /codename: form\.codename\.trim\(\)/)
+})
+
+test('client exposes context reset and memory tidy for roles including PM and confirms before resetting', () => {
+  assert.match(source, /data\?\.role_chat\?\.role/)
+  assert.match(source, /async function resetRoleContext\(targetRole = null\)/)
+  assert.match(source, /call\('resetRoleChat', \{ role, sessionId, confirm: true \}\)/)
+  assert.match(source, /call\('resetRoleChat', \{\s+role: targetRoleId,\s+workspace_id: workspaceId,\s+confirm: true,/)
+  assert.match(source, /detailRoleId && detailData\?\.role_chat/)
+  assert.match(source, /roleId && roleDetail\?\.role_chat/)
+  assert.match(source, /data\?\.office\?\.is_primary_pm/)
+  assert.match(source, /setRoleResetConfirm\('pm'\)/)
+  assert.match(source, /st-btn--reset/)
+  assert.match(source, /roleReset: '重置上下文&整理记忆'/)
+  assert.match(source, /setRoleResetConfirm\(data\.role_chat\.role\)/)
+  assert.doesNotMatch(source, /resetRoleConfirm/)
+  assert.match(source, /roleResetConfirm/)
+  assert.match(source, /pendingResetNoticeRef/)
+  assert.match(source, /roleResetPending/)
+  assert.match(source, /roleResetArchiveFailed/)
+  assert.match(source, /workspaceUi\.openSession\(result\.chat\.session_id\)/)
+})
+
+test('client shows per-role work time and token usage stats in role rows and employee detail', () => {
+  assert.match(source, /function roleStatsCard\(/)
+  assert.match(source, /function roleStatsLine\(/)
+  assert.match(source, /function formatDurationMs\(/)
+  assert.match(source, /function formatCompactCount\(/)
+  assert.match(source, /roleStatsCard\(detailData\?\.stats \?\? detailRole\?\.stats, t\)/)
+  assert.match(source, /roleStatsCard\(roleDetail\?\.stats \?\? role\?\.stats, t\)/)
+  assert.match(source, /roleStatsLine\(role, t\)/)
+  assert.match(source, /t\('roleTokenTotal'\)/)
+  assert.match(source, /t\('roleTokenCacheRead'\)/)
+  assert.match(source, /\.st-role-stats\{/)
+})
+
+test('client offers ticket detail with comments and type/label filters', () => {
+  assert.match(source, /function TicketDialog\(/)
+  assert.match(source, /call\('getTicketDetail', payload\)/)
+  assert.match(source, /call\('addTicketComment', \{ sessionId, task_id: taskId, content \}\)/)
+  assert.match(source, /taskId: ticketTaskId,\s+sessionId,\s+readOnly: !isPrimary,/)
+  assert.match(source, /taskId: ticketTaskId,\s+workspaceId: selectedId,\s+readOnly: true,/)
+  assert.match(source, /ticketTypeFilterLabel/)
+  assert.match(source, /ticketLabelFilterLabel/)
+  assert.equal((source.match(/const typeDefs = \['feature', 'bug', 'task', 'research', 'chore', 'epic'\]/g) ?? []).length, 2)
+  assert.equal((source.match(/setTaskTypeFilter\('all'\)/g) ?? []).length, 7)
+  assert.equal((source.match(/setTaskLabelFilter\('all'\)/g) ?? []).length, 7)
+  assert.match(source, /ticketDetailTitle: '工单详情'/)
+  assert.match(source, /ticketDetailTitle: 'Ticket details'/)
 })

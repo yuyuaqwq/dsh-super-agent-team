@@ -5,15 +5,46 @@ import { exec, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { TeamError } from './team-errors.mjs'
 import { buildTeamTemplateApplyPlan } from './team-templates.mjs'
+import {
+  DEFAULT_ITERATION_PRESET,
+  ITERATION_PRESET_IDS,
+  ITERATION_PRESETS,
+  VERSION_SCHEMA_VERSION,
+  buildIterationSummary,
+  countVersionsStartedInGrant,
+  currentVersionOf,
+  deriveVersionProgress,
+  earliestReleaseAt,
+  initialIterationState,
+  isVersionId,
+  newWatchdog,
+  normalizeIterationPolicy,
+  normalizeIterationState,
+  normalizeVersion,
+  resolveIterationPolicy,
+  sortVersions,
+  summarizeVersion,
+  validateIterationPolicyForRoles,
+  versionIdNumber,
+  versionItemTasks,
+} from './iteration.mjs'
 
 export { TeamError } from './team-errors.mjs'
 
 export const TEAM_DIR = '.super-team'
 export const SCHEMA_VERSION = 1
+export const STATE_SCHEMA_VERSION = 2
+export const TASK_SCHEMA_VERSION = 3
+export const ITERATION_SCHEMA_VERSION = 1
 export const DEFAULT_STEPS = ['planner', 'developer', 'tester', 'auditor']
 
 const ROLE_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/
 const PRIORITY_RANK = { high: 0, normal: 1, low: 2 }
+const TASK_TYPES = ['feature', 'bug', 'task', 'research', 'chore', 'epic']
+const TASK_SEVERITIES = ['blocker', 'critical', 'major', 'minor', 'trivial']
+const TICKET_RELATION_TYPES = ['relates_to', 'duplicates']
+const TICKET_RESOLUTIONS = ['completed', 'duplicate', 'wontfix', 'obsolete', 'cancelled']
+const TICKET_CLOSE_RESOLUTIONS = ['duplicate', 'wontfix', 'obsolete', 'cancelled']
 const MAX_STEPS = 16
 const MAX_MEMORY_NOTE_CHARS = 6000
 const MAX_MEMORY_REPLACE_CHARS = 60000
@@ -31,6 +62,7 @@ const MAX_CODENAME_CHARS = 40
 const MAX_ROLE_CHAT_MESSAGE_CHARS = 4000
 const MAX_PARALLEL_WORKERS = 8
 const DEFAULT_INTEGRATION_TIMEOUT_MS = 300000
+const MEMORY_HISTORY_LIMIT = 5
 const MIN_INTEGRATION_TIMEOUT_MS = 1000
 const MAX_INTEGRATION_TIMEOUT_MS = 3600000
 const MAX_INTEGRATION_COMMAND_CHARS = 2000
@@ -88,6 +120,7 @@ const DEFAULT_ROLE_DEFS = {
 }
 
 const LOCKS = new Map()
+const STATE_SNAPSHOTS = new WeakMap()
 
 async function withRootLock(root, fn) {
   const key = path.resolve(root)
@@ -285,6 +318,90 @@ function normalizeTaskBudget(raw) {
   return Object.keys(budget).length > 0 ? budget : null
 }
 
+function normalizeTaskType(value) {
+  const chosen = value === undefined || value === null || value === '' ? 'task' : value
+  if (typeof chosen !== 'string' || !TASK_TYPES.includes(chosen)) {
+    throw new TeamError('INVALID_ARGS', `type must be one of ${TASK_TYPES.join(', ')}`)
+  }
+  return chosen
+}
+
+function normalizeTaskSeverity(value) {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value !== 'string' || !TASK_SEVERITIES.includes(value)) {
+    throw new TeamError('INVALID_ARGS', `severity must be one of ${TASK_SEVERITIES.join(', ')} or null`)
+  }
+  return value
+}
+
+function normalizeTaskLabels(value) {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value)) throw new TeamError('INVALID_ARGS', 'labels must be an array of strings')
+  const labels = []
+  for (const raw of value) {
+    if (typeof raw !== 'string' || !raw.trim()) throw new TeamError('INVALID_ARGS', 'labels must contain only non-empty strings')
+    const label = raw.trim()
+    if (label.length > 40) throw new TeamError('INVALID_ARGS', 'each label must be at most 40 characters')
+    if (!labels.includes(label)) labels.push(label)
+  }
+  if (labels.length > 20) throw new TeamError('INVALID_ARGS', 'a task can have at most 20 labels')
+  return labels
+}
+
+function normalizeTaskRelations(value) {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value)) throw new TeamError('INVALID_ARGS', 'relations must be an array')
+  const relations = []
+  const seen = new Set()
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new TeamError('INVALID_ARGS', 'each relation must be an object like { "type": "relates_to", "task_id": "T0001" }')
+    }
+    const type = raw.type
+    if (!TICKET_RELATION_TYPES.includes(type)) {
+      throw new TeamError('INVALID_ARGS', `relation type must be one of ${TICKET_RELATION_TYPES.join(', ')}`)
+    }
+    if (typeof raw.task_id !== 'string' || !/^T\d+$/.test(raw.task_id)) {
+      throw new TeamError('INVALID_ARGS', 'relation task_id must be an existing task id such as T0001')
+    }
+    const key = `${type}:${raw.task_id}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    relations.push({ type, task_id: raw.task_id })
+  }
+  if (relations.length > 64) throw new TeamError('INVALID_ARGS', 'a task can have at most 64 relations')
+  return relations
+}
+
+function validateTaskParent(parentId, taskId, tasks) {
+  if (parentId === null || parentId === undefined || parentId === '') return null
+  if (typeof parentId !== 'string' || !/^T\d+$/.test(parentId)) {
+    throw new TeamError('INVALID_ARGS', 'parent_id must be an existing task id or null')
+  }
+  if (taskId && parentId === taskId) throw new TeamError('TICKET_HIERARCHY_CYCLE', 'a ticket cannot be its own parent')
+  const parent = tasks.find(task => task.id === parentId)
+  if (!parent) throw new TeamError('TICKET_PARENT_NOT_FOUND', `parent ticket ${parentId} does not exist`)
+  const seen = new Set(taskId ? [taskId] : [])
+  let current = parent
+  while (current) {
+    if (seen.has(current.id)) throw new TeamError('TICKET_HIERARCHY_CYCLE', 'the parent chain would create a cycle')
+    seen.add(current.id)
+    if (!current.parent_id) break
+    current = tasks.find(task => task.id === current.parent_id)
+  }
+  return parentId
+}
+
+function validateTaskRelations(relations, taskId, tasks) {
+  for (const relation of relations) {
+    if (relation.task_id === taskId) throw new TeamError('TICKET_RELATION_INVALID', 'a ticket cannot relate to itself')
+    if (!tasks.some(task => task.id === relation.task_id)) {
+      throw new TeamError('TICKET_RELATION_INVALID', `relation references unknown task ${relation.task_id}`)
+    }
+  }
+  return relations
+}
+
 function makeDefaultConfig(projectName, { codenames = true } = {}) {
   const createdAt = nowIso()
   const roles = structuredClone(DEFAULT_ROLE_DEFS)
@@ -314,12 +431,13 @@ function makeDefaultConfig(projectName, { codenames = true } = {}) {
       roleConcurrency: {},
       lockLeaseMinutes: 60,
     },
+    iteration: normalizeIterationPolicy({ preset: DEFAULT_ITERATION_PRESET }),
     roles,
   }
 }
 
 function makeDefaultState() {
-  return { schemaVersion: SCHEMA_VERSION, nextTaskNumber: 1, tasks: [], updatedAt: nowIso() }
+  return { schemaVersion: STATE_SCHEMA_VERSION, nextTaskNumber: 1, tasks: [], updatedAt: nowIso() }
 }
 
 function normalizeRoleModel(rawModel, roleId) {
@@ -455,6 +573,7 @@ function normalizeConfig(raw, projectName) {
       name: typeof rawProject.name === 'string' ? rawProject.name : projectName,
       goal: typeof rawProject.goal === 'string' ? rawProject.goal : '',
     },
+    iteration: normalizeIterationPolicy(raw.iteration),
     settings,
     roles,
   }
@@ -462,10 +581,10 @@ function normalizeConfig(raw, projectName) {
 
 function validateState(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tasks)) {
-    throw new TeamError('STATE_INVALID', '.super-team/state.json is malformed')
+    throw new TeamError('STATE_INVALID', 'the loaded task ledger is malformed')
   }
-  if (raw.schemaVersion !== SCHEMA_VERSION) {
-    throw new TeamError('STATE_INVALID', `.super-team/state.json has unsupported schemaVersion ${JSON.stringify(raw.schemaVersion)}`)
+  if (raw.schemaVersion !== STATE_SCHEMA_VERSION) {
+    throw new TeamError('STATE_INVALID', `the loaded task ledger has unsupported schemaVersion ${JSON.stringify(raw.schemaVersion)}`)
   }
   if (!Number.isSafeInteger(raw.nextTaskNumber) || raw.nextTaskNumber < 1) raw.nextTaskNumber = 1
   for (const task of raw.tasks) {
@@ -473,8 +592,11 @@ function validateState(raw) {
     if (!task || typeof task.id !== 'string' || !/^T\d+$/.test(task.id)) {
       throw new TeamError('STATE_INVALID', 'state contains a task with an invalid id')
     }
-    if (!Array.isArray(task.steps) || !Array.isArray(task.feedback)) {
+    if (!Array.isArray(task.steps) || !Array.isArray(task.feedback) || !Array.isArray(task.history)) {
       throw new TeamError('STATE_INVALID', `task ${task.id} is malformed`)
+    }
+    if (!Number.isInteger(task.revision) || task.revision < 1) {
+      throw new TeamError('STATE_INVALID', `task ${task.id} has an invalid revision`)
     }
   }
   return raw
@@ -700,6 +822,13 @@ function workPacket(config, task, root, memoryText, handoffPath) {
     `- Step: ${task.currentIndex + 1}/${task.steps.length}`,
     `- Attempt: ${task.failures + 1}`,
     `- Priority: ${task.priority}`,
+    `- Ticket type: ${task.type ?? 'task'}`,
+    ...(task.severity ? [`- Severity: ${task.severity}`] : []),
+    ...(Array.isArray(task.labels) && task.labels.length > 0 ? [`- Labels: ${task.labels.join(', ')}`] : []),
+    ...(task.parent_id ? [`- Parent ticket: ${task.parent_id}`] : []),
+    ...(Array.isArray(task.relations) && task.relations.length > 0
+      ? [`- Relations: ${task.relations.map(relation => `${relation.type}:${relation.task_id}`).join(', ')}`]
+      : []),
     `- Workspace: ${root}`,
     '',
     '## Objective',
@@ -814,9 +943,89 @@ function taskResult(task, index) {
 
 function clearResultsFrom(task, startIndex) {
   if (!task.results) task.results = {}
-  for (const key of Object.keys(task.results)) {
-    if (Number(key) >= startIndex) delete task.results[key]
+  clearResultsMapFrom(task.results, startIndex)
+}
+
+function clearResultsMapFrom(results, startIndex) {
+  for (const key of Object.keys(results)) {
+    if (Number(key) >= startIndex) delete results[key]
   }
+}
+
+export function reworkTargetForChanges(steps, index) {
+  let target = index
+  for (let i = index - 1; i >= 0; i--) {
+    if (steps[i] === 'developer') {
+      target = i
+      break
+    }
+  }
+  if (target === index && index > 0) target = index - 1
+  return target
+}
+
+export function reworkTargetForIntegration(steps, index) {
+  for (let i = index; i >= 0; i -= 1) {
+    if (steps[i] === 'developer') return i
+  }
+  return index > 0 ? index - 1 : index
+}
+
+export function rebuildTaskResults(task) {
+  const results = {}
+  for (const entry of task.history ?? []) {
+    if (!entry || entry.index === null || entry.index === undefined) continue
+    const index = Number(entry.index)
+    if (!Number.isInteger(index)) continue
+    if (entry.outcome === 'done') {
+      results[String(index)] = {
+        outcome: 'done',
+        role: entry.role,
+        summary: entry.summary,
+        evidence: entry.evidence,
+        risks: entry.risks,
+        at: entry.at,
+      }
+    }
+    if (entry.outcome === 'changes') {
+      clearResultsMapFrom(results, Number.isInteger(entry.rework_target) ? entry.rework_target : reworkTargetForChanges(task.steps, index))
+    }
+    if (entry.integration_failed) {
+      clearResultsMapFrom(results, Number.isInteger(entry.rework_target) ? entry.rework_target : reworkTargetForIntegration(task.steps, index))
+    }
+  }
+  task.results = results
+  return results
+}
+
+export function taskForStorage(task) {
+  const { history, results, schemaVersion, ...meta } = task
+  return { schemaVersion: TASK_SCHEMA_VERSION, ...meta }
+}
+
+export function historyText(history) {
+  const list = Array.isArray(history) ? history : []
+  return list.length === 0 ? '' : `${list.map(entry => JSON.stringify(entry)).join('\n')}\n`
+}
+
+export function fileStamp(value) {
+  const text = String(value ?? nowIso())
+  const safe = text.replace(/[^0-9A-Za-z._-]/g, '-').replace(/-+/g, '-')
+  return safe || 'unknown-time'
+}
+
+function hasDependencyCycle(tasks, taskId, dependsOn) {
+  const byId = new Map(tasks.map(task => [task.id, task]))
+  const seen = new Set()
+  const stack = [...dependsOn]
+  while (stack.length > 0) {
+    const dependencyId = stack.pop()
+    if (dependencyId === taskId) return true
+    if (seen.has(dependencyId)) continue
+    seen.add(dependencyId)
+    for (const next of byId.get(dependencyId)?.depends_on ?? []) stack.push(next)
+  }
+  return false
 }
 
 function countChars(text) {
@@ -834,14 +1043,34 @@ export class TeamStore {
     this.configFile = path.join(this.dir, 'config.json')
     this.stateFile = path.join(this.dir, 'state.json')
     this.officeFile = path.join(this.dir, 'office.json')
-    this.eventsFile = path.join(this.dir, 'events.jsonl')
+    this.eventsDir = path.join(this.dir, 'events')
     this.boardFile = path.join(this.dir, 'BOARD.md')
     this.rolesDir = path.join(this.dir, 'roles')
     this.deliveriesDir = path.join(this.dir, 'deliveries')
+    this.tasksDir = path.join(this.dir, 'tasks')
+    this.versionsDir = path.join(this.dir, 'versions')
+    this.iterationDir = path.join(this.dir, 'iteration')
+    this.iterationStateFile = path.join(this.iterationDir, 'state.json')
+    this.indexDir = path.join(this.dir, 'index')
+    this.roleSessionsFile = path.join(this.indexDir, 'role-sessions.json')
+    this.memoryOrganizedFile = path.join(this.indexDir, 'memory-organized.json')
   }
 
   async _lock(fn) {
     return withRootLock(this.root, fn)
+  }
+
+  _assertTaskRevision(task, expectedRevision) {
+    if (expectedRevision === undefined || expectedRevision === null) return
+    if (!Number.isInteger(expectedRevision) || expectedRevision < 0) {
+      throw new TeamError('INVALID_ARGS', 'expected_revision must be a non-negative integer')
+    }
+    if (task.revision !== expectedRevision) {
+      throw new TeamError(
+        'TASK_STALE_REVISION',
+        `task ${task.id} is at revision ${task.revision}, not ${expectedRevision}; re-read the task and retry with the current revision`,
+      )
+    }
   }
 
   async _writeFileAtomic(file, content) {
@@ -864,6 +1093,155 @@ export class TeamStore {
       if (error instanceof SyntaxError) throw new TeamError('JSON_INVALID', `${path.relative(this.root, file)} contains invalid JSON: ${error.message}`)
       throw new TeamError('FILE_READ_FAILED', `cannot read ${path.relative(this.root, file)}: ${error.message}`)
     }
+  }
+
+  _taskDir(taskId) {
+    return path.join(this.tasksDir, taskId)
+  }
+
+  _taskFile(taskId) {
+    return path.join(this._taskDir(taskId), 'task.json')
+  }
+
+  _taskHistoryFile(taskId) {
+    return path.join(this._taskDir(taskId), 'history.jsonl')
+  }
+
+  _taskCommentsFile(taskId) {
+    return path.join(this._taskDir(taskId), 'comments.jsonl')
+  }
+
+  async _writeTaskArtifact(taskId, name, content) {
+    const safeName = String(name ?? 'artifact').replace(/[^0-9A-Za-z._-]/g, '-').replace(/-+/g, '-') || 'artifact'
+    const file = path.join(this._taskDir(taskId), 'artifacts', safeName)
+    const text = String(content ?? '')
+    await this._writeFileAtomic(file, text)
+    return {
+      path: path.relative(this.root, file).split(path.sep).join('/'),
+      bytes: Buffer.byteLength(text, 'utf8'),
+    }
+  }
+
+  async _readTaskHistoryUnsafe(taskId) {
+    let text = ''
+    try {
+      text = await fs.readFile(this._taskHistoryFile(taskId), 'utf8')
+    } catch (error) {
+      if (error?.code === 'ENOENT') return []
+      throw new TeamError('FILE_READ_FAILED', `cannot read ${path.relative(this.root, this._taskHistoryFile(taskId))}: ${error.message}`)
+    }
+    const history = []
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue
+      try {
+        history.push(JSON.parse(line))
+      } catch (error) {
+        throw new TeamError('TASK_HISTORY_INVALID', `task ${taskId} history contains invalid JSON: ${error.message}`)
+      }
+    }
+    return history
+  }
+
+  async _readTaskCommentsUnsafe(taskId) {
+    let text = ''
+    try {
+      text = await fs.readFile(this._taskCommentsFile(taskId), 'utf8')
+    } catch (error) {
+      if (error?.code === 'ENOENT') return []
+      throw new TeamError('FILE_READ_FAILED', `cannot read ${path.relative(this.root, this._taskCommentsFile(taskId))}: ${error.message}`)
+    }
+    const comments = []
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue
+      try {
+        const entry = JSON.parse(line)
+        if (entry && typeof entry === 'object' && typeof entry.content === 'string') comments.push(entry)
+      } catch (error) {
+        throw new TeamError('TICKET_COMMENTS_INVALID', `task ${taskId} comments contain invalid JSON: ${error.message}`)
+      }
+    }
+    return comments
+  }
+
+  async _appendTaskCommentUnsafe(taskId, entry) {
+    await fs.mkdir(this._taskDir(taskId), { recursive: true })
+    await fs.appendFile(this._taskCommentsFile(taskId), `${JSON.stringify(entry)}\n`, 'utf8')
+  }
+
+  async _readTaskUnsafe(taskId) {
+    const raw = await this._readJson(this._taskFile(taskId), () => {
+      throw new TeamError('TASK_INVALID', `task ${taskId} is missing its task.json`)
+    })
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)
+      || raw.schemaVersion !== TASK_SCHEMA_VERSION || raw.id !== taskId
+      || !Number.isInteger(raw.revision) || raw.revision < 1) {
+      throw new TeamError('TASK_INVALID', `.super-team/tasks/${taskId}/task.json is malformed or has an unsupported schemaVersion`)
+    }
+    const { schemaVersion, ...task } = raw
+    task.version_id = typeof task.version_id === 'string' && task.version_id.trim() ? task.version_id.trim() : null
+    task.version_item_id = typeof task.version_item_id === 'string' && task.version_item_id.trim() ? task.version_item_id.trim() : null
+    task.version_gate = task.version_gate === true
+    task.type = TASK_TYPES.includes(task.type) ? task.type : 'task'
+    task.severity = TASK_SEVERITIES.includes(task.severity) ? task.severity : null
+    task.labels = Array.isArray(task.labels)
+      ? [...new Set(task.labels.filter(label => typeof label === 'string' && label.trim()).map(label => label.trim()))].slice(0, 20)
+      : []
+    task.parent_id = typeof task.parent_id === 'string' && task.parent_id.trim() ? task.parent_id.trim() : null
+    task.relations = Array.isArray(task.relations)
+      ? task.relations
+        .filter(relation => relation && typeof relation === 'object'
+          && TICKET_RELATION_TYPES.includes(relation.type)
+          && typeof relation.task_id === 'string')
+        .map(relation => ({ type: relation.type, task_id: relation.task_id }))
+      : []
+    task.resolution = TICKET_RESOLUTIONS.includes(task.resolution)
+      ? task.resolution
+      : (task.status === 'delivered' ? 'completed' : task.status === 'cancelled' ? 'cancelled' : null)
+    task.closed_by = typeof task.closed_by === 'string' && task.closed_by ? task.closed_by : null
+    task.closed_gate = task.closed_gate && typeof task.closed_gate === 'object' && !Array.isArray(task.closed_gate)
+      ? { ...task.closed_gate }
+      : null
+    task.history = await this._readTaskHistoryUnsafe(taskId)
+    rebuildTaskResults(task)
+    return task
+  }
+
+  async _readStateUnsafe() {
+    if (await fileExists(this.stateFile)) {
+      throw new TeamError(
+        'STORAGE_MIGRATION_REQUIRED',
+        '.super-team/state.json is a legacy v1 ledger. This version stores each task under .super-team/tasks/. Run the storage migration before using the team.',
+      )
+    }
+    const state = makeDefaultState()
+    let entries = []
+    try {
+      entries = await fs.readdir(this.tasksDir, { withFileTypes: true })
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error
+    }
+    const taskIds = entries
+      .filter(entry => entry.isDirectory() && /^T\d+$/.test(entry.name))
+      .map(entry => entry.name)
+      .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
+    for (const taskId of taskIds) {
+      state.tasks.push(await this._readTaskUnsafe(taskId))
+    }
+    validateState(state)
+    state.nextTaskNumber = state.tasks.reduce((max, task) => Math.max(max, Number(task.id.slice(1))), 0) + 1
+    state.updatedAt = state.tasks.reduce((latest, task) => {
+      const at = String(task.updatedAt ?? '')
+      return at > latest ? at : latest
+    }, '') || nowIso()
+    const snapshot = new Map()
+    for (const task of state.tasks) {
+      snapshot.set(task.id, {
+        metaText: `${JSON.stringify(taskForStorage(task), null, 2)}\n`,
+        historyText: historyText(task.history),
+      })
+    }
+    STATE_SNAPSHOTS.set(state, snapshot)
+    return state
   }
 
   _memoryFile(roleId) {
@@ -952,9 +1330,29 @@ export class TeamStore {
     return memoryHeader(roleId, role)
   }
 
+  async _backupMemoryUnsafe(roleId, previous, next) {
+    if (!previous || previous === next) return null
+    const dir = path.join(this.rolesDir, roleId, 'memory-history')
+    await fs.mkdir(dir, { recursive: true })
+    const file = path.join(dir, `${fileStamp(nowIso())}-${randomUUID().slice(0, 8)}.md`)
+    await this._writeFileAtomic(file, previous)
+    const names = (await fs.readdir(dir)).filter(name => name.endsWith('.md')).sort()
+    while (names.length > MEMORY_HISTORY_LIMIT) {
+      const name = names.shift()
+      await fs.rm(path.join(dir, name), { force: true })
+    }
+    return path.relative(this.root, file).split(path.sep).join('/')
+  }
+
   async _initUnsafe() {
     await fs.mkdir(this.dir, { recursive: true })
     let wroteAny = false
+    if (await fileExists(this.stateFile)) {
+      throw new TeamError(
+        'STORAGE_MIGRATION_REQUIRED',
+        '.super-team/state.json is a legacy v1 ledger. This version stores each task under .super-team/tasks/. Run the storage migration before using the team.',
+      )
+    }
     const rawConfig = await this._readJson(this.configFile, () => {
       wroteAny = true
       return makeDefaultConfig(path.basename(this.root))
@@ -976,14 +1374,16 @@ export class TeamStore {
       })
     }
     await this._ensureRoles(config)
-    const state = await this._readJson(this.stateFile, () => {
+    if (!(await fileExists(this.tasksDir))) {
       wroteAny = true
-      return makeDefaultState()
-    })
+      await fs.mkdir(this.tasksDir, { recursive: true })
+    }
+    const state = await this._readStateUnsafe()
     validateState(state)
     if (!state.updatedAt) state.updatedAt = nowIso()
-    if (!(await fileExists(this.stateFile))) {
-      await this._writeJson(this.stateFile, state)
+    if (!(await fileExists(this.roleSessionsFile))) {
+      const index = await this._rebuildRoleSessionIndexUnsafe()
+      await this._writeJson(this.roleSessionsFile, index)
     }
     if (wroteAny) {
       await this._writeBoard(config, state)
@@ -1053,12 +1453,106 @@ export class TeamStore {
 
   async _appendEvent(event) {
     const entry = { at: nowIso(), ...event }
-    await fs.appendFile(this.eventsFile, `${JSON.stringify(entry)}\n`, 'utf8')
+    const month = String(entry.at).slice(0, 7)
+    await fs.mkdir(this.eventsDir, { recursive: true })
+    await fs.appendFile(path.join(this.eventsDir, `${month}.jsonl`), `${JSON.stringify(entry)}\n`, 'utf8')
+    if (entry.event === 'role_chat_bound' && typeof entry.role === 'string' && typeof entry.sessionId === 'string') {
+      await this._rememberRoleSessionUnsafe(entry.role, entry.sessionId)
+    }
+    if ((entry.event === 'role_memory_organized' || entry.event === 'role_chat_memory_organized')
+      && typeof entry.role === 'string') {
+      await this._rememberMemoryOrganizedUnsafe(entry.role, entry.at, entry.chars)
+    }
+  }
+
+  async _readRoleSessionsUnsafe() {
+    const raw = await this._readJson(this.roleSessionsFile, () => null)
+    if (raw === null) return { schemaVersion: 1, roles: {}, updatedAt: null }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.schemaVersion !== 1
+      || !raw.roles || typeof raw.roles !== 'object' || Array.isArray(raw.roles)) {
+      throw new TeamError('INDEX_INVALID', '.super-team/index/role-sessions.json is malformed')
+    }
+    const roles = {}
+    for (const [roleId, sessionIds] of Object.entries(raw.roles)) {
+      if (!Array.isArray(sessionIds)) {
+        throw new TeamError('INDEX_INVALID', `.super-team/index/role-sessions.json role ${roleId} must contain an array`)
+      }
+      roles[roleId] = [...new Set(sessionIds.filter(id => typeof id === 'string' && id.trim()).map(id => id.trim()))]
+    }
+    return { schemaVersion: 1, roles, updatedAt: raw.updatedAt ?? null }
+  }
+
+  async _rememberRoleSessionUnsafe(roleId, sessionId) {
+    if (typeof roleId !== 'string' || !roleId || roleId === 'pm') return false
+    if (typeof sessionId !== 'string' || !sessionId.trim()) return false
+    const index = await this._readRoleSessionsUnsafe()
+    const list = index.roles[roleId] ?? (index.roles[roleId] = [])
+    const id = sessionId.trim()
+    if (list.includes(id)) return false
+    list.push(id)
+    index.updatedAt = nowIso()
+    await this._writeJson(this.roleSessionsFile, index)
+    return true
+  }
+
+  async _readMemoryOrganizedUnsafe() {
+    const raw = await this._readJson(this.memoryOrganizedFile, () => null)
+    if (raw === null) return { schemaVersion: 1, roles: {}, updatedAt: null }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.schemaVersion !== 1
+      || !raw.roles || typeof raw.roles !== 'object' || Array.isArray(raw.roles)) {
+      throw new TeamError('INDEX_INVALID', '.super-team/index/memory-organized.json is malformed')
+    }
+    return { schemaVersion: 1, roles: { ...raw.roles }, updatedAt: raw.updatedAt ?? null }
+  }
+
+  async _rememberMemoryOrganizedUnsafe(roleId, at, chars) {
+    if (typeof roleId !== 'string' || !roleId) return false
+    const index = await this._readMemoryOrganizedUnsafe()
+    const previous = index.roles[roleId]
+    if (previous && String(previous.at ?? '') > String(at ?? '')) return false
+    index.roles[roleId] = {
+      at: String(at ?? nowIso()),
+      ...(Number.isInteger(chars) ? { chars } : {}),
+    }
+    index.updatedAt = nowIso()
+    await this._writeJson(this.memoryOrganizedFile, index)
+    return true
   }
 
   async _saveState(config, state) {
     state.updatedAt = nowIso()
-    await this._writeJson(this.stateFile, state)
+    await fs.mkdir(this.tasksDir, { recursive: true })
+    const snapshot = STATE_SNAPSHOTS.get(state) ?? new Map()
+    for (const task of state.tasks) {
+      const previous = snapshot.get(task.id)
+      let metaText = `${JSON.stringify(taskForStorage(task), null, 2)}\n`
+      const nextHistoryText = historyText(task.history)
+      const metaChanged = !previous || previous.metaText !== metaText
+      const historyChanged = !previous || previous.historyText !== nextHistoryText
+      if (!previous) {
+        task.revision = 1
+        metaText = `${JSON.stringify(taskForStorage(task), null, 2)}\n`
+      } else if (metaChanged || historyChanged) {
+        task.revision += 1
+        metaText = `${JSON.stringify(taskForStorage(task), null, 2)}\n`
+      }
+      if (!previous || previous.metaText !== metaText) {
+        await this._writeJson(this._taskFile(task.id), taskForStorage(task))
+      }
+      if (!previous || previous.historyText !== nextHistoryText) {
+        const file = this._taskHistoryFile(task.id)
+        if (previous && nextHistoryText.startsWith(previous.historyText)) {
+          await fs.mkdir(path.dirname(file), { recursive: true })
+          await fs.appendFile(file, nextHistoryText.slice(previous.historyText.length), 'utf8')
+        } else if (nextHistoryText) {
+          await this._writeFileAtomic(file, nextHistoryText)
+        } else {
+          await fs.rm(file, { force: true })
+        }
+      }
+      snapshot.set(task.id, { metaText, historyText: nextHistoryText })
+    }
+    STATE_SNAPSHOTS.set(state, snapshot)
     await this._writeBoard(config, state)
   }
 
@@ -1074,7 +1568,7 @@ export class TeamStore {
     const lines = [
       '# Superteam board',
       '',
-      '> Generated by dsh-super-agent-team from `.super-team/state.json`. Do not edit this file by hand; use the team tools.',
+      '> Generated by dsh-super-agent-team from `.super-team/tasks/`. Do not edit this file by hand; use the team tools.',
       '',
       `- Project: ${config.project.name}`,
       `- Goal: ${config.project.goal || '（未指定）'}`,
@@ -1115,6 +1609,19 @@ export class TeamStore {
     await this._writeFileAtomic(this.boardFile, lines.join('\n'))
   }
 
+  async rebuildBoard() {
+    return this._lock(async () => {
+      if (!(await fileExists(this.configFile))) {
+        throw new TeamError('NOT_INITIALIZED', 'this workspace has no team ledger yet')
+      }
+      const rawConfig = await this._readJson(this.configFile, () => null)
+      const config = normalizeConfig(rawConfig, path.basename(this.root))
+      const state = await this._readStateUnsafe()
+      await this._writeBoard(config, state)
+      return { board: path.relative(this.root, this.boardFile).split(path.sep).join('/') }
+    })
+  }
+
   async status(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
@@ -1128,6 +1635,20 @@ export class TeamStore {
           office.lastSeenAt = at
           await this._writeJson(this.officeFile, office)
         }
+      }
+      const iterationContext = isPrimaryPm
+        ? await this._reconcileIterationUnsafe(config, state)
+        : {
+            iteration: await this._readIterationStateUnsafe(config),
+            versions: await this._listVersionsUnsafe(),
+          }
+      if (!iterationContext.summary) {
+        iterationContext.summary = buildIterationSummary({
+          policy: config.iteration,
+          iteration: iterationContext.iteration,
+          versions: iterationContext.versions,
+          tasks: state.tasks,
+        })
       }
       const activeExists = state.tasks.some(task => ['active', 'delivering'].includes(task.status))
       const readiness = await this._parallelReadiness(config, state)
@@ -1143,7 +1664,15 @@ export class TeamStore {
           : false
         return {
           task_id: task.id,
+          revision: task.revision,
           title: task.title,
+          type: task.type ?? 'task',
+          severity: task.severity ?? null,
+          labels: [...(task.labels ?? [])],
+          parent_id: task.parent_id ?? null,
+          resolution: task.resolution ?? null,
+          relations: (task.relations ?? []).map(relation => ({ ...relation })),
+          closed_by: task.closed_by ?? null,
           kind,
           role: roleId,
           step_index: task.currentIndex,
@@ -1177,6 +1706,7 @@ export class TeamStore {
           && !role?.wake?.enabled
           && this._dependenciesSatisfied(task, state)
           && this._roleActiveCount(state, roleId) < this._roleQuota(config, roleId)
+          && this._versionPendingTaskAllowed(task, state, iterationContext.iteration, iterationContext.versions)
         if (canClaim) {
           try {
             this._checkWriteAndResourceLocks(config, state, task)
@@ -1186,7 +1716,15 @@ export class TeamStore {
         }
         ready.push({
           task_id: task.id,
+          revision: task.revision,
           title: task.title,
+          type: task.type ?? 'task',
+          severity: task.severity ?? null,
+          labels: [...(task.labels ?? [])],
+          parent_id: task.parent_id ?? null,
+          resolution: task.resolution ?? null,
+          relations: (task.relations ?? []).map(relation => ({ ...relation })),
+          closed_by: task.closed_by ?? null,
           kind: 'work',
           role: roleId,
           role_name: role?.name ?? roleId,
@@ -1211,6 +1749,13 @@ export class TeamStore {
         ready.push({
           task_id: task.id,
           title: task.title,
+          type: task.type ?? 'task',
+          severity: task.severity ?? null,
+          labels: [...(task.labels ?? [])],
+          parent_id: task.parent_id ?? null,
+          resolution: task.resolution ?? null,
+          relations: (task.relations ?? []).map(relation => ({ ...relation })),
+          closed_by: task.closed_by ?? null,
           kind: 'delivery',
           role: 'pm',
           priority: task.priority,
@@ -1219,7 +1764,15 @@ export class TeamStore {
       }
       const needsHuman = state.tasks.filter(task => task.status === 'needs_human').map(task => ({
         task_id: task.id,
+        revision: task.revision,
         title: task.title,
+        type: task.type ?? 'task',
+        severity: task.severity ?? null,
+        labels: [...(task.labels ?? [])],
+        parent_id: task.parent_id ?? null,
+        relations: (task.relations ?? []).map(relation => ({ ...relation })),
+        resolution: task.resolution ?? null,
+        closed_by: task.closed_by ?? null,
         question: task.gate?.question ?? '',
         options: task.gate?.options ?? [],
         asked_at: task.gate?.askedAt ?? '',
@@ -1229,7 +1782,7 @@ export class TeamStore {
         ? state.tasks.filter(task => task.status === 'delivered')
           .sort((a, b) => String(b.deliveredAt ?? '').localeCompare(String(a.deliveredAt ?? '')))
           .slice(0, config.settings.recentDeliveriesInStatus)
-          .map(task => ({ task_id: task.id, title: task.title, delivered_at: task.deliveredAt, delivery_path: task.deliveryPath }))
+          .map(task => ({ task_id: task.id, revision: task.revision, title: task.title, delivered_at: task.deliveredAt, delivery_path: task.deliveryPath }))
         : undefined
       const memory = []
       let pmMemoryText = ''
@@ -1305,7 +1858,9 @@ export class TeamStore {
           ready_delivery: state.tasks.filter(task => task.status === 'ready_delivery').length,
           needs_human: needsHuman.length,
           delivered: state.tasks.filter(task => task.status === 'delivered').length,
+          cancelled: state.tasks.filter(task => task.status === 'cancelled').length,
         },
+        iteration: iterationContext.summary,
       }
     })
   }
@@ -1323,11 +1878,20 @@ export class TeamStore {
       if (!['high', 'normal', 'low'].includes(priority)) {
         throw new TeamError('INVALID_ARGS', 'priority must be high, normal, or low')
       }
+      const type = normalizeTaskType(args.type)
+      const severity = normalizeTaskSeverity(args.severity)
+      const labels = normalizeTaskLabels(args.labels)
+      const parentId = validateTaskParent(args.parent_id ?? null, null, state.tasks)
+      const relations = validateTaskRelations(normalizeTaskRelations(args.relations), null, state.tasks)
       const writeScopes = assertStringArray(args.write_scopes, 'write_scopes', { maxItems: 50 })
       const dependsOn = assertStringArray(args.depends_on, 'depends_on', { maxItems: 32 })
       for (const dependencyId of dependsOn) {
-        if (!state.tasks.some(item => item.id === dependencyId)) {
+        const dependency = state.tasks.find(item => item.id === dependencyId)
+        if (!dependency) {
           throw new TeamError('INVALID_ARGS', `depends_on references unknown task ${dependencyId}`)
+        }
+        if (dependency.version_id) {
+          throw new TeamError('CROSS_SCOPE_DEPENDENCY', `an ordinary task cannot depend on version task ${dependencyId}; version tasks only depend on items in the same version`)
         }
       }
       let steps = assertStringArray(args.steps, 'steps', { maxItems: MAX_STEPS })
@@ -1350,6 +1914,7 @@ export class TeamStore {
       if (goal && goal !== config.project.goal) config.project.goal = goal
       const task = {
         id,
+        revision: 1,
         title,
         objective,
         acceptance,
@@ -1375,24 +1940,212 @@ export class TeamStore {
         createdBy: 'pm',
         deliveredAt: null,
         deliveryPath: null,
+        version_id: null,
+        version_item_id: null,
+        version_gate: false,
+        type,
+        severity,
+        labels,
+        parent_id: parentId,
+        relations,
+        resolution: null,
+        closed_by: null,
+        closed_gate: null,
       }
       state.tasks.push(task)
       await this._writeJson(this.configFile, config)
       await this._saveState(config, state)
-      await this._appendEvent({ event: 'task_created', taskId: id, role: 'pm', steps, priority, title })
+      await this._appendEvent({ event: 'task_created', taskId: id, role: 'pm', steps, priority, type, labels, title })
       return {
         task_id: id,
+        revision: task.revision,
         title,
         status: 'pending',
         steps,
         current_role: steps[0],
         priority,
+        type,
+        severity,
+        labels,
+        parent_id: parentId,
+        relations,
         total_steps: steps.length,
         depends_on: [...new Set(dependsOn)],
         model_overrides: modelOverrides,
         budget,
         memory_filter: [...new Set(memoryFilter)],
         hint: 'Call superteam_status, then claim the task when it is the next work to execute.',
+      }
+    })
+  }
+
+  async taskUpdate(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const taskId = assertString(args.task_id, 'task_id')
+      const task = state.tasks.find(item => item.id === taskId)
+      if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      if (!Number.isInteger(args.expected_revision) || args.expected_revision < 1) {
+        throw new TeamError('INVALID_ARGS', 'expected_revision is required for superteam_task_update and must be a positive integer')
+      }
+      this._assertTaskRevision(task, args.expected_revision)
+      if (task.version_id) {
+        throw new TeamError('VERSION_TASK_LOCKED', `task ${taskId} belongs to version ${task.version_id}; its scope and steps are frozen by the version plan`)
+      }
+      if (['active', 'delivering'].includes(task.status)) {
+        throw new TeamError('TASK_BUSY', `task ${taskId} is ${task.status}; finish or interrupt the active step before editing the task`)
+      }
+      if (!['pending', 'needs_human'].includes(task.status)) {
+        throw new TeamError('TASK_NOT_EDITABLE', `task ${taskId} is ${task.status}; only pending or needs_human tasks can be edited`)
+      }
+
+      const fields = []
+      const next = {}
+      if (args.title !== undefined) {
+        const value = assertString(args.title, 'title', { max: 300 })
+        if (value !== task.title) { next.title = value; fields.push('title') }
+      }
+      if (args.objective !== undefined) {
+        const value = assertString(args.objective, 'objective', { max: 12000 })
+        if (value !== task.objective) { next.objective = value; fields.push('objective') }
+      }
+      if (args.acceptance !== undefined) {
+        const value = assertString(args.acceptance, 'acceptance', { max: 12000 })
+        if (value !== task.acceptance) { next.acceptance = value; fields.push('acceptance') }
+      }
+      if (args.context !== undefined) {
+        const value = assertString(args.context, 'context', { required: false, max: 12000 })
+        if (value !== (task.context ?? '')) { next.context = value; fields.push('context') }
+      }
+      if (args.priority !== undefined) {
+        if (!['high', 'normal', 'low'].includes(args.priority)) {
+          throw new TeamError('INVALID_ARGS', 'priority must be high, normal, or low')
+        }
+        if (args.priority !== task.priority) { next.priority = args.priority; fields.push('priority') }
+      }
+      if (args.type !== undefined) {
+        const value = normalizeTaskType(args.type)
+        if (value !== task.type) { next.type = value; fields.push('type') }
+      }
+      if (args.severity !== undefined) {
+        const value = normalizeTaskSeverity(args.severity)
+        if (value !== task.severity) { next.severity = value; fields.push('severity') }
+      }
+      if (args.labels !== undefined) {
+        const value = normalizeTaskLabels(args.labels)
+        if (JSON.stringify(value) !== JSON.stringify(task.labels ?? [])) { next.labels = value; fields.push('labels') }
+      }
+      if (args.parent_id !== undefined) {
+        const value = validateTaskParent(args.parent_id, task.id, state.tasks)
+        if (value !== (task.parent_id ?? null)) { next.parent_id = value; fields.push('parent_id') }
+      }
+      if (args.relations !== undefined) {
+        const value = validateTaskRelations(normalizeTaskRelations(args.relations), task.id, state.tasks)
+        if (JSON.stringify(value) !== JSON.stringify(task.relations ?? [])) { next.relations = value; fields.push('relations') }
+      }
+      if (args.write_scopes !== undefined) {
+        const value = assertStringArray(args.write_scopes, 'write_scopes', { maxItems: 50 })
+        if (JSON.stringify(value) !== JSON.stringify(task.write_scopes ?? [])) {
+          next.write_scopes = value
+          fields.push('write_scopes')
+        }
+      }
+      if (args.depends_on !== undefined) {
+        const value = [...new Set(assertStringArray(args.depends_on, 'depends_on', { maxItems: 32 }))]
+        if (value.includes(task.id)) throw new TeamError('INVALID_ARGS', 'depends_on cannot reference the task itself')
+        for (const dependencyId of value) {
+          const dependency = state.tasks.find(item => item.id === dependencyId)
+          if (!dependency) {
+            throw new TeamError('INVALID_ARGS', `depends_on references unknown task ${dependencyId}`)
+          }
+          if (Boolean(dependency.version_id) !== Boolean(task.version_id)) {
+            throw new TeamError('CROSS_SCOPE_DEPENDENCY', `task ${task.id} and dependency ${dependencyId} must both be ordinary tasks or belong to the same version scope`)
+          }
+        }
+        if (hasDependencyCycle(state.tasks, task.id, value)) {
+          throw new TeamError('DEPENDENCY_CYCLE', `depends_on for ${task.id} would create a dependency cycle`)
+        }
+        if (JSON.stringify(value) !== JSON.stringify(task.depends_on ?? [])) {
+          next.depends_on = value
+          fields.push('depends_on')
+        }
+      }
+      if (args.memory_filter !== undefined) {
+        const value = [...new Set(assertStringArray(args.memory_filter, 'memory_filter', { maxItems: 10 }))]
+        for (const keyword of value) {
+          if (keyword.length > 80) throw new TeamError('INVALID_ARGS', 'memory_filter entries must be at most 80 characters')
+        }
+        if (JSON.stringify(value) !== JSON.stringify(task.memory_filter ?? [])) {
+          next.memory_filter = value
+          fields.push('memory_filter')
+        }
+      }
+      if (args.budget !== undefined) {
+        const value = normalizeTaskBudget(args.budget)
+        if (JSON.stringify(value) !== JSON.stringify(task.budget ?? null)) {
+          next.budget = value
+          fields.push('budget')
+        }
+      }
+      if (args.steps !== undefined) {
+        if ((task.history ?? []).length > 0 || task.currentIndex !== 0 || task.status !== 'pending') {
+          throw new TeamError('TASK_STEPS_LOCKED', `steps for ${taskId} are locked after work has started; only a fresh pending task can change its workflow`)
+        }
+        const value = assertStringArray(args.steps, 'steps', { maxItems: MAX_STEPS })
+        if (value.length === 0) throw new TeamError('INVALID_ARGS', 'steps must contain at least one assignable role')
+        for (const roleId of value) {
+          const role = this._role(config, roleId)
+          if (!role.assignable) throw new TeamError('INVALID_ARGS', `role ${roleId} cannot be assigned task steps`)
+        }
+        if (JSON.stringify(value) !== JSON.stringify(task.steps)) {
+          next.steps = value
+          fields.push('steps')
+        }
+      }
+      if (args.model_overrides !== undefined || next.steps !== undefined) {
+        const steps = next.steps ?? task.steps
+        const raw = args.model_overrides !== undefined ? args.model_overrides : task.model_overrides
+        const value = normalizeTaskModelOverrides(raw, steps, config)
+        if (args.model_overrides !== undefined && JSON.stringify(value) !== JSON.stringify(task.model_overrides ?? {})) {
+          next.model_overrides = value
+          fields.push('model_overrides')
+        }
+      }
+
+      if (fields.length === 0) {
+        return { task_id: task.id, updated: false, revision: task.revision, fields: [] }
+      }
+      Object.assign(task, next)
+      task.updatedAt = nowIso()
+      await this._saveState(config, state)
+      await this._appendEvent({
+        event: 'task_updated',
+        taskId: task.id,
+        role: 'pm',
+        fields,
+        revision: task.revision,
+      })
+      return {
+        task_id: task.id,
+        updated: true,
+        revision: task.revision,
+        fields,
+        status: task.status,
+        title: task.title,
+        priority: task.priority,
+        type: task.type,
+        severity: task.severity,
+        labels: [...(task.labels ?? [])],
+        parent_id: task.parent_id ?? null,
+        relations: (task.relations ?? []).map(relation => ({ ...relation })),
+        steps: [...task.steps],
+        depends_on: [...(task.depends_on ?? [])],
+        write_scopes: [...(task.write_scopes ?? [])],
+        budget: task.budget ? { ...task.budget } : null,
+        memory_filter: [...(task.memory_filter ?? [])],
+        model_overrides: task.model_overrides ? { ...task.model_overrides } : {},
+        updated_at: task.updatedAt,
       }
     })
   }
@@ -1404,10 +2157,13 @@ export class TeamStore {
       const taskId = assertString(args.task_id, 'task_id')
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      this._assertTaskRevision(task, args.expected_revision)
       if (task.status === 'active') throw new TeamError('TASK_ALREADY_ACTIVE', `task ${taskId} already has an active step`)
       if (task.status === 'delivering') throw new TeamError('TASK_ALREADY_DELIVERING', `task ${taskId} is already being delivered`)
       if (task.status === 'needs_human') throw new TeamError('NEEDS_HUMAN', `task ${taskId} is waiting for a human decision; ask the user and call superteam_resume`)
       if (task.status === 'delivered') throw new TeamError('TASK_ALREADY_DELIVERED', `task ${taskId} was already delivered`)
+      if (task.status === 'cancelled') throw new TeamError('TASK_CANCELLED', `task ${taskId} was cancelled by its version and is a terminal record`)
+      await this._assertVersionTaskClaimableUnsafe(config, state, task)
       if (args.workOnly === true && task.status === 'ready_delivery') {
         throw new TeamError('DELIVERY_CLAIM_REQUIRED', `task ${taskId} has no work step left; call superteam_claim(task_id) to get the delivery packet, then superteam_deliver`)
       }
@@ -1480,6 +2236,7 @@ export class TeamStore {
         return {
           kind: 'work',
           task_id: task.id,
+          revision: task.revision,
           role: roleId,
           step_index: task.currentIndex,
           step_number: task.currentIndex + 1,
@@ -1515,6 +2272,7 @@ export class TeamStore {
         return {
           kind: 'delivery',
           task_id: task.id,
+          revision: task.revision,
           role: 'pm',
           token,
           handoff_path: path.relative(this.root, handoffPath),
@@ -1525,8 +2283,8 @@ export class TeamStore {
     })
   }
 
-  _nextPendingTask(state) {
-    return this._sortedReadyPending(state)[0] ?? null
+  _nextPendingTask(state, predicate = null) {
+    return this._sortedReadyPending(state, predicate)[0] ?? null
   }
 
   _sortedPending(state) {
@@ -1546,8 +2304,9 @@ export class TeamStore {
     return dependsOn.every(dependencyId => state.tasks.some(other => other.id === dependencyId && other.status === 'delivered'))
   }
 
-  _sortedReadyPending(state) {
-    return this._sortedPending(state).filter(task => this._dependenciesSatisfied(task, state))
+  _sortedReadyPending(state, predicate = null) {
+    return this._sortedPending(state).filter(task => this._dependenciesSatisfied(task, state)
+      && (typeof predicate !== 'function' || predicate(task)))
   }
 
   _roleQuota(config, roleId) {
@@ -1563,7 +2322,7 @@ export class TeamStore {
       && (task.active?.role ?? task.steps[task.currentIndex]) === roleId).length
   }
 
-  _roleCandidate(config, state, roleId, readiness) {
+  _roleCandidate(config, state, roleId, readiness, predicate = null) {
     const running = state.tasks.filter(task => ['active', 'delivering'].includes(task.status))
     const effectiveMax = readiness.available ? readiness.effective : 1
     if (this._roleActiveCount(state, roleId) >= this._roleQuota(config, roleId)) {
@@ -1572,7 +2331,7 @@ export class TeamStore {
     if (running.length >= effectiveMax) {
       return { task: null, reason: 'capacity', effectiveMax }
     }
-    const pending = this._sortedReadyPending(state)
+    const pending = this._sortedReadyPending(state, predicate)
     if (effectiveMax <= 1) {
       const task = pending[0] ?? null
       if (!task) return { task: null, reason: 'no-pending', effectiveMax }
@@ -1601,13 +2360,15 @@ export class TeamStore {
       if (!(await fileExists(this.configFile))) return { initialized: false }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
-      const state = await this._readJson(this.stateFile, () => makeDefaultState())
+      const state = await this._readStateUnsafe()
       validateState(state)
       const roleId = assertString(args.role, 'role', { max: 32 })
       const role = this._role(config, roleId)
       const blocking = state.tasks.find(task => ['active', 'delivering'].includes(task.status)) ?? null
       const readiness = await this._parallelReadiness(config, state)
-      const candidate = this._roleCandidate(config, state, roleId, readiness)
+      const iteration = await this._readIterationStateUnsafe(config)
+      const versions = await this._listVersionsUnsafe()
+      const candidate = this._roleCandidate(config, state, roleId, readiness, (task) => this._versionPendingTaskAllowed(task, state, iteration, versions))
       const next = candidate.task
       const nextRoleId = next ? next.steps[next.currentIndex] : null
       const chat = await this._readRoleChatUnsafe(roleId)
@@ -1636,16 +2397,19 @@ export class TeamStore {
       if (!(await fileExists(this.configFile))) return { initialized: false, roles: [] }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
-      const state = await this._readJson(this.stateFile, () => makeDefaultState())
+      const state = await this._readStateUnsafe()
       validateState(state)
       const blocking = state.tasks.find(task => ['active', 'delivering'].includes(task.status)) ?? null
       const readiness = await this._parallelReadiness(config, state)
       const runningCount = state.tasks.filter(task => ['active', 'delivering'].includes(task.status)).length
+      const iteration = await this._readIterationStateUnsafe(config)
+      const versions = await this._listVersionsUnsafe()
+      const pendingAllowed = (task) => this._versionPendingTaskAllowed(task, state, iteration, versions)
       const roles = []
       for (const [roleId, role] of Object.entries(config.roles)) {
         if (!role.wake?.enabled) continue
         const chat = await this._readRoleChatUnsafe(roleId)
-        const candidate = this._roleCandidate(config, state, roleId, readiness)
+        const candidate = this._roleCandidate(config, state, roleId, readiness, pendingAllowed)
         roles.push({
           role: roleId,
           name: role.name,
@@ -1811,10 +2575,7 @@ export class TeamStore {
   }
 
   _integrationReworkTarget(task, index) {
-    for (let i = index; i >= 0; i -= 1) {
-      if (task.steps[i] === 'developer') return i
-    }
-    return index > 0 ? index - 1 : index
+    return reworkTargetForIntegration(task.steps, index)
   }
 
   async _commitTaskWorktree(task) {
@@ -1915,13 +2676,16 @@ export class TeamStore {
       task.worktree.integratedAt = nowIso()
       task.worktree.integratedCommit = await this._git(['rev-parse', 'HEAD'])
       task.worktree.finalCommit = task.worktree.integratedCommit
+      const outputText = String(regression.output ?? '')
+      const artifact = await this._writeTaskArtifact(task.id, `integration-success-${fileStamp(task.worktree.integratedAt)}.log`, outputText)
       task.integration = {
         merged: true,
         strategy: 'serial-worktree-ff',
         base_commit: worktree.baseCommit ?? null,
         merge_commit: task.worktree.integratedCommit,
         command: config.settings.integrationCommand,
-        output: stableOutput(regression.output, 6000),
+        output_path: artifact.path,
+        output_bytes: artifact.bytes,
         at: task.worktree.integratedAt,
       }
       return task.integration
@@ -1968,8 +2732,13 @@ export class TeamStore {
       const readiness = args.useWorktree === false
         ? { ...baseReadiness, effective: 1, available: false, reason: 'this seat cannot switch to a task worktree' }
         : baseReadiness
-      const candidate = this._roleCandidate(config, state, roleId, readiness)
+      const iteration = await this._readIterationStateUnsafe(config)
+      const versions = await this._listVersionsUnsafe()
+      const candidate = this._roleCandidate(config, state, roleId, readiness, (task) => this._versionPendingTaskAllowed(task, state, iteration, versions))
       if (!candidate.task) {
+        if (iteration.state === 'paused' && state.tasks.some(task => task.status === 'pending' && task.version_id && task.steps[task.currentIndex] === roleId)) {
+          throw new TeamError('ITERATION_PAUSED', 'iteration is paused; version-linked pending tasks cannot be claimed until the user resumes autonomy')
+        }
         const blocking = running[0] ?? null
         const reason = candidate.reason === 'capacity' && blocking
           ? `task ${blocking.id} is still ${blocking.status}; no parallel slot is available for this seat`
@@ -1977,6 +2746,7 @@ export class TeamStore {
         throw new TeamError('NO_ROLE_WORK', reason)
       }
       const task = candidate.task
+      await this._assertVersionTaskClaimableUnsafe(config, state, task)
       let effectiveMax = candidate.effectiveMax
       if (readiness.available && !task.worktree) {
         try {
@@ -2017,13 +2787,16 @@ export class TeamStore {
       }
       task.status = 'active'
       task.updatedAt = at
-      const instruction = `${await this._prepareWorkPacket(config, task)}\n\n【自主岗位执行】\n你是本岗位绑定席位的自主执行轮，不是 PM 派出的临时子代理。请直接按上面的任务目标、验收标准、职责范围和反馈完成当前步骤；不创建任务、不改步骤、不改优先级、不替 PM 交付。完成后必须调用 superteam_role_work(action="complete", task_id="${task.id}", token="${token}", outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。summary/evidence 必须是你真实做过和验证过的内容；不要伪造测试结果。`
+      const instructionBase = await this._prepareWorkPacket(config, task)
+      await this._rememberRoleSessionUnsafe(roleId, sessionId)
       await this._saveState(config, state)
+      const instruction = `${instructionBase}\n\n【自主岗位执行】\n你是本岗位绑定席位的自主执行轮，不是 PM 派出的临时子代理。请直接按上面的任务目标、验收标准、职责范围和反馈完成当前步骤；不创建任务、不改步骤、不改优先级、不替 PM 交付。完成后必须调用 superteam_role_work(action="complete", task_id="${task.id}", token="${token}", expected_revision=${task.revision}, outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。summary/evidence 必须是你真实做过和验证过的内容；不要伪造测试结果。`
       await this._appendEvent({ event: 'role_claimed', taskId: task.id, role: roleId, stepIndex: task.currentIndex, attempt, workerName })
       return {
         kind: 'work',
         claimed_by: 'role-seat',
         task_id: task.id,
+        revision: task.revision,
         role: roleId,
         step_index: task.currentIndex,
         step_number: task.currentIndex + 1,
@@ -2092,6 +2865,7 @@ export class TeamStore {
       if (!task) {
         throw new TeamError('NO_ACTIVE_ROLE_WORK', `role ${roleId} has no active work step to interrupt`)
       }
+      this._assertTaskRevision(task, args.expected_revision)
       const active = task.active
       const at = nowIso()
       const stepIndex = active.index ?? task.currentIndex
@@ -2140,6 +2914,7 @@ export class TeamStore {
       return {
         interrupted: true,
         task_id: task.id,
+        revision: task.revision,
         role: roleId,
         status: task.status,
         gate: task.gate,
@@ -2167,6 +2942,7 @@ export class TeamStore {
       const taskId = assertString(args.task_id, 'task_id')
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      if (task.status === 'cancelled') throw new TeamError('TASK_CANCELLED', `task ${taskId} was cancelled by its version and cannot be changed`)
       if (task.status !== 'active' || task.active?.kind !== 'work') {
         throw new TeamError('TASK_NOT_ACTIVE', `task ${taskId} has no active work step`)
       }
@@ -2174,6 +2950,7 @@ export class TeamStore {
       const role = config.roles[roleId]
       return {
         task_id: task.id,
+        revision: task.revision,
         title: task.title,
         role: roleId,
         role_name: role?.name ?? roleId,
@@ -2203,6 +2980,7 @@ export class TeamStore {
       const reason = assertString(args.reason, 'reason', { required: false, max: 1000 })
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      this._assertTaskRevision(task, args.expected_revision)
       if (task.status !== 'active' || task.active?.kind !== 'work') {
         throw new TeamError('TASK_NOT_ACTIVE', `task ${taskId} has no active work step to requeue`)
       }
@@ -2239,6 +3017,7 @@ export class TeamStore {
       })
       return {
         task_id: task.id,
+        revision: task.revision,
         status: task.status,
         current_role: task.status === 'needs_human' ? null : task.steps[task.currentIndex],
         failures: task.failures,
@@ -2256,6 +3035,7 @@ export class TeamStore {
       const taskId = assertString(args.task_id, 'task_id')
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      this._assertTaskRevision(task, args.expected_revision)
       if (task.status !== 'active' || task.active?.kind !== 'work') {
         throw new TeamError('TASK_NOT_ACTIVE', `task ${taskId} has no active work step to heartbeat`)
       }
@@ -2272,6 +3052,7 @@ export class TeamStore {
       })
       return {
         task_id: task.id,
+        revision: task.revision,
         heartbeat_at: task.active.heartbeatAt,
         lease_expires_at: task.active.leaseExpiresAt,
       }
@@ -2426,6 +3207,7 @@ export class TeamStore {
         throw new TeamError('TASK_NOT_ACTIVE', `task ${taskId} has no active work step to complete`)
       }
       if (task.active.token !== token) throw new TeamError('TOKEN_MISMATCH', 'the claim token does not match the active step')
+      this._assertTaskRevision(task, args.expected_revision)
       const roleId = task.steps[task.currentIndex]
       const at = nowIso()
       const index = task.currentIndex
@@ -2452,6 +3234,9 @@ export class TeamStore {
         summary,
         evidence,
         risks,
+        claimant: task.active.claimant ?? 'worker',
+        workerSessionId: task.active.workerSessionId ?? null,
+        seatSessionId: task.active.seatSessionId ?? null,
         baseCommit: task.active.baseCommit ?? null,
         claimedAt: task.active.claimedAt ?? task.active.startedAt ?? null,
         startedAt: task.active.startedAt ?? null,
@@ -2464,6 +3249,8 @@ export class TeamStore {
         metrics: task.active.metrics ?? null,
       }
       task.history.push(historyEntry)
+      if (historyEntry.workerSessionId) await this._rememberRoleSessionUnsafe(roleId, historyEntry.workerSessionId)
+      if (historyEntry.seatSessionId) await this._rememberRoleSessionUnsafe(roleId, historyEntry.seatSessionId)
       let memoryRecorded = false
       if (memoryNote) memoryRecorded = await this._appendMemory(roleId, memoryNote, taskId)
       let nextStatus = task.status
@@ -2480,14 +3267,8 @@ export class TeamStore {
         }
       } else if (outcome === 'changes') {
         task.failures += 1
-        let target = index
-        for (let i = index - 1; i >= 0; i--) {
-          if (task.steps[i] === 'developer') {
-            target = i
-            break
-          }
-        }
-        if (target === index && index > 0) target = index - 1
+        const target = reworkTargetForChanges(task.steps, index)
+        historyEntry.rework_target = target
         if (task.failures >= config.settings.maxFailures) {
           nextStatus = 'needs_human'
           nextIndex = target
@@ -2537,18 +3318,23 @@ export class TeamStore {
         } catch (error) {
           const code = error instanceof TeamError ? error.code : 'INTEGRATION_FAILED'
           const details = error instanceof TeamError && error.details ? error.details : {}
+          const failureOutput = details.output === undefined || details.output === null ? '' : String(details.output)
+          const artifact = await this._writeTaskArtifact(task.id, `integration-failure-${fileStamp(at)}.log`, failureOutput)
           integrationFailure = {
             at,
             code,
             message: error instanceof Error ? error.message : String(error),
             stage: details.stage ?? 'integration',
-            output: details.output ?? null,
+            output_path: artifact.path,
+            output_bytes: artifact.bytes,
             main_before: details.main_before ?? null,
             branch: task.worktree.branch,
             worktree_path: task.worktree.path,
           }
           task.integrationFailures = [...(task.integrationFailures ?? []), integrationFailure]
-          const target = this._integrationReworkTarget(task, index)
+          const target = reworkTargetForIntegration(task.steps, index)
+          historyEntry.integration_failed = true
+          historyEntry.rework_target = target
           integrationReworkTarget = target
           nextIndex = target
           clearResultsFrom(task, target)
@@ -2626,6 +3412,7 @@ export class TeamStore {
       })
       return {
         task_id: task.id,
+        revision: task.revision,
         status: task.status,
         current_role: task.status === 'ready_delivery' ? 'pm' : task.steps[task.currentIndex],
         current_step_index: task.currentIndex,
@@ -2650,10 +3437,12 @@ export class TeamStore {
       const memoryNote = assertString(args.memory_note, 'memory_note', { required: false, max: MAX_MEMORY_NOTE_CHARS })
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      if (task.status === 'cancelled') throw new TeamError('TASK_CANCELLED', `task ${taskId} was cancelled by its version and cannot be delivered`)
       if (task.status !== 'delivering' || task.active?.kind !== 'delivery') {
         throw new TeamError('TASK_NOT_DELIVERING', `task ${taskId} is not claimed for delivery`)
       }
       if (task.active.token !== token) throw new TeamError('TOKEN_MISMATCH', 'the delivery token does not match')
+      this._assertTaskRevision(task, args.expected_revision)
       const at = nowIso()
       const relativePath = path.join(TEAM_DIR, 'deliveries', `${task.id}.md`)
       const content = [
@@ -2669,20 +3458,47 @@ export class TeamStore {
       await this._writeFileAtomic(path.join(this.root, relativePath), content)
       const pmMemoryRecorded = memoryNote ? await this._appendMemory('pm', memoryNote, taskId) : false
       task.status = 'delivered'
+      task.resolution = 'completed'
+      task.closed_by = 'delivery'
       task.active = null
       task.deliveredAt = at
       task.deliveryPath = relativePath.split(path.sep).join('/')
       task.updatedAt = at
       task.history.push({ at, index: null, role: 'pm', outcome: 'delivered', summary: report, evidence: task.deliveryPath, risks: '' })
       await this._saveState(config, state)
-      await this._appendEvent({ event: 'delivered', taskId: task.id, role: 'pm', deliveryPath: task.deliveryPath })
+      let worktreeCleanup = null
+      if (task.worktree?.integratedAt) {
+        try {
+          await this._git(['worktree', 'remove', task.worktree.path], { label: 'remove delivered task worktree' })
+          task.worktree.removedAt = at
+          delete task.worktree.cleanupError
+          worktreeCleanup = { removed: true, path: task.worktree.path }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          task.worktree.cleanupError = message
+          worktreeCleanup = { removed: false, path: task.worktree.path, error: message }
+        }
+      }
+      if (worktreeCleanup) await this._saveState(config, state)
+      await this._appendEvent({ event: 'delivered', taskId: task.id, role: 'pm', deliveryPath: task.deliveryPath, worktree_cleanup: worktreeCleanup })
+      const iterationContext = await this._reconcileIterationUnsafe(config, state)
       return {
         delivered: true,
         task_id: task.id,
+        revision: task.revision,
         delivered_at: at,
         delivery_path: task.deliveryPath,
         pm_memory_recorded: pmMemoryRecorded,
-        hint: 'Send the delivery report to the user now. Then call superteam_status to see whether another task is ready.',
+        worktree_cleanup: worktreeCleanup,
+        version_id: task.version_id ?? null,
+        version_item_id: task.version_item_id ?? null,
+        version_gate: task.version_gate === true,
+        iteration: iterationContext.summary,
+        hint: task.version_id
+          ? (task.version_gate
+            ? 'Release-gate delivery recorded. Do not send a separate final report; follow iteration.next_action (request approval, wait for the release window, or release the version).'
+            : 'Version-linked task delivery recorded. Do not send a separate final report; continue the version loop and only report when the version releases or a real decision is needed.')
+          : 'Send the delivery report to the user now. Then call superteam_status to see whether another task is ready.',
       }
     })
   }
@@ -2696,10 +3512,12 @@ export class TeamStore {
       const options = assertStringArray(args.options, 'options', { maxItems: 8 })
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      this._assertTaskRevision(task, args.expected_revision)
       if (['active', 'delivering'].includes(task.status)) {
         throw new TeamError('ACTIVE_STEP', 'a step is currently active; record the worker blocker with superteam_complete(outcome="blocked") instead')
       }
       if (task.status === 'delivered') throw new TeamError('TASK_ALREADY_DELIVERED', `task ${taskId} was already delivered`)
+      if (task.status === 'cancelled') throw new TeamError('TASK_CANCELLED', `task ${taskId} was cancelled by its version and cannot be escalated`)
       const at = nowIso()
       const resumeStatus = task.status === 'needs_human' && task.gate?.resumeStatus
         ? task.gate.resumeStatus
@@ -2709,7 +3527,7 @@ export class TeamStore {
       task.updatedAt = at
       await this._saveState(config, state)
       await this._appendEvent({ event: 'escalated', taskId: task.id, role: 'pm', question })
-      return { task_id: task.id, status: 'needs_human', gate: task.gate }
+      return { task_id: task.id, revision: task.revision, status: 'needs_human', gate: task.gate }
     })
   }
 
@@ -2721,6 +3539,8 @@ export class TeamStore {
       const answer = assertString(args.answer, 'answer', { max: 12000 })
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      this._assertTaskRevision(task, args.expected_revision)
+      if (task.status === 'cancelled') throw new TeamError('TASK_CANCELLED', `task ${taskId} was cancelled by its version and cannot be resumed`)
       if (task.status !== 'needs_human') throw new TeamError('TASK_NOT_WAITING_FOR_HUMAN', `task ${taskId} is ${task.status}, not needs_human`)
       const at = nowIso()
       const gate = task.gate ?? { question: '', resumeStatus: 'pending' }
@@ -2733,6 +3553,7 @@ export class TeamStore {
       await this._appendEvent({ event: 'resumed', taskId: task.id, role: 'pm', status: task.status })
       return {
         task_id: task.id,
+        revision: task.revision,
         status: task.status,
         current_role: task.status === 'ready_delivery' ? 'pm' : task.steps[task.currentIndex],
         note: 'Call superteam_status and continue the team loop.',
@@ -2788,8 +3609,16 @@ export class TeamStore {
         return { role: roleId, action: 'append', appended: true, chars: countChars(text) }
       }
       const role = this._role(config, roleId)
+      const previous = await this._readMemory(roleId)
       const next = `${memoryHeader(roleId, role)}${content}\n`
+      await this._backupMemoryUnsafe(roleId, previous, next)
       await this._writeFileAtomic(file, next)
+      await this._appendEvent({
+        event: 'role_memory_organized',
+        role: roleId,
+        beforeChars: countChars(previous),
+        chars: countChars(next),
+      })
       return { role: roleId, action: 'replace', replaced: true, chars: countChars(next) }
     })
   }
@@ -2895,7 +3724,7 @@ export class TeamStore {
       this._role(config, roleId)
       const chat = await this._readRoleChatUnsafe(roleId)
       const inbox = await this._readRoleInboxUnsafe(roleId)
-      const state = await this._readJson(this.stateFile, () => makeDefaultState())
+      const state = await this._readStateUnsafe()
       validateState(state)
       return {
         role: roleId,
@@ -2921,7 +3750,7 @@ export class TeamStore {
       if (roleId === 'pm') {
         throw new TeamError('ROLE_CHAT_PM', 'the pm role uses the project headquarters session; choose a specialist role for a direct chat')
       }
-      const state = await this._readJson(this.stateFile, () => makeDefaultState())
+      const state = await this._readStateUnsafe()
       validateState(state)
       if (this._roleActivity(state, roleId, 1).status === 'working') {
         throw new TeamError('ROLE_CHAT_BUSY', `role ${roleId} is working right now; leave a message or use the safe interrupt flow before opening a direct chat`)
@@ -2981,6 +3810,72 @@ export class TeamStore {
     })
   }
 
+  async roleModel(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const roleId = assertString(args.role, 'role', { max: 32 })
+      const role = this._role(config, roleId)
+      return { role: roleId, model: role.model ?? null }
+    })
+  }
+
+  async saveMeeting(args = {}) {
+    return this._lock(async () => {
+      if (!(await fileExists(this.configFile))) {
+        throw new TeamError('NOT_INITIALIZED', 'this workspace has no team ledger yet')
+      }
+      const rawConfig = await this._readJson(this.configFile, () => null)
+      const config = normalizeConfig(rawConfig, path.basename(this.root))
+      const meetingId = assertString(args.meetingId, 'meetingId', { max: 120 })
+      if (!/^[a-z0-9][a-z0-9-]{2,119}$/.test(meetingId)) {
+        throw new TeamError('INVALID_ARGS', 'meetingId must contain only lowercase letters, digits, or hyphens')
+      }
+      const topic = assertString(args.topic, 'topic', { max: 4000 })
+      const participants = Array.isArray(args.participants) ? args.participants : []
+      const interrupted = Array.isArray(args.interrupted) ? args.interrupted : []
+      const interruptSkipped = Array.isArray(args.interruptSkipped) ? args.interruptSkipped : []
+      const startedAt = typeof args.startedAt === 'string' ? args.startedAt : nowIso()
+      const finishedAt = typeof args.finishedAt === 'string' ? args.finishedAt : nowIso()
+      const relative = path.posix.join(TEAM_DIR, 'meetings', `${meetingId}.md`)
+      const lines = [
+        `# 超级团队会议记录 · ${topic}`,
+        '',
+        `- 会议 ID：${meetingId}`,
+        `- 项目：${config.project.name}`,
+        `- 时间：${startedAt} → ${finishedAt}`,
+        '- 主持：PM',
+        `- 参会岗位：${participants.map(p => `${p.display_name ?? p.role_name ?? p.role}（${p.role}）`).join('、') || '无'}`,
+        `- 强制中断在岗：${interrupted.length > 0 ? '是' : '否'}`,
+        ...interrupted.map(item => `  - ${item.role}：任务 ${item.task_id ?? '-'} 转 needs_human（取消结果：${item.cancellation?.method ?? 'unknown'}）`),
+        ...(interruptSkipped.length > 0 ? [`- 未在岗、无需中断：${interruptSkipped.join('、')}`] : []),
+        '',
+        '## 参会岗位发言',
+        '',
+      ]
+      for (const participant of participants) {
+        const display = participant.display_name ?? participant.role_name ?? participant.role
+        lines.push(`### ${display}（${participant.role}）`, '')
+        if (participant.ok) {
+          lines.push(participant.output || '（空）')
+        } else {
+          lines.push(`发言失败：${participant.stop_reason ?? 'error'}${participant.diagnostic ? ` — ${participant.diagnostic}` : ''}`)
+          if (participant.output) lines.push('', participant.output)
+        }
+        lines.push('')
+      }
+      lines.push('## 说明', '', '以上为各岗位代表的原始发言；会议纪要以 PM 指挥台中的整理结果为准。')
+      const file = path.join(this.root, relative)
+      await this._writeFileAtomic(file, `${lines.join('\n')}\n`)
+      await this._appendEvent({
+        event: 'meeting_recorded',
+        meetingId,
+        roles: participants.map(participant => participant.role),
+        interruptedRoles: interrupted.map(item => item.role),
+      })
+      return { meeting_id: meetingId, path: relative, file }
+    })
+  }
+
   async appendRoleChatMemory(args = {}) {
     return this._lock(async () => {
       if (!(await fileExists(this.configFile))) {
@@ -3007,6 +3902,180 @@ export class TeamStore {
         chars: countChars(text),
       })
       return { role: roleId, action: 'remember', appended: true, chars: countChars(text) }
+    })
+  }
+
+  async roleMemoryMeta(args = {}) {
+    return this._lock(async () => {
+      if (!(await fileExists(this.configFile))) {
+        throw new TeamError('NOT_INITIALIZED', 'this workspace has no team ledger yet')
+      }
+      const rawConfig = await this._readJson(this.configFile, () => null)
+      const config = normalizeConfig(rawConfig, path.basename(this.root))
+      const roleId = assertString(args.role, 'role', { max: 32 })
+      this._role(config, roleId)
+      const text = await this._readMemory(roleId)
+      let mtimeMs = null
+      try {
+        mtimeMs = (await fs.stat(this._memoryFile(roleId))).mtimeMs
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error
+      }
+      return { role: roleId, chars: countChars(text), mtime_ms: mtimeMs }
+    })
+  }
+
+  async replaceRoleChatMemory(args = {}) {
+    return this._lock(async () => {
+      if (!(await fileExists(this.configFile))) {
+        throw new TeamError('NOT_INITIALIZED', 'this workspace has no team ledger yet')
+      }
+      const rawConfig = await this._readJson(this.configFile, () => null)
+      const config = normalizeConfig(rawConfig, path.basename(this.root))
+      const roleId = assertString(args.role, 'role', { max: 32 })
+      const role = this._role(config, roleId)
+      if (roleId === 'pm') {
+        throw new TeamError('ROLE_CHAT_PM', 'the pm role uses the project headquarters session; choose a specialist role for a direct chat')
+      }
+      const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
+      const chat = await this._readRoleChatUnsafe(roleId)
+      if (!chat || chat.sessionId !== sessionId) {
+        throw new TeamError('NOT_ROLE_CHAT', `this session is not the direct chat for role ${roleId}`)
+      }
+      const content = assertString(args.content, 'content', { max: MAX_MEMORY_REPLACE_CHARS })
+      if (NO_VALUE_RE.test(content)) {
+        throw new TeamError('EMPTY_MEMORY', 'nothing to store (content was empty or "none")')
+      }
+      const before = await this._readMemory(roleId)
+      const next = `${memoryHeader(roleId, role)}${content}\n`
+      await this._backupMemoryUnsafe(roleId, before, next)
+      await this._writeFileAtomic(this._memoryFile(roleId), next)
+      await this._appendEvent({
+        event: 'role_chat_memory_organized',
+        role: roleId,
+        chatRole: roleId,
+        sessionId,
+        beforeChars: countChars(before),
+        chars: countChars(next),
+      })
+      return {
+        role: roleId,
+        action: 'replace_memory',
+        replaced: true,
+        before_chars: countChars(before),
+        chars: countChars(next),
+      }
+    })
+  }
+
+  async roleMemoryOrganizedSince(args = {}) {
+    return this._lock(async () => {
+      const roleId = assertString(args.role, 'role', { max: 32 })
+      const since = assertString(args.since, 'since', { max: 64 })
+      const index = await this._readMemoryOrganizedUnsafe()
+      const latest = index.roles[roleId]
+      if (latest && String(latest.at ?? '') >= since) return true
+      if (await fileExists(this.memoryOrganizedFile)) return false
+      for (const entry of await this._readEventEntriesUnsafe()) {
+        if ((entry?.event === 'role_chat_memory_organized' || entry?.event === 'role_memory_organized')
+          && entry.role === roleId
+          && String(entry.at ?? '') >= since) return true
+      }
+      return false
+    })
+  }
+
+  async _readEventEntriesUnsafe() {
+    let names = []
+    try {
+      names = (await fs.readdir(this.eventsDir)).filter(name => name.endsWith('.jsonl')).sort()
+    } catch (error) {
+      if (error?.code === 'ENOENT') return []
+      throw error
+    }
+    const entries = []
+    for (const name of names) {
+      let text = ''
+      try {
+        text = await fs.readFile(path.join(this.eventsDir, name), 'utf8')
+      } catch (error) {
+        if (error?.code === 'ENOENT') continue
+        throw error
+      }
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue
+        try {
+          entries.push(JSON.parse(line))
+        } catch {
+          // Audit logs are append-only; a damaged line must not hide later valid events.
+        }
+      }
+    }
+    return entries
+  }
+
+  async _rebuildRoleSessionIndexUnsafe() {
+    const index = { schemaVersion: 1, roles: {}, updatedAt: null }
+    const add = (roleId, sessionId) => {
+      if (typeof roleId !== 'string' || !roleId || roleId === 'pm') return
+      if (typeof sessionId !== 'string' || !sessionId.trim()) return
+      const list = index.roles[roleId] ?? (index.roles[roleId] = [])
+      const id = sessionId.trim()
+      if (!list.includes(id)) list.push(id)
+    }
+    if (await fileExists(this.configFile)) {
+      const rawConfig = await this._readJson(this.configFile, () => null)
+      const config = normalizeConfig(rawConfig, path.basename(this.root))
+      for (const roleId of Object.keys(config.roles)) {
+        if (roleId === 'pm') continue
+        try {
+          const chat = await this._readRoleChatUnsafe(roleId)
+          if (chat?.sessionId) add(roleId, chat.sessionId)
+        } catch {
+          // A malformed chat binding must not hide every other role's usage.
+        }
+      }
+    }
+    for (const entry of await this._readEventEntriesUnsafe()) {
+      if (entry?.event === 'role_chat_bound' && typeof entry.role === 'string' && typeof entry.sessionId === 'string') {
+        add(entry.role, entry.sessionId)
+      }
+    }
+    if (!(await fileExists(this.stateFile))) {
+      const state = await this._readStateUnsafe()
+      for (const task of state.tasks) {
+        for (const entry of task.history ?? []) {
+          if (typeof entry?.role !== 'string' || entry.role === 'pm') continue
+          if (typeof entry.workerSessionId === 'string') add(entry.role, entry.workerSessionId)
+          if (typeof entry.seatSessionId === 'string') add(entry.role, entry.seatSessionId)
+        }
+      }
+    }
+    return index
+  }
+
+  async roleSessionIndex() {
+    return this._lock(async () => {
+      if (!(await fileExists(this.configFile))) return {}
+      let index = await this._readRoleSessionsUnsafe()
+      if (!(await fileExists(this.roleSessionsFile))) {
+        index = await this._rebuildRoleSessionIndexUnsafe()
+      }
+      const rawConfig = await this._readJson(this.configFile, () => null)
+      const config = normalizeConfig(rawConfig, path.basename(this.root))
+      for (const roleId of Object.keys(config.roles)) {
+        if (roleId === 'pm') continue
+        try {
+          const chat = await this._readRoleChatUnsafe(roleId)
+          if (chat?.sessionId) {
+            const list = index.roles[roleId] ?? (index.roles[roleId] = [])
+            if (!list.includes(chat.sessionId)) list.push(chat.sessionId)
+          }
+        } catch {
+          // A malformed chat binding must not hide every other role's usage.
+        }
+      }
+      return index.roles
     })
   }
 
@@ -3164,6 +4233,7 @@ export class TeamStore {
       if (!['list', 'set', 'delete'].includes(action)) {
         throw new TeamError('INVALID_ARGS', 'action must be list, set, or delete')
       }
+      const versions = await this._listVersionsUnsafe()
       if (action === 'list') {
         return {
           action: 'list',
@@ -3193,7 +4263,15 @@ export class TeamStore {
         if (remainingAssignable.length === 0) {
           throw new TeamError('LAST_ASSIGNABLE_ROLE', `cannot delete ${roleId}; at least one assignable role must remain`)
         }
-        const referencingTasks = state.tasks.filter(task => task.status !== 'delivered' && task.steps.includes(roleId))
+        const gateVersions = this._activeVersionGateRoleUse(roleId, versions)
+        if (gateVersions.length > 0) {
+          throw new TeamError('ROLE_IN_USE', `cannot delete ${roleId}; active version gate/review policy references this role: ${gateVersions.join(', ')}`)
+        }
+        const plannedVersions = this._plannedVersionRoleUse(roleId, versions)
+        if (plannedVersions.length > 0) {
+          throw new TeamError('ROLE_IN_USE', `cannot delete ${roleId}; planned version items reference this role in steps: ${plannedVersions.join(', ')}`)
+        }
+        const referencingTasks = state.tasks.filter(task => !['delivered', 'cancelled'].includes(task.status) && task.steps.includes(roleId))
         if (referencingTasks.length > 0) {
           throw new TeamError('ROLE_IN_USE', `cannot delete ${roleId}; undelivered tasks reference this role in their steps: ${referencingTasks.map(task => task.id).join(', ')}`)
         }
@@ -3265,7 +4343,15 @@ export class TeamStore {
         throw new TeamError('LAST_ASSIGNABLE_ROLE', `cannot disable ${roleId}; at least one assignable role must remain`)
       }
       if (existing?.assignable && !assignable) {
-        const referencingTasks = state.tasks.filter(task => task.status !== 'delivered' && task.steps.includes(roleId))
+        const gateVersions = this._activeVersionGateRoleUse(roleId, versions)
+        if (gateVersions.length > 0) {
+          throw new TeamError('ROLE_IN_USE', `cannot disable ${roleId}; active version gate/review policy references this role: ${gateVersions.join(', ')}`)
+        }
+        const plannedVersions = this._plannedVersionRoleUse(roleId, versions)
+        if (plannedVersions.length > 0) {
+          throw new TeamError('ROLE_IN_USE', `cannot disable ${roleId}; planned version items reference this role in steps: ${plannedVersions.join(', ')}`)
+        }
+        const referencingTasks = state.tasks.filter(task => !['delivered', 'cancelled'].includes(task.status) && task.steps.includes(roleId))
         if (referencingTasks.length > 0) {
           throw new TeamError('ROLE_IN_USE', `cannot disable ${roleId}; undelivered tasks reference this role in their steps: ${referencingTasks.map(task => task.id).join(', ')}`)
         }
@@ -3424,6 +4510,29 @@ export class TeamStore {
         currentDefaultSteps: config.settings.defaultSteps,
         tasks: state.tasks,
       })
+      const allVersions = await this._listVersionsUnsafe()
+      const activeVersions = allVersions
+        .filter(version => ['active', 'verifying', 'release_ready'].includes(version.status))
+      const plannedVersions = allVersions.filter(version => version.status === 'planned')
+      for (const version of activeVersions) {
+        const protectedRoles = new Set([
+          ...(version.policy?.gate_steps ?? []),
+          ...(version.policy?.review_roles ?? []),
+        ])
+        for (const roleId of protectedRoles) {
+          if (!plan.next_roles[roleId]?.assignable) {
+            throw new TeamError('ROLE_IN_USE', `cannot apply this template while ${version.id} is active; it needs ${roleId} as an assignable gate/review role`)
+          }
+        }
+      }
+      for (const version of plannedVersions) {
+        const protectedRoles = new Set(version.items.flatMap(item => Array.isArray(item.steps) ? item.steps : []))
+        for (const roleId of protectedRoles) {
+          if (!plan.next_roles[roleId]?.assignable) {
+            throw new TeamError('ROLE_IN_USE', `cannot apply this template while planned version ${version.id} needs ${roleId} in its item steps`)
+          }
+        }
+      }
       const useCodenames = codenamesInUse(plan.next_roles)
       for (const role of Object.values(plan.next_roles)) {
         if (typeof role.codename === 'string' && role.codename.trim()) {
@@ -3524,15 +4633,18 @@ export class TeamStore {
         && item.active?.kind === 'work'
         && item.active?.workerName === workerName)
       if (!task) throw new TeamError('NO_ACTIVE_WORKER', `no active work claim for worker ${workerName}`)
+      this._assertTaskRevision(task, args.expected_revision)
       const at = nowIso()
       task.active.dispatchedAt = at
       task.active.heartbeatAt = at
       task.active.leaseExpiresAt = new Date(Date.parse(at) + config.settings.lockLeaseMinutes * 60000).toISOString()
       if (workerSessionId) task.active.workerSessionId = workerSessionId
       task.updatedAt = at
+      if (workerSessionId && task.active.role) await this._rememberRoleSessionUnsafe(task.active.role, workerSessionId)
       await this._saveState(config, state)
       return {
         task_id: task.id,
+        revision: task.revision,
         worker_name: workerName,
         worker_session_id: task.active.workerSessionId ?? null,
         dispatched_at: task.active.dispatchedAt,
@@ -3547,9 +4659,10 @@ export class TeamStore {
     let currentRole = task.steps[task.currentIndex] ?? null
     if (activeWork) currentRole = active.role ?? task.steps[active.index ?? task.currentIndex] ?? null
     if (['ready_delivery', 'delivering'].includes(task.status)) currentRole = 'pm'
-    if (task.status === 'delivered') currentRole = null
+    if (['delivered', 'cancelled'].includes(task.status)) currentRole = null
     return {
       id: task.id,
+      revision: task.revision,
       title: task.title,
       status: task.status,
       priority: task.priority,
@@ -3573,17 +4686,48 @@ export class TeamStore {
     }
   }
 
+  _roleWorkStats(state, roleId) {
+    let attempts = 0
+    let done = 0
+    let workMs = 0
+    let timedSteps = 0
+    let lastWorkAt = null
+    for (const task of state.tasks) {
+      for (const entry of task.history ?? []) {
+        if (!entry || entry.role !== roleId || entry.index === null || entry.index === undefined) continue
+        attempts += 1
+        if (entry.outcome === 'done') done += 1
+        let duration = null
+        if (Number.isFinite(entry.durationMs) && entry.durationMs >= 0) {
+          duration = entry.durationMs
+        } else {
+          const start = entry.startedAt ?? entry.claimedAt ?? entry.dispatchedAt
+          if (typeof start === 'string' && typeof entry.finishedAt === 'string') {
+            const diff = Date.parse(entry.finishedAt) - Date.parse(start)
+            if (Number.isFinite(diff) && diff >= 0) duration = diff
+          }
+        }
+        if (duration !== null) {
+          workMs += duration
+          timedSteps += 1
+        }
+        if (typeof entry.at === 'string' && (lastWorkAt === null || entry.at > lastWorkAt)) lastWorkAt = entry.at
+      }
+    }
+    return { attempts, done, work_ms: workMs, timed_steps: timedSteps, last_work_at: lastWorkAt }
+  }
+
   _roleActivity(state, roleId, recentLimit = 10) {
     const tasks = state.tasks
       .filter(task => roleId === 'pm' || task.steps.includes(roleId) || task.history?.some(entry => entry.role === roleId))
       .map(task => this._roleTaskSummary(task))
       .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || a.id.localeCompare(b.id))
     const currentTasks = tasks.filter(task => task.active_worker && task.current_role === roleId)
-    const waiting = tasks.some(task => task.status !== 'delivered' && task.current_role === roleId)
+    const waiting = tasks.some(task => !['delivered', 'cancelled'].includes(task.status) && task.current_role === roleId)
     return {
       status: currentTasks.length > 0 ? 'working' : waiting ? 'waiting' : 'idle',
       task_count: tasks.length,
-      open_task_count: tasks.filter(task => task.status !== 'delivered').length,
+      open_task_count: tasks.filter(task => !['delivered', 'cancelled'].includes(task.status)).length,
       current_tasks: currentTasks,
       recent_tasks: tasks.slice(0, recentLimit),
       last_activity_at: tasks[0]?.updated_at ?? null,
@@ -3610,7 +4754,7 @@ export class TeamStore {
       const recordsLimit = pageInteger('records_limit', 20, 1, 100)
       const memoryOffset = pageInteger('memory_offset', 0, 0, Number.MAX_SAFE_INTEGER)
       const memoryLimit = pageInteger('memory_limit', 12000, 1, 60000)
-      const state = await this._readJson(this.stateFile, () => makeDefaultState())
+      const state = await this._readStateUnsafe()
       validateState(state)
       const records = []
       for (const task of state.tasks) {
@@ -3646,11 +4790,29 @@ export class TeamStore {
       // Keep a Unicode surrogate pair together even when the page boundary cuts through it.
       if (/[\uD800-\uDBFF]/.test(memory.charAt(memoryEnd - 1)) && /[\uDC00-\uDFFF]/.test(memory.charAt(memoryEnd))) memoryEnd += 1
       const content = memory.slice(memoryOffset, memoryEnd)
+      const chat = await this._readRoleChatUnsafe(roleId).catch(() => null)
+      let roleChat = chat ? this._publicRoleChat(config, roleId, chat) : null
+      if (roleId === 'pm') {
+        const office = await this._readOfficeUnsafe()
+        roleChat = office?.pmSessionId ? {
+          role: 'pm',
+          role_name: role.name,
+          role_codename: role.codename ?? null,
+          display_name: role.codename || role.name,
+          project_name: config.project.name,
+          session_id: office.pmSessionId,
+          title: office.title ?? `PM · ${config.project.name}`,
+          created_at: null,
+          updated_at: office.updatedAt ?? null,
+        } : null
+      }
       return {
         initialized: true,
         workspace: this.root,
         role: { role: roleId, ...role, model: role.model ?? null },
+        role_chat: roleChat,
         activity: this._roleActivity(state, roleId),
+        stats: { work: this._roleWorkStats(state, roleId) },
         records: {
           items: records.slice(recordsOffset, recordsOffset + recordsLimit).map(({ history_index, ...record }) => record),
           total: records.length,
@@ -3682,8 +4844,16 @@ export class TeamStore {
       }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
-      const state = await this._readJson(this.stateFile, () => makeDefaultState())
+      const state = await this._readStateUnsafe()
       validateState(state)
+      const panelIteration = await this._readIterationStateUnsafe(config)
+      const panelVersions = await this._listVersionsUnsafe()
+      const iterationSummary = buildIterationSummary({
+        policy: config.iteration,
+        iteration: panelIteration,
+        versions: panelVersions,
+        tasks: state.tasks,
+      })
       const office = await this._readOfficeUnsafe()
       const pmSessionId = office?.pmSessionId ?? null
       const isPrimaryPm = Boolean(sessionId && pmSessionId && pmSessionId === sessionId)
@@ -3696,6 +4866,7 @@ export class TeamStore {
         model: role.model ?? null,
         wake: { ...role.wake },
         activity: this._roleActivity(state, roleId, 3),
+        stats: { work: this._roleWorkStats(state, roleId) },
       }))
       const tasks = state.tasks.map(task => {
         const activeRole = task.status === 'active'
@@ -3707,6 +4878,7 @@ export class TeamStore {
               : (task.steps[task.currentIndex] ?? null)
         return {
           id: task.id,
+          revision: task.revision,
           title: task.title,
           status: task.status,
           priority: task.priority,
@@ -3722,6 +4894,17 @@ export class TeamStore {
           updated_at: task.updatedAt,
           delivered_at: task.deliveredAt ?? null,
           delivery_path: task.deliveryPath ?? null,
+          version_id: task.version_id ?? null,
+          version_item_id: task.version_item_id ?? null,
+          version_gate: task.version_gate === true,
+          cancelled_at: task.cancelled_at ?? null,
+          type: task.type ?? 'task',
+          severity: task.severity ?? null,
+          labels: [...(task.labels ?? [])],
+          parent_id: task.parent_id ?? null,
+          relations: (task.relations ?? []).map(relation => ({ ...relation })),
+          resolution: task.resolution ?? null,
+          closed_by: task.closed_by ?? null,
           worktree: task.worktree ? { ...task.worktree } : null,
           integration: task.integration ? { ...task.integration } : null,
           integration_failures: (task.integrationFailures ?? []).slice(-3),
@@ -3734,6 +4917,7 @@ export class TeamStore {
         ready_delivery: state.tasks.filter(task => task.status === 'ready_delivery').length,
         needs_human: state.tasks.filter(task => task.status === 'needs_human').length,
         delivered: state.tasks.filter(task => task.status === 'delivered').length,
+        cancelled: state.tasks.filter(task => task.status === 'cancelled').length,
       }
       const memory = []
       for (const [roleId, role] of Object.entries(config.roles)) {
@@ -3744,7 +4928,6 @@ export class TeamStore {
           needs_compaction: countChars(text) > config.settings.memoryWarnChars,
         })
       }
-      const parallel = await this._parallelReadiness(config, state)
       return {
         initialized: true,
         workspace: this.root,
@@ -3772,16 +4955,1539 @@ export class TeamStore {
           roleConcurrency: { ...config.settings.roleConcurrency },
           lockLeaseMinutes: config.settings.lockLeaseMinutes,
         },
-        parallel: {
-          requested: parallel.requested,
-          effective_max: parallel.effective,
-          available: parallel.available,
-          ...(parallel.reason ? { reason: parallel.reason } : {}),
-        },
         tasks,
         summary,
+        iteration: iterationSummary,
         memory,
         board: path.relative(this.root, this.boardFile),
+      }
+    })
+  }
+
+  _versionDir(versionId) {
+    return path.join(this.versionsDir, versionId)
+  }
+
+  _versionFile(versionId) {
+    return path.join(this._versionDir(versionId), 'version.json')
+  }
+
+  _versionReleaseFile(versionId) {
+    return path.join(this._versionDir(versionId), 'release.md')
+  }
+
+  _assertVersionId(value, field = 'version_id') {
+    const id = assertString(value, field, { max: 40 })
+    if (!isVersionId(id)) throw new TeamError('INVALID_ARGS', `${field} must look like V0001`)
+    return id
+  }
+
+  _assertVersionRevision(version, expectedRevision) {
+    if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
+      throw new TeamError('INVALID_ARGS', 'expected_revision is required for version changes and must be a positive integer')
+    }
+    if (version.revision !== expectedRevision) {
+      throw new TeamError('VERSION_STALE_REVISION', `version ${version.id} is at revision ${version.revision}, not ${expectedRevision}; re-read it and retry`)
+    }
+  }
+
+  async _readIterationStateUnsafe(config) {
+    const raw = await this._readJson(this.iterationStateFile, () => null)
+    return normalizeIterationState(raw, config.iteration)
+  }
+
+  async _writeIterationStateUnsafe(iteration) {
+    await this._writeJson(this.iterationStateFile, iteration)
+  }
+
+  async _readVersionUnsafe(versionId) {
+    const raw = await this._readJson(this._versionFile(versionId), () => {
+      throw new TeamError('VERSION_NOT_FOUND', `no version ${versionId}`)
+    })
+    return normalizeVersion(raw)
+  }
+
+  async _listVersionsUnsafe() {
+    let entries = []
+    try {
+      entries = await fs.readdir(this.versionsDir, { withFileTypes: true })
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error
+    }
+    const versions = []
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !isVersionId(entry.name)) continue
+      versions.push(await this._readVersionUnsafe(entry.name))
+    }
+    return sortVersions(versions)
+  }
+
+  async _writeVersionUnsafe(version) {
+    await this._writeJson(this._versionFile(version.id), version)
+  }
+
+  async _nextVersionIdUnsafe() {
+    const versions = await this._listVersionsUnsafe()
+    const nextNumber = versions.reduce((max, version) => Math.max(max, versionIdNumber(version.id)), 0) + 1
+    return `V${String(nextNumber).padStart(4, '0')}`
+  }
+
+  _iterationPolicySnapshot(policy) {
+    return {
+      min_interval_days: policy.cadence.min_interval_days,
+      release_approval: policy.release.approval,
+      gate_steps: [...policy.release.gate_steps],
+      review_roles: [...policy.release.review_roles],
+      max_items_per_version: policy.scope.max_items_per_version,
+      watchdog: { ...policy.watchdog },
+    }
+  }
+
+  _normalizeVersionItemsUnsafe(config, rawItems, { maxItems = undefined, defaultOrigin = 'user' } = {}) {
+    if (!Array.isArray(rawItems)) throw new TeamError('VERSION_ITEM_INVALID', 'items must be an array')
+    if (rawItems.length === 0) throw new TeamError('VERSION_EMPTY', 'a version must contain at least one item')
+    const limit = maxItems === null || maxItems === undefined ? config.iteration.scope.max_items_per_version : maxItems
+    if (Number.isInteger(limit) && rawItems.length > limit) {
+      throw new TeamError('VERSION_TOO_LARGE', `a version may contain at most ${limit} items`)
+    }
+    const items = []
+    const seen = new Set()
+    for (const raw of rawItems) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new TeamError('VERSION_ITEM_INVALID', 'each version item must be an object')
+      }
+      const id = assertString(raw.id, 'item.id', { max: 40 })
+      if (!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(id)) {
+        throw new TeamError('VERSION_ITEM_INVALID', `invalid item id ${JSON.stringify(id)}; use a letter followed by letters, digits, "_" or "-"`)
+      }
+      if (seen.has(id)) throw new TeamError('VERSION_ITEM_INVALID', `duplicate item id ${id}`)
+      seen.add(id)
+      const title = assertString(raw.title, `item ${id} title`, { max: 300 })
+      const objective = assertString(raw.objective, `item ${id} objective`, { max: 12000 })
+      const acceptance = assertString(raw.acceptance, `item ${id} acceptance`, { max: 12000 })
+      const priority = raw.priority === undefined ? 'normal' : raw.priority
+      if (!['high', 'normal', 'low'].includes(priority)) {
+        throw new TeamError('VERSION_ITEM_INVALID', `item ${id} priority must be high, normal, or low`)
+      }
+      const origin = raw.origin === undefined ? defaultOrigin : raw.origin
+      if (!['user', 'pm'].includes(origin)) {
+        throw new TeamError('VERSION_ITEM_INVALID', `item ${id} origin must be user or pm`)
+      }
+      let steps
+      if (raw.steps !== undefined) {
+        steps = assertStringArray(raw.steps, `item ${id} steps`, { maxItems: MAX_STEPS })
+        if (steps.length === 0) throw new TeamError('VERSION_ITEM_INVALID', `item ${id} steps must contain at least one assignable role`)
+        for (const roleId of steps) {
+          const role = this._role(config, roleId)
+          if (!role.assignable) throw new TeamError('VERSION_ITEM_INVALID', `item ${id} role ${roleId} cannot execute task steps`)
+        }
+      }
+      const effectiveSteps = steps ?? config.settings.defaultSteps
+      const writeScopes = raw.write_scopes === undefined ? [] : assertStringArray(raw.write_scopes, `item ${id} write_scopes`, { maxItems: 50 })
+      const dependsOnItems = raw.depends_on_items === undefined
+        ? []
+        : [...new Set(assertStringArray(raw.depends_on_items, `item ${id} depends_on_items`, { maxItems: 32 }))]
+      const budget = normalizeTaskBudget(raw.budget)
+      const modelOverrides = normalizeTaskModelOverrides(raw.model_overrides, effectiveSteps, config)
+      const memoryFilter = raw.memory_filter === undefined
+        ? []
+        : [...new Set(assertStringArray(raw.memory_filter, `item ${id} memory_filter`, { maxItems: 10 }))]
+      for (const keyword of memoryFilter) {
+        if (keyword.length > 80) throw new TeamError('VERSION_ITEM_INVALID', `item ${id} memory_filter entries must be at most 80 characters`)
+      }
+      const item = {
+        id,
+        title,
+        objective,
+        acceptance,
+        priority,
+        origin,
+        write_scopes: writeScopes,
+        depends_on_items: dependsOnItems,
+        budget,
+        model_overrides: modelOverrides,
+        memory_filter: memoryFilter,
+      }
+      if (steps !== undefined) item.steps = steps
+      items.push(item)
+    }
+    const byId = new Map(items.map(item => [item.id, item]))
+    for (const item of items) {
+      for (const dependencyId of item.depends_on_items) {
+        if (dependencyId === item.id) throw new TeamError('VERSION_DEPENDENCY_INVALID', `item ${item.id} cannot depend on itself`)
+        if (!byId.has(dependencyId)) throw new TeamError('VERSION_DEPENDENCY_INVALID', `item ${item.id} depends on unknown item ${dependencyId}`)
+      }
+    }
+    const colors = new Map()
+    const visit = (id) => {
+      const color = colors.get(id) ?? 0
+      if (color === 1) throw new TeamError('VERSION_DEPENDENCY_INVALID', `version item dependencies contain a cycle at ${id}`)
+      if (color === 2) return
+      colors.set(id, 1)
+      for (const dependencyId of byId.get(id).depends_on_items) visit(dependencyId)
+      colors.set(id, 2)
+    }
+    for (const item of items) visit(item.id)
+    return items
+  }
+
+  _materializeVersionTasksUnsafe(config, state, version, now = nowIso()) {
+    const items = this._normalizeVersionItemsUnsafe(config, version.items, { maxItems: null, defaultOrigin: version.origin ?? 'user' })
+    const existingByItem = new Map()
+    for (const task of state.tasks) {
+      if (task.version_id === version.id && task.version_item_id && !task.version_gate) {
+        existingByItem.set(task.version_item_id, task)
+      }
+    }
+    const taskIdByItem = new Map()
+    let nextNumber = state.nextTaskNumber
+    for (const item of items) {
+      const existing = existingByItem.get(item.id)
+      if (existing) {
+        taskIdByItem.set(item.id, existing.id)
+        continue
+      }
+      const taskId = `T${String(nextNumber).padStart(4, '0')}`
+      nextNumber += 1
+      taskIdByItem.set(item.id, taskId)
+    }
+    state.nextTaskNumber = nextNumber
+    const created = []
+    const updated = []
+    for (const item of items) {
+      const expectedDepends = item.depends_on_items.map(itemId => taskIdByItem.get(itemId))
+      const existing = existingByItem.get(item.id)
+      if (existing) {
+        if (existing.status === 'pending' && (existing.history ?? []).length === 0
+          && JSON.stringify(existing.depends_on ?? []) !== JSON.stringify(expectedDepends)) {
+          existing.depends_on = expectedDepends
+          existing.updatedAt = now
+          updated.push(existing.id)
+        }
+        continue
+      }
+      const steps = item.steps ?? config.settings.defaultSteps
+      for (const roleId of steps) {
+        const role = config.roles[roleId]
+        if (!role?.assignable) throw new TeamError('VERSION_ITEM_INVALID', `item ${item.id} references unavailable role ${roleId} in steps`)
+      }
+      const task = {
+        id: taskIdByItem.get(item.id),
+        revision: 1,
+        title: item.title,
+        objective: item.objective,
+        acceptance: item.acceptance,
+        context: '',
+        priority: item.priority,
+        write_scopes: [...item.write_scopes],
+        depends_on: expectedDepends,
+        model_overrides: { ...item.model_overrides },
+        budget: item.budget ? { ...item.budget } : null,
+        memory_filter: [...item.memory_filter],
+        steps: [...steps],
+        currentIndex: 0,
+        status: 'pending',
+        active: null,
+        results: {},
+        failures: 0,
+        feedback: [],
+        decisions: [],
+        history: [],
+        gate: null,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: 'pm',
+        deliveredAt: null,
+        deliveryPath: null,
+        version_id: version.id,
+        version_item_id: item.id,
+        version_gate: false,
+        type: 'task',
+        severity: null,
+        labels: [],
+        parent_id: null,
+        relations: [],
+        resolution: null,
+        closed_by: null,
+        closed_gate: null,
+      }
+      state.tasks.push(task)
+      created.push(task.id)
+    }
+    return { created, updated, task_ids: Object.fromEntries(taskIdByItem) }
+  }
+
+  _createVersionGateTaskUnsafe(config, state, version, now = nowIso()) {
+    const existing = state.tasks.find(task => task.version_id === version.id && task.version_gate === true) ?? null
+    if (existing) return { task: existing, created: false }
+    const progress = deriveVersionProgress(version, state.tasks)
+    if (!progress.all_items_delivered) {
+      throw new TeamError('VERSION_GATE_NOT_READY', `version ${version.id} still has undelivered items; the release gate cannot be created yet`)
+    }
+    const steps = version.policy?.gate_steps ?? config.iteration.release.gate_steps
+    if (!Array.isArray(steps) || steps.length === 0) {
+      throw new TeamError('VERSION_GATE_INVALID', `version ${version.id} has no release-gate workflow`)
+    }
+    for (const roleId of steps) {
+      const role = config.roles[roleId]
+      if (!role?.assignable) throw new TeamError('VERSION_GATE_INVALID', `release-gate role ${roleId} is not assignable in the current team`)
+    }
+    const taskId = `T${String(state.nextTaskNumber).padStart(4, '0')}`
+    state.nextTaskNumber += 1
+    const label = version.label || version.id
+    const task = {
+      id: taskId,
+      revision: 1,
+      title: `发版验收 · ${label} ${version.title}`.slice(0, 300),
+      objective: `完成版本 ${version.id}「${version.title}」的发版级验收。\n版本目标：${version.objective}\n发版标准：${version.release_criteria}`.slice(0, 12000),
+      acceptance: version.release_criteria,
+      context: `这是版本 ${version.id} 的发版门禁任务（gate_steps: ${steps.join(' -> ')}）。只做版本级验收与必要的修复准备；不扩大范围。`,
+      priority: 'high',
+      write_scopes: [],
+      depends_on: [],
+      model_overrides: {},
+      budget: null,
+      memory_filter: [],
+      steps: [...steps],
+      currentIndex: 0,
+      status: 'pending',
+      active: null,
+      results: {},
+      failures: 0,
+      feedback: [],
+      decisions: [],
+      history: [],
+      gate: null,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: 'pm',
+      deliveredAt: null,
+      deliveryPath: null,
+      version_id: version.id,
+      version_item_id: null,
+      version_gate: true,
+      type: 'task',
+      severity: null,
+      labels: [],
+      parent_id: null,
+      relations: [],
+      resolution: null,
+      closed_by: null,
+      closed_gate: null,
+    }
+    state.tasks.push(task)
+    return { task, created: true }
+  }
+
+  _activeVersionGateRoleUse(roleId, versions) {
+    return versions
+      .filter(version => ['active', 'verifying', 'release_ready'].includes(version.status)
+        && ((version.policy?.gate_steps ?? []).includes(roleId) || (version.policy?.review_roles ?? []).includes(roleId)))
+      .map(version => version.id)
+  }
+
+  _plannedVersionRoleUse(roleId, versions) {
+    return versions
+      .filter(version => version.status === 'planned')
+      .filter(version => version.items.some(item => Array.isArray(item.steps) && item.steps.includes(roleId)))
+      .map(version => version.id)
+  }
+
+  _versionPendingTaskAllowed(task, state, iteration, versions) {
+    if (!task.version_id) return true
+    if (iteration.state === 'paused') return false
+    const version = versions.find(item => item.id === task.version_id)
+    if (!version || !['active', 'verifying'].includes(version.status)) return false
+    if (task.version_gate) return deriveVersionProgress(version, state.tasks).all_items_delivered
+    return true
+  }
+
+  async _assertVersionTaskClaimableUnsafe(config, state, task) {
+    if (!task.version_id) return
+    const iteration = await this._readIterationStateUnsafe(config)
+    const versions = await this._listVersionsUnsafe()
+    const version = versions.find(item => item.id === task.version_id)
+    if (!version) throw new TeamError('VERSION_NOT_FOUND', `task ${task.id} belongs to missing version ${task.version_id}`)
+    if (iteration.state === 'paused' && task.status === 'pending') {
+      throw new TeamError('ITERATION_PAUSED', 'autonomy is paused; version-linked pending tasks cannot be claimed until the user resumes it')
+    }
+    if (!['active', 'verifying'].includes(version.status)) {
+      throw new TeamError('VERSION_NOT_ACTIVE', `version ${version.id} is ${version.status}; its tasks cannot be claimed`)
+    }
+    if (task.version_gate) {
+      const progress = deriveVersionProgress(version, state.tasks)
+      if (!progress.all_items_delivered) {
+        throw new TeamError('VERSION_GATE_NOT_READY', `release gate ${task.id} cannot run until every item of ${version.id} is delivered`)
+      }
+    }
+  }
+
+  async _reconcileIterationUnsafe(config, state, { now = Date.now() } = {}) {
+    const nowNumber = Number.isFinite(now) ? now : Date.now()
+    const nowText = new Date(nowNumber).toISOString()
+    const iteration = await this._readIterationStateUnsafe(config)
+    const versions = await this._listVersionsUnsafe()
+    let tasksChanged = false
+    let iterationChanged = false
+    const versionsChanged = new Set()
+    const events = []
+    const touchVersion = (version) => {
+      version.revision += 1
+      version.updated_at = nowText
+      versionsChanged.add(version.id)
+    }
+    const currentVersions = versions.filter(version => ['active', 'verifying', 'release_ready'].includes(version.status))
+    const active = currentVersions[0] ?? null
+    let repairError = null
+    if (currentVersions.length > 1) {
+      repairError = new TeamError('VERSION_INVARIANT', `more than one active version exists: ${currentVersions.map(version => version.id).join(', ')}`)
+    }
+    if (!repairError && active) {
+      try {
+        let versionChanged = false
+        if (active.status === 'active' || active.status === 'verifying') {
+          let progress = deriveVersionProgress(active, state.tasks)
+          if (progress.items_missing_task > 0) {
+            const materialized = this._materializeVersionTasksUnsafe(config, state, active, nowText)
+            if (materialized.created.length > 0 || materialized.updated.length > 0) tasksChanged = true
+            progress = deriveVersionProgress(active, state.tasks)
+          }
+          if (progress.all_items_delivered && !progress.gate_task_id) {
+            const gate = this._createVersionGateTaskUnsafe(config, state, active, nowText)
+            if (gate.created) {
+              tasksChanged = true
+              events.push({ event: 'version_gate_created', versionId: active.id, taskId: gate.task.id })
+            }
+            if (!active.gate_requested_at) {
+              active.gate_requested_at = nowText
+              versionChanged = true
+            }
+          }
+          progress = deriveVersionProgress(active, state.tasks)
+          if (active.status === 'active' && progress.all_items_delivered && progress.gate_task_id) {
+            active.status = 'verifying'
+            active.gate_requested_at = active.gate_requested_at ?? nowText
+            versionChanged = true
+          }
+          if (active.status === 'verifying' && progress.gate_delivered) {
+            active.status = 'release_ready'
+            versionChanged = true
+            events.push({ event: 'version_release_ready', versionId: active.id })
+          }
+        } else if (active.status === 'release_ready') {
+          const progress = deriveVersionProgress(active, state.tasks)
+          if (!progress.gate_delivered) {
+            if (progress.all_items_delivered) {
+              if (!progress.gate_task_id) {
+                const gate = this._createVersionGateTaskUnsafe(config, state, active, nowText)
+                if (gate.created) tasksChanged = true
+              }
+              active.status = 'verifying'
+            } else {
+              active.status = 'active'
+            }
+            versionChanged = true
+          }
+        }
+        if (versionChanged) touchVersion(active)
+      } catch (error) {
+        repairError = error
+      }
+    }
+    if (repairError) {
+      iteration.state = 'paused'
+      iteration.paused_at = nowText
+      iteration.pause_reason = 'repair_required'
+      iteration.notify_pending = {
+        version_id: active?.id ?? null,
+        reason: 'repair_required',
+        message: repairError instanceof Error ? repairError.message : String(repairError),
+      }
+      iteration.watchdog = null
+      iterationChanged = true
+      events.push({ event: 'autonomy_paused', reason: 'repair_required', versionId: active?.id ?? null })
+    }
+    if (!repairError && iteration.state === 'active' && active && ['active', 'verifying', 'release_ready'].includes(active.status)) {
+      const linked = state.tasks.filter(task => task.version_id === active.id)
+      let latestProgress = linked.reduce((latest, task) => {
+        const at = String(task.updatedAt ?? '')
+        return at > latest ? at : latest
+      }, '')
+      if (active.updated_at && active.updated_at > latestProgress) latestProgress = active.updated_at
+      let watchdog = iteration.watchdog && iteration.watchdog.version_id === active.id
+        ? { ...iteration.watchdog }
+        : newWatchdog(active.id, nowText)
+      if (latestProgress && latestProgress > (watchdog.last_progress_at ?? '')) watchdog.last_progress_at = latestProgress
+      let waiting = linked.some(task => task.status === 'needs_human')
+      if (active.status === 'release_ready') {
+        if (active.policy?.release_approval === 'human' && active.release_approval?.state === 'pending') waiting = true
+        const earliest = earliestReleaseAt(active, versions)
+        if (earliest && Date.parse(earliest) > nowNumber) waiting = true
+      }
+      if (waiting) {
+        if (!watchdog.waiting_since) watchdog.waiting_since = nowText
+      } else if (watchdog.waiting_since) {
+        watchdog.window_started_at = nowText
+        watchdog.last_progress_at = nowText
+        watchdog.waiting_since = null
+      }
+      const policy = active.policy ?? {}
+      const stallMinutes = policy.watchdog?.stall_minutes ?? config.iteration.watchdog.stall_minutes
+      const timeoutMinutes = policy.watchdog?.version_timeout_minutes ?? config.iteration.watchdog.version_timeout_minutes
+      const hasActiveWork = linked.some(task => ['active', 'delivering'].includes(task.status))
+      let pauseReason = null
+      if (!waiting) {
+        const lastProgress = Date.parse(watchdog.last_progress_at ?? nowText)
+        const windowStarted = Date.parse(watchdog.window_started_at ?? nowText)
+        if (!hasActiveWork && Number.isFinite(lastProgress) && nowNumber - lastProgress >= stallMinutes * 60000) pauseReason = 'stalled'
+        else if (Number.isFinite(windowStarted) && nowNumber - windowStarted >= timeoutMinutes * 60000) pauseReason = 'version_timeout'
+      }
+      if (pauseReason) {
+        iteration.state = 'paused'
+        iteration.paused_at = nowText
+        iteration.pause_reason = pauseReason
+        iteration.notify_pending = { version_id: active.id, reason: pauseReason }
+        iteration.watchdog = null
+        iterationChanged = true
+        events.push({ event: 'autonomy_paused', reason: pauseReason, versionId: active.id })
+      } else if (JSON.stringify(watchdog) !== JSON.stringify(iteration.watchdog)) {
+        iteration.watchdog = watchdog
+        iterationChanged = true
+      }
+    } else if (iteration.watchdog !== null) {
+      iteration.watchdog = null
+      iterationChanged = true
+    }
+    if (tasksChanged) await this._saveState(config, state)
+    for (const versionId of versionsChanged) {
+      const version = versions.find(item => item.id === versionId)
+      if (version) await this._writeVersionUnsafe(version)
+    }
+    if (iterationChanged) await this._writeIterationStateUnsafe(iteration)
+    for (const event of events) await this._appendEvent(event)
+    const tasks = state.tasks
+    const summary = buildIterationSummary({ policy: config.iteration, iteration, versions, tasks, now: nowNumber })
+    return { iteration, versions, summary }
+  }
+
+  _resolvePolicyForEnableUnsafe(config, args = {}) {
+    if (args.preset !== undefined || args.overrides !== undefined) {
+      return resolveIterationPolicy({
+        currentPolicy: config.iteration,
+        roles: config.roles,
+        preset: args.preset,
+        overrides: args.overrides ?? {},
+        fallbackSteps: config.settings.defaultSteps,
+      })
+    }
+    try {
+      validateIterationPolicyForRoles(config.iteration, config.roles)
+      return { policy: config.iteration, warnings: [] }
+    } catch (error) {
+      // A project may still carry the default preset from before its team was
+      // configured (or a preset whose roles were removed). Re-resolve the
+      // preset for the current team instead of blocking enable forever.
+      if (ITERATION_PRESET_IDS.includes(config.iteration.preset)) {
+        return resolveIterationPolicy({
+          roles: config.roles,
+          preset: config.iteration.preset,
+          fallbackSteps: config.settings.defaultSteps,
+        })
+      }
+      throw error
+    }
+  }
+
+  async configureIteration(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const resolved = resolveIterationPolicy({
+        currentPolicy: config.iteration,
+        roles: config.roles,
+        preset: args.preset,
+        overrides: args.overrides ?? {},
+        fallbackSteps: config.settings.defaultSteps,
+      })
+      config.iteration = resolved.policy
+      await this._writeJson(this.configFile, config)
+      await this._appendEvent({ event: 'iteration_policy_updated', role: 'pm', preset: resolved.policy.preset })
+      return {
+        updated: true,
+        policy: resolved.policy,
+        warnings: resolved.warnings,
+        note: 'The new policy applies to versions activated from now on; an already active version keeps its frozen policy snapshot.',
+      }
+    })
+  }
+
+  async autonomyStatus(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const context = await this._reconcileIterationUnsafe(config, state)
+      return {
+        state: context.iteration.state,
+        mode: context.iteration.mode,
+        policy: config.iteration,
+        iteration: context.summary,
+      }
+    })
+  }
+
+  async autonomyEnable(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      if (!['queue_only', 'goal_autonomous'].includes(args.mode)) {
+        throw new TeamError('INVALID_ARGS', 'mode is required and must be queue_only or goal_autonomous')
+      }
+      const maxVersions = args.max_versions ?? config.iteration.defaults.max_versions_per_grant
+      if (!Number.isInteger(maxVersions) || maxVersions < 1 || maxVersions > 50) {
+        throw new TeamError('INVALID_ARGS', 'max_versions must be an integer between 1 and 50')
+      }
+      const resolved = this._resolvePolicyForEnableUnsafe(config, args)
+      config.iteration = resolved.policy
+      validateIterationPolicyForRoles(config.iteration, config.roles)
+      await this._writeJson(this.configFile, config)
+      const previous = await this._readIterationStateUnsafe(config)
+      const at = nowIso()
+      const iteration = normalizeIterationState({
+        ...previous,
+        state: 'active',
+        mode: args.mode,
+        granted_at: at,
+        granted_by_session_id: typeof args.sessionId === 'string' ? args.sessionId : null,
+        max_versions: maxVersions,
+        paused_at: null,
+        pause_reason: null,
+        notify_pending: null,
+        watchdog: null,
+      }, config.iteration)
+      await this._writeIterationStateUnsafe(iteration)
+      await this._appendEvent({
+        event: 'autonomy_enabled',
+        role: 'pm',
+        mode: args.mode,
+        max_versions: maxVersions,
+        preset: config.iteration.preset,
+      })
+      const context = await this._reconcileIterationUnsafe(config, state)
+      return {
+        enabled: true,
+        state: 'active',
+        mode: args.mode,
+        max_versions: maxVersions,
+        policy: config.iteration,
+        warnings: resolved.warnings,
+        iteration: context.summary,
+        tick_required: true,
+      }
+    })
+  }
+
+  async autonomyPause(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const iteration = await this._readIterationStateUnsafe(config)
+      if (iteration.state !== 'active') {
+        return {
+          paused: iteration.state === 'paused',
+          changed: false,
+          state: iteration.state,
+          note: iteration.state === 'paused' ? 'Autonomy is already paused.' : 'Autonomy is off; nothing to pause.',
+        }
+      }
+      iteration.state = 'paused'
+      iteration.paused_at = nowIso()
+      iteration.pause_reason = 'user'
+      iteration.notify_pending = null
+      iteration.watchdog = null
+      await this._writeIterationStateUnsafe(iteration)
+      await this._appendEvent({ event: 'autonomy_paused', role: 'pm', reason: 'user' })
+      const context = await this._reconcileIterationUnsafe(config, state)
+      return { paused: true, changed: true, state: 'paused', iteration: context.summary }
+    })
+  }
+
+  async autonomyResume(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const iteration = await this._readIterationStateUnsafe(config)
+      if (iteration.state === 'off') {
+        throw new TeamError('ITERATION_NOT_ENABLED', 'autonomy has not been enabled; call superteam_autonomy action="enable" first')
+      }
+      if (iteration.state === 'active') {
+        return { resumed: false, changed: false, state: 'active', note: 'Autonomy is already active.' }
+      }
+      iteration.state = 'active'
+      iteration.paused_at = null
+      iteration.pause_reason = null
+      iteration.notify_pending = null
+      iteration.watchdog = null
+      await this._writeIterationStateUnsafe(iteration)
+      await this._appendEvent({ event: 'autonomy_resumed', role: 'pm' })
+      const context = await this._reconcileIterationUnsafe(config, state)
+      return { resumed: true, changed: true, state: 'active', iteration: context.summary }
+    })
+  }
+
+  async autonomyDisable(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const iteration = await this._readIterationStateUnsafe(config)
+      iteration.state = 'off'
+      iteration.paused_at = null
+      iteration.pause_reason = null
+      iteration.notify_pending = null
+      iteration.watchdog = null
+      await this._writeIterationStateUnsafe(iteration)
+      await this._appendEvent({ event: 'autonomy_disabled', role: 'pm' })
+      const context = await this._reconcileIterationUnsafe(config, state)
+      return { disabled: true, changed: true, state: 'off', iteration: context.summary }
+    })
+  }
+
+  async autonomyAcknowledge(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const iteration = await this._readIterationStateUnsafe(config)
+      if (iteration.notify_pending === null) return { acknowledged: false, changed: false, state: iteration.state }
+      iteration.notify_pending = null
+      await this._writeIterationStateUnsafe(iteration)
+      return { acknowledged: true, changed: true, state: iteration.state }
+    })
+  }
+
+  async _pauseIterationForRepairUnsafe(config, iteration, versionId, error) {
+    if (!iteration || iteration.state !== 'active') return false
+    const at = nowIso()
+    iteration.state = 'paused'
+    iteration.paused_at = at
+    iteration.pause_reason = 'repair_required'
+    iteration.notify_pending = {
+      version_id: versionId ?? null,
+      reason: 'repair_required',
+      message: error instanceof Error ? error.message : String(error),
+    }
+    iteration.watchdog = null
+    await this._writeIterationStateUnsafe(iteration)
+    await this._appendEvent({
+      event: 'autonomy_paused',
+      role: 'host',
+      reason: 'repair_required',
+      versionId: versionId ?? null,
+      message: error instanceof Error ? error.message : String(error),
+    })
+    return true
+  }
+
+  async autonomyPauseForHost(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const context = await this._reconcileIterationUnsafe(config, state)
+      if (context.iteration.state !== 'active') {
+        return {
+          changed: false,
+          state: context.iteration.state,
+          pause_reason: context.iteration.pause_reason ?? null,
+          iteration: context.summary,
+        }
+      }
+      const current = context.versions.find(version => ['active', 'verifying', 'release_ready'].includes(version.status)) ?? null
+      const reason = typeof args.reason === 'string' && args.reason ? args.reason : 'tick_missing'
+      const at = nowIso()
+      context.iteration.state = 'paused'
+      context.iteration.paused_at = at
+      context.iteration.pause_reason = reason
+      context.iteration.notify_pending = {
+        version_id: current?.id ?? null,
+        reason,
+        ...(typeof args.message === 'string' && args.message ? { message: args.message } : {}),
+      }
+      context.iteration.watchdog = null
+      await this._writeIterationStateUnsafe(context.iteration)
+      await this._appendEvent({ event: 'autonomy_paused', role: 'host', reason, versionId: current?.id ?? null, message: args.message ?? null })
+      const after = await this._reconcileIterationUnsafe(config, state)
+      return {
+        changed: true,
+        state: 'paused',
+        pause_reason: reason,
+        notify_pending: context.iteration.notify_pending,
+        iteration: after.summary,
+      }
+    })
+  }
+
+  async iterationWatchdogScan(args = {}) {
+    return this._lock(async () => {
+      if (!(await fileExists(this.configFile))) return { initialized: false, paused: false }
+      const { config, state } = await this._initUnsafe()
+      const context = await this._reconcileIterationUnsafe(config, state, { now: args.now ?? Date.now() })
+      return {
+        initialized: true,
+        state: context.iteration.state,
+        pause_reason: context.iteration.pause_reason ?? null,
+        notify_pending: context.iteration.notify_pending ?? null,
+        next_action: context.summary.next_action,
+      }
+    })
+  }
+
+  async versionList(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const iteration = await this._readIterationStateUnsafe(config)
+      const versions = await this._listVersionsUnsafe()
+      const now = Date.now()
+      return {
+        now: new Date(now).toISOString(),
+        iteration: buildIterationSummary({ policy: config.iteration, iteration, versions, tasks: state.tasks, now }),
+        versions: versions.map(version => summarizeVersion(version, { versions, tasks: state.tasks, iteration, now })),
+      }
+    })
+  }
+
+  async versionGet(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const versionId = this._assertVersionId(args.version_id)
+      const iteration = await this._readIterationStateUnsafe(config)
+      const versions = await this._listVersionsUnsafe()
+      const version = versions.find(item => item.id === versionId)
+      if (!version) throw new TeamError('VERSION_NOT_FOUND', `no version ${versionId}`)
+      const now = Date.now()
+      return {
+        now: new Date(now).toISOString(),
+        iteration: buildIterationSummary({ policy: config.iteration, iteration, versions, tasks: state.tasks, now }),
+        version: summarizeVersion(version, { versions, tasks: state.tasks, iteration, now }),
+      }
+    })
+  }
+
+  _parseTargetAt(value) {
+    if (value === undefined) return undefined
+    if (value === null || value === '') return null
+    const text = assertString(value, 'target_at', { max: 80 })
+    if (!Number.isFinite(Date.parse(text))) throw new TeamError('INVALID_ARGS', 'target_at must be an ISO date/time or null')
+    return text
+  }
+
+  _parseVersionLabel(value) {
+    if (value === null || value === '') return null
+    return assertString(value, 'label', { max: 80 })
+  }
+
+  async versionCreate(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      if (args.origin !== undefined && !['user', 'pm'].includes(args.origin)) {
+        throw new TeamError('INVALID_ARGS', 'origin must be user or pm')
+      }
+      const context = await this._reconcileIterationUnsafe(config, state)
+      if (args.label !== undefined && args.label !== null && typeof args.label !== 'string') {
+        throw new TeamError('INVALID_ARGS', 'label must be a string')
+      }
+      const label = args.label === undefined ? null : this._parseVersionLabel(args.label)
+      const targetAt = args.target_at === undefined ? null : this._parseTargetAt(args.target_at)
+      const title = assertString(args.title, 'title', { max: 300 })
+      const objective = assertString(args.objective, 'objective', { max: 12000 })
+      const releaseCriteria = assertString(args.release_criteria, 'release_criteria', { max: 12000 })
+      const itemOrigin = args.origin === 'pm' ? 'pm' : 'user'
+      const items = this._normalizeVersionItemsUnsafe(config, args.items, { defaultOrigin: itemOrigin })
+      if (itemOrigin === 'pm') {
+        if (context.iteration.state !== 'active' || context.iteration.mode !== 'goal_autonomous') {
+          throw new TeamError('VERSION_QUEUE_NOT_EMPTY', 'origin="pm" versions can only be proposed while autonomous goal mode is active')
+        }
+        if (currentVersionOf(context.versions) || context.versions.some(version => version.status === 'planned')) {
+          throw new TeamError('VERSION_QUEUE_NOT_EMPTY', 'goal-mode proposals can only be created when there is no active or planned version')
+        }
+      }
+      const at = nowIso()
+      const version = {
+        schemaVersion: VERSION_SCHEMA_VERSION,
+        id: await this._nextVersionIdUnsafe(),
+        revision: 1,
+        label,
+        title,
+        objective,
+        release_criteria: releaseCriteria,
+        origin: itemOrigin,
+        status: 'planned',
+        target_at: targetAt,
+        items,
+        policy: null,
+        release_approval: { state: 'not_required' },
+        created_at: at,
+        updated_at: at,
+        activated_at: null,
+        gate_requested_at: null,
+        released_at: null,
+        cancelled_at: null,
+        release: null,
+      }
+      await this._writeVersionUnsafe(version)
+      await this._appendEvent({ event: 'version_created', role: 'pm', versionId: version.id, origin: version.origin, title: version.title })
+      const nextIteration = buildIterationSummary({ policy: config.iteration, iteration: context.iteration, versions: [...context.versions, version], tasks: state.tasks })
+      return {
+        created: true,
+        version_id: version.id,
+        revision: version.revision,
+        version: summarizeVersion(version, { versions: [...context.versions, version], tasks: state.tasks, iteration: context.iteration }),
+        iteration: nextIteration,
+      }
+    })
+  }
+
+  async versionUpdatePlan(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const context = await this._reconcileIterationUnsafe(config, state)
+      const versionId = this._assertVersionId(args.version_id)
+      const version = context.versions.find(item => item.id === versionId)
+      if (!version) throw new TeamError('VERSION_NOT_FOUND', `no version ${versionId}`)
+      this._assertVersionRevision(version, args.expected_revision)
+      if (version.status !== 'planned') {
+        throw new TeamError('VERSION_NOT_PLANNED', `version ${versionId} is ${version.status}; its plan can only be edited while planned`)
+      }
+      const next = {}
+      if (args.title !== undefined) next.title = assertString(args.title, 'title', { max: 300 })
+      if (args.objective !== undefined) next.objective = assertString(args.objective, 'objective', { max: 12000 })
+      if (args.release_criteria !== undefined) next.release_criteria = assertString(args.release_criteria, 'release_criteria', { max: 12000 })
+      if (args.label !== undefined) next.label = this._parseVersionLabel(args.label)
+      if (args.target_at !== undefined) next.target_at = this._parseTargetAt(args.target_at)
+      if (args.items !== undefined) {
+        next.items = this._normalizeVersionItemsUnsafe(config, args.items, { defaultOrigin: version.origin ?? 'user' })
+      }
+      const fields = Object.keys(next).filter(key => JSON.stringify(version[key]) !== JSON.stringify(next[key]))
+      if (fields.length === 0) {
+        return { updated: false, version_id: versionId, revision: version.revision, fields: [] }
+      }
+      // A failed activation may have materialized item tasks while the version
+      // is still planned. If the plan's items are edited, those old tasks no
+      // longer describe the version; cancel them so they can never become
+      // claimable after the version is activated.
+      if (next.items !== undefined) {
+        const residual = state.tasks.filter(task => task.version_id === versionId && !['delivered', 'cancelled'].includes(task.status))
+        const busyResidual = residual.filter(task => ['active', 'delivering'].includes(task.status))
+        if (busyResidual.length > 0) {
+          throw new TeamError('VERSION_PLAN_DIRTY', `planned version ${versionId} has active residual tasks (${busyResidual.map(task => task.id).join(', ')}); stop them before editing the plan`)
+        }
+        if (residual.length > 0) {
+          const at = nowIso()
+          for (const task of residual) {
+            task.status = 'cancelled'
+            task.active = null
+            task.gate = null
+            task.cancelled_at = at
+            task.cancel_reason = 'version plan changed before activation'
+            task.resolution = 'cancelled'
+            task.closed_by = 'version'
+            task.updatedAt = at
+            task.history = Array.isArray(task.history) ? task.history : []
+            task.history.push({ at, index: null, role: 'pm', outcome: 'cancelled', summary: 'version plan changed before activation' })
+          }
+          await this._saveState(config, state)
+        }
+      }
+      Object.assign(version, Object.fromEntries(fields.map(key => [key, next[key]])))
+      version.revision += 1
+      version.updated_at = nowIso()
+      await this._writeVersionUnsafe(version)
+      await this._appendEvent({ event: 'version_plan_updated', role: 'pm', versionId, fields })
+      const updatedVersions = context.versions.map(item => item.id === versionId ? version : item)
+      return {
+        updated: true,
+        version_id: versionId,
+        revision: version.revision,
+        fields,
+        version: summarizeVersion(version, { versions: context.versions, tasks: state.tasks, iteration: context.iteration }),
+        iteration: buildIterationSummary({ policy: config.iteration, iteration: context.iteration, versions: updatedVersions, tasks: state.tasks }),
+      }
+    })
+  }
+
+  async versionActivate(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const context = await this._reconcileIterationUnsafe(config, state)
+      const versionId = this._assertVersionId(args.version_id)
+      const version = context.versions.find(item => item.id === versionId)
+      if (!version) throw new TeamError('VERSION_NOT_FOUND', `no version ${versionId}`)
+      this._assertVersionRevision(version, args.expected_revision)
+      if (version.status !== 'planned') {
+        throw new TeamError('VERSION_NOT_PLANNED', `version ${versionId} is ${version.status}; only a planned version can be activated`)
+      }
+      if (context.iteration.state === 'paused') {
+        throw new TeamError('ITERATION_PAUSED', 'autonomy is paused; resume it before activating the next version')
+      }
+      if (currentVersionOf(context.versions)) {
+        throw new TeamError('VERSION_ACTIVE_EXISTS', `version ${currentVersionOf(context.versions).id} is still active; finish or cancel it before activating ${versionId}`)
+      }
+      if (context.iteration.state === 'active') {
+        const started = countVersionsStartedInGrant(context.versions, context.iteration)
+        if (started >= context.iteration.max_versions) {
+          throw new TeamError('AUTONOMY_BUDGET_EXHAUSTED', `this autonomy grant has already activated ${started}/${context.iteration.max_versions} versions; renew the grant before starting another`)
+        }
+      }
+      let materialized
+      try {
+        validateIterationPolicyForRoles(config.iteration, config.roles)
+        const items = this._normalizeVersionItemsUnsafe(config, version.items, {
+          maxItems: config.iteration.scope.max_items_per_version,
+          defaultOrigin: version.origin ?? 'user',
+        })
+        version.items = items
+        materialized = this._materializeVersionTasksUnsafe(config, state, version)
+        if (materialized.created.length > 0 || materialized.updated.length > 0) {
+          await this._saveState(config, state)
+        }
+      } catch (error) {
+        await this._pauseIterationForRepairUnsafe(config, context.iteration, versionId, error)
+        throw error
+      }
+      const at = nowIso()
+      version.status = 'active'
+      version.policy = this._iterationPolicySnapshot(config.iteration)
+      version.release_approval = version.policy.release_approval === 'human'
+        ? { state: 'not_requested', asked_at: null, approved_at: null }
+        : { state: 'not_required' }
+      version.activated_at = at
+      version.updated_at = at
+      version.revision += 1
+      await this._writeVersionUnsafe(version)
+      await this._appendEvent({ event: 'version_activated', role: 'pm', versionId, taskIds: materialized.task_ids })
+      const after = await this._reconcileIterationUnsafe(config, state)
+      return {
+        activated: true,
+        version_id: versionId,
+        revision: version.revision,
+        task_ids: materialized.task_ids,
+        version: summarizeVersion(version, { versions: after.versions, tasks: state.tasks, iteration: after.iteration }),
+        iteration: after.summary,
+      }
+    })
+  }
+
+  async versionRelease(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const context = await this._reconcileIterationUnsafe(config, state)
+      const versionId = this._assertVersionId(args.version_id)
+      const version = context.versions.find(item => item.id === versionId)
+      if (!version) throw new TeamError('VERSION_NOT_FOUND', `no version ${versionId}`)
+      this._assertVersionRevision(version, args.expected_revision)
+      if (version.status === 'released') {
+        throw new TeamError('VERSION_ALREADY_RELEASED', `version ${versionId} was already released`)
+      }
+      if (version.status !== 'release_ready') {
+        throw new TeamError('VERSION_NOT_RELEASE_READY', `version ${versionId} is ${version.status}; finish all items, the release gate, and any pending approval before releasing`)
+      }
+      const progress = deriveVersionProgress(version, state.tasks)
+      if (!progress.all_items_delivered || !progress.gate_delivered) {
+        const error = new TeamError('RELEASE_GATE_REQUIRED', `version ${versionId} has not delivered every item and its release gate`)
+        await this._pauseIterationForRepairUnsafe(config, context.iteration, versionId, error)
+        throw error
+      }
+      const requiresApproval = version.policy?.release_approval === 'human'
+      const approval = version.release_approval ?? { state: requiresApproval ? 'not_requested' : 'not_required' }
+      if (requiresApproval) {
+        if (!approval.state || approval.state === 'not_requested') {
+          version.release_approval = { ...approval, state: 'pending', asked_at: nowIso(), approved_at: null }
+          version.revision += 1
+          version.updated_at = nowIso()
+          await this._writeVersionUnsafe(version)
+          await this._appendEvent({ event: 'version_release_requested', role: 'pm', versionId })
+          const after = await this._reconcileIterationUnsafe(config, state)
+          return {
+            released: false,
+            approval_required: true,
+            version_id: versionId,
+            revision: version.revision,
+            question: `版本 ${version.id}「${version.title}」已通过发版门禁并通过全部版本项。是否批准将本次授权内的这一版标记为已发版？请明确回复同意或不同意。`,
+            release_approval: { ...version.release_approval },
+            iteration: after.summary,
+          }
+        }
+        if (approval.state === 'pending') {
+          return {
+            released: false,
+            approval_pending: true,
+            version_id: versionId,
+            revision: version.revision,
+            release_approval: { ...approval },
+            note: 'Release approval is already pending. Ask the user once; do not repeat the question on ticks.',
+          }
+        }
+        if (approval.state !== 'approved') {
+          throw new TeamError('RELEASE_APPROVAL_REQUIRED', `version ${versionId} requires explicit human approval before release`)
+        }
+      }
+      const earliest = earliestReleaseAt(version, context.versions)
+      if (earliest && Date.now() < Date.parse(earliest)) {
+        return {
+          released: false,
+          wait_window: true,
+          version_id: versionId,
+          revision: version.revision,
+          release_window_open_at: earliest,
+          note: 'The release window is not open yet; wait for it and retry release later. Do not retry in a loop in the same tick.',
+        }
+      }
+      const report = assertString(args.report, 'report', { max: 30000 })
+      const gate = state.tasks.find(task => task.version_id === version.id && task.version_gate === true)
+      const gateSteps = gate?.steps?.join(' -> ') ?? (version.policy?.gate_steps ?? []).join(' -> ')
+      const at = nowIso()
+      const releasePath = `versions/${version.id}/release.md`
+      const lines = [
+        `# ${version.id}${version.label ? ` — ${version.label}` : ''} ${version.title}`,
+        '',
+        `- Released at: ${at}`,
+        `- Gate task: ${gate?.id ?? '（未找到）'} (steps: ${gateSteps})`,
+        `- Goal: ${config.project.goal || version.objective}`,
+        `- Release criteria: ${version.release_criteria}`,
+        `- Release window: ${earliest ?? 'immediate'}`,
+        '',
+        report,
+        '',
+      ]
+      await this._writeFileAtomic(path.join(this.root, releasePath), lines.join('\n'))
+      version.status = 'released'
+      version.released_at = at
+      version.updated_at = at
+      version.revision += 1
+      version.release = {
+        path: releasePath,
+        gate_task_id: gate?.id ?? null,
+        summary: report.slice(0, 2000),
+      }
+      await this._writeVersionUnsafe(version)
+      await this._appendEvent({ event: 'version_released', role: 'pm', versionId, releasePath, gateTaskId: gate?.id ?? null })
+      const after = await this._reconcileIterationUnsafe(config, state)
+      return {
+        released: true,
+        version_id: versionId,
+        revision: version.revision,
+        release_path: releasePath,
+        released_at: at,
+        version: summarizeVersion(version, { versions: after.versions, tasks: state.tasks, iteration: after.iteration }),
+        iteration: after.summary,
+        note: 'Send one version release report to the user. The plugin-level released state is not push/deploy; external actions still require explicit user approval.',
+      }
+    })
+  }
+
+  async versionApproveRelease(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const context = await this._reconcileIterationUnsafe(config, state)
+      const versionId = this._assertVersionId(args.version_id)
+      const version = context.versions.find(item => item.id === versionId)
+      if (!version) throw new TeamError('VERSION_NOT_FOUND', `no version ${versionId}`)
+      this._assertVersionRevision(version, args.expected_revision)
+      if (version.status !== 'release_ready') {
+        throw new TeamError('VERSION_NOT_RELEASE_READY', `version ${versionId} is ${version.status}; approval can only be recorded for a release_ready version`)
+      }
+      if (version.policy?.release_approval !== 'human' || version.release_approval?.state !== 'pending') {
+        throw new TeamError('RELEASE_APPROVAL_PENDING', `version ${versionId} has no pending human release approval`)
+      }
+      version.release_approval = { ...version.release_approval, state: 'approved', approved_at: nowIso() }
+      version.revision += 1
+      version.updated_at = nowIso()
+      await this._writeVersionUnsafe(version)
+      await this._appendEvent({ event: 'version_release_approved', role: 'pm', versionId })
+      const after = await this._reconcileIterationUnsafe(config, state)
+      return {
+        approved: true,
+        version_id: versionId,
+        revision: version.revision,
+        release_approval: { ...version.release_approval },
+        iteration: after.summary,
+        note: 'Approval recorded. Call release with the final report when the release window is open.',
+      }
+    })
+  }
+
+  async versionCancel(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const context = await this._reconcileIterationUnsafe(config, state)
+      const versionId = this._assertVersionId(args.version_id)
+      const version = context.versions.find(item => item.id === versionId)
+      if (!version) throw new TeamError('VERSION_NOT_FOUND', `no version ${versionId}`)
+      this._assertVersionRevision(version, args.expected_revision)
+      if (version.status === 'released') throw new TeamError('VERSION_ALREADY_RELEASED', `version ${versionId} was already released and cannot be cancelled`)
+      if (version.status === 'cancelled') return { cancelled: true, changed: false, version_id: versionId, revision: version.revision }
+      const reason = args.reason === undefined ? 'cancelled by PM' : assertString(args.reason, 'reason', { max: 1000 })
+      const priorCurrent = ['active', 'verifying', 'release_ready'].includes(version.status)
+      const linked = state.tasks.filter(task => task.version_id === version.id)
+      const activeWork = linked.filter(task => task.status === 'active' && task.active?.kind === 'work')
+      if (activeWork.length > 0) {
+        throw new TeamError('VERSION_HAS_ACTIVE_TASKS', `version ${versionId} still has active work tasks: ${activeWork.map(task => task.id).join(', ')}; stop them with superteam_worker_control before cancelling the version`)
+      }
+      const at = nowIso()
+      const cancellable = linked.filter(task => ['pending', 'ready_delivery', 'needs_human', 'delivering'].includes(task.status))
+      for (const task of cancellable) {
+        if (task.status === 'active') continue
+        task.status = 'cancelled'
+        task.active = null
+        task.gate = null
+        task.cancelled_at = at
+        task.cancel_reason = reason
+        task.resolution = 'cancelled'
+        task.closed_by = 'version'
+        task.updatedAt = at
+        task.history = Array.isArray(task.history) ? task.history : []
+        task.history.push({ at, index: null, role: 'pm', outcome: 'cancelled', summary: reason })
+      }
+      if (cancellable.length > 0) await this._saveState(config, state)
+      version.status = 'cancelled'
+      version.cancelled_at = at
+      version.updated_at = at
+      version.revision += 1
+      await this._writeVersionUnsafe(version)
+      let iteration = context.iteration
+      if (iteration.state === 'active' && priorCurrent) {
+        iteration.state = 'paused'
+        iteration.paused_at = at
+        iteration.pause_reason = 'version_cancelled'
+        iteration.notify_pending = null
+        iteration.watchdog = null
+        await this._writeIterationStateUnsafe(iteration)
+        await this._appendEvent({ event: 'autonomy_paused', role: 'pm', reason: 'version_cancelled', versionId })
+      }
+      await this._appendEvent({
+        event: 'version_cancelled',
+        role: 'pm',
+        versionId,
+        cancelledTaskIds: cancellable.map(task => task.id),
+        reason,
+      })
+      const after = await this._reconcileIterationUnsafe(config, state)
+      return {
+        cancelled: true,
+        changed: true,
+        version_id: versionId,
+        revision: version.revision,
+        cancelled_task_ids: cancellable.map(task => task.id),
+        iteration: after.summary,
+      }
+    })
+  }
+
+  _ticketSummary(task) {
+    let currentRole = task.steps[task.currentIndex] ?? null
+    if (['ready_delivery', 'delivering'].includes(task.status)) currentRole = 'pm'
+    if (['delivered', 'cancelled'].includes(task.status)) currentRole = null
+    return {
+      task_id: task.id,
+      revision: task.revision,
+      title: task.title,
+      status: task.status,
+      type: task.type ?? 'task',
+      severity: task.severity ?? null,
+      labels: [...(task.labels ?? [])],
+      parent_id: task.parent_id ?? null,
+      relations: (task.relations ?? []).map(relation => ({ ...relation })),
+      resolution: task.resolution ?? null,
+      closed_by: task.closed_by ?? null,
+      priority: task.priority,
+      depends_on: [...(task.depends_on ?? [])],
+      version_id: task.version_id ?? null,
+      version_item_id: task.version_item_id ?? null,
+      version_gate: task.version_gate === true,
+      current_role: currentRole,
+      gate_question: task.gate?.question ?? null,
+      created_at: task.createdAt ?? null,
+      updated_at: task.updatedAt ?? null,
+      delivered_at: task.deliveredAt ?? null,
+      cancelled_at: task.cancelled_at ?? null,
+      cancel_reason: task.cancel_reason ?? null,
+    }
+  }
+
+  async ticketGet(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const taskId = assertString(args.task_id, 'task_id')
+      const task = state.tasks.find(item => item.id === taskId)
+      if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      const comments = await this._readTaskCommentsUnsafe(taskId)
+      return {
+        ticket: this._ticketSummary(task),
+        comments_count: comments.length,
+        project: config.project.name,
+      }
+    })
+  }
+
+  async ticketDetail(args = {}) {
+    return this._lock(async () => {
+      if (!(await fileExists(this.configFile))) {
+        throw new TeamError('NOT_INITIALIZED', 'this workspace has no team ledger yet')
+      }
+      const rawConfig = await this._readJson(this.configFile, () => null)
+      const config = normalizeConfig(rawConfig, path.basename(this.root))
+      const state = await this._readStateUnsafe()
+      const taskId = assertString(args.task_id, 'task_id')
+      const task = state.tasks.find(item => item.id === taskId)
+      if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      const comments = await this._readTaskCommentsUnsafe(taskId)
+      const taskById = new Map(state.tasks.map(item => [item.id, item]))
+      const versions = await this._listVersionsUnsafe()
+      const parentTask = task.parent_id ? taskById.get(task.parent_id) : null
+      const dependencyDetails = (task.depends_on ?? []).map(id => {
+        const target = taskById.get(id)
+        return { task_id: id, title: target?.title ?? null, status: target?.status ?? null }
+      })
+      const relationDetails = (task.relations ?? []).map(relation => {
+        const target = taskById.get(relation.task_id)
+        return { ...relation, title: target?.title ?? null, status: target?.status ?? null }
+      })
+      const version = task.version_id ? versions.find(item => item.id === task.version_id) ?? null : null
+      const history = (task.history ?? []).slice(-100).map(entry => ({
+        at: entry.at ?? null,
+        role: entry.role ?? null,
+        outcome: entry.outcome ?? null,
+        index: Number.isInteger(entry.index) ? entry.index : null,
+        summary: typeof entry.summary === 'string' ? entry.summary.slice(0, 4000) : '',
+        evidence: typeof entry.evidence === 'string' ? entry.evidence.slice(0, 4000) : '',
+        risks: typeof entry.risks === 'string' ? entry.risks.slice(0, 2000) : '',
+        rework_target: entry.rework_target ?? null,
+      }))
+      return {
+        ticket: {
+          ...this._ticketSummary(task),
+          objective: task.objective,
+          acceptance: task.acceptance,
+          context: task.context ?? '',
+          steps: [...task.steps],
+          current_index: task.currentIndex,
+          created_by: task.createdBy ?? null,
+          delivery_path: task.deliveryPath ?? null,
+          gate: task.gate ? { ...task.gate } : null,
+          closed_gate: task.closed_gate ? { ...task.closed_gate } : null,
+          parent: parentTask ? { task_id: parentTask.id, title: parentTask.title, status: parentTask.status } : null,
+          dependency_details: dependencyDetails,
+          relation_details: relationDetails,
+          version: version ? { id: version.id, label: version.label ?? null, title: version.title, status: version.status } : null,
+        },
+        comments,
+        comments_count: comments.length,
+        history,
+        project: config.project.name,
+      }
+    })
+  }
+
+  async ticketList(args = {}) {
+    return this._lock(async () => {
+      const { state } = await this._initUnsafe()
+      const limit = args.limit === undefined ? 50 : args.limit
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+        throw new TeamError('INVALID_ARGS', 'limit must be an integer between 1 and 200')
+      }
+      const offset = args.offset === undefined ? 0 : args.offset
+      if (!Number.isInteger(offset) || offset < 0) throw new TeamError('INVALID_ARGS', 'offset must be a non-negative integer')
+      const openStatuses = ['pending', 'active', 'ready_delivery', 'delivering', 'needs_human']
+      const closedStatuses = ['delivered', 'cancelled']
+      let statusFilter = null
+      if (args.status === 'open') statusFilter = (task) => openStatuses.includes(task.status)
+      else if (args.status === 'closed') statusFilter = (task) => closedStatuses.includes(task.status)
+      else if (args.status !== undefined) {
+        if (![...openStatuses, ...closedStatuses].includes(args.status)) throw new TeamError('INVALID_ARGS', 'status filter must be open, closed, or a task status')
+        statusFilter = (task) => task.status === args.status
+      }
+      if (args.type !== undefined && !TASK_TYPES.includes(args.type)) throw new TeamError('INVALID_ARGS', `type filter must be one of ${TASK_TYPES.join(', ')}`)
+      const label = args.label === undefined ? null : assertString(args.label, 'label', { max: 40 })
+      const parentId = args.parent_id === undefined || args.parent_id === null || args.parent_id === '' ? null : assertString(args.parent_id, 'parent_id', { max: 40 })
+      const versionId = args.version_id === undefined || args.version_id === null || args.version_id === '' ? null : this._assertVersionId(args.version_id)
+      let tasks = state.tasks.filter(task => {
+        if (statusFilter && !statusFilter(task)) return false
+        if (args.type !== undefined && (task.type ?? 'task') !== args.type) return false
+        if (label && !(task.labels ?? []).includes(label)) return false
+        if (parentId && task.parent_id !== parentId) return false
+        if (versionId && task.version_id !== versionId) return false
+        return true
+      })
+      tasks = tasks.sort((a, b) => Number(b.id.slice(1)) - Number(a.id.slice(1)))
+      return {
+        total: tasks.length,
+        items: tasks.slice(offset, offset + limit).map(task => this._ticketSummary(task)),
+        offset,
+        limit,
+        has_more: offset + limit < tasks.length,
+      }
+    })
+  }
+
+  async ticketComments(args = {}) {
+    return this._lock(async () => {
+      const { state } = await this._initUnsafe()
+      const taskId = assertString(args.task_id, 'task_id')
+      const task = state.tasks.find(item => item.id === taskId)
+      if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      const limit = args.limit === undefined ? 50 : args.limit
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+        throw new TeamError('INVALID_ARGS', 'limit must be an integer between 1 and 200')
+      }
+      const offset = args.offset === undefined ? 0 : args.offset
+      if (!Number.isInteger(offset) || offset < 0) throw new TeamError('INVALID_ARGS', 'offset must be a non-negative integer')
+      const comments = await this._readTaskCommentsUnsafe(taskId)
+      return {
+        task_id: taskId,
+        revision: task.revision,
+        ticket: this._ticketSummary(task),
+        comments: comments.slice(offset, offset + limit),
+        total: comments.length,
+        offset,
+        limit,
+        has_more: offset + limit < comments.length,
+      }
+    })
+  }
+
+  async ticketComment(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const taskId = assertString(args.task_id, 'task_id')
+      const task = state.tasks.find(item => item.id === taskId)
+      if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      const content = assertString(args.content, 'content', { max: 8000 })
+      const comments = await this._readTaskCommentsUnsafe(taskId)
+      const at = nowIso()
+      const comment = {
+        id: `C${String(comments.length + 1).padStart(4, '0')}`,
+        author: 'pm',
+        content,
+        created_at: at,
+      }
+      await this._appendTaskCommentUnsafe(taskId, comment)
+      await this._appendEvent({ event: 'ticket_commented', taskId, commentId: comment.id, author: comment.author })
+      return { task_id: taskId, comment, comments_count: comments.length + 1 }
+    })
+  }
+
+  async ticketClose(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const taskId = assertString(args.task_id, 'task_id')
+      const resolution = args.resolution
+      if (!TICKET_CLOSE_RESOLUTIONS.includes(resolution)) {
+        throw new TeamError('TICKET_RESOLUTION_INVALID', `close resolution must be one of ${TICKET_CLOSE_RESOLUTIONS.join(', ')}; completed work is delivered normally`)
+      }
+      const task = state.tasks.find(item => item.id === taskId)
+      if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      if (!Number.isInteger(args.expected_revision) || args.expected_revision < 1) {
+        throw new TeamError('INVALID_ARGS', 'expected_revision is required for ticket close and must be a positive integer')
+      }
+      this._assertTaskRevision(task, args.expected_revision)
+      if (task.version_id) {
+        throw new TeamError('VERSION_TASK_LOCKED', `task ${taskId} belongs to version ${task.version_id}; close the version with superteam_version cancel instead`)
+      }
+      if (task.status === 'delivered') throw new TeamError('TASK_ALREADY_DELIVERED', `task ${taskId} was already delivered and is resolved as completed`)
+      if (task.status === 'cancelled') throw new TeamError('TICKET_ALREADY_CLOSED', `task ${taskId} is already cancelled/closed`)
+      if (['active', 'delivering'].includes(task.status)) throw new TeamError('TASK_BUSY', `task ${taskId} is ${task.status}; finish or stop it before closing the ticket`)
+      const closable = task.status === 'pending'
+        || (task.status === 'needs_human' && task.gate?.resumeStatus !== 'ready_delivery')
+      if (!closable) {
+        throw new TeamError('TASK_NOT_CLOSABLE', `task ${taskId} is ${task.status}; deliver completed work or resume it before closing the ticket`)
+      }
+      const at = nowIso()
+      const closedGate = task.gate && typeof task.gate === 'object' ? { ...task.gate } : null
+      task.status = 'cancelled'
+      task.active = null
+      task.gate = null
+      task.closed_gate = closedGate
+      task.resolution = resolution
+      task.closed_by = 'ticket'
+      task.cancelled_at = at
+      task.cancel_reason = `closed as ${resolution}`
+      task.updatedAt = at
+      task.history = Array.isArray(task.history) ? task.history : []
+      task.history.push({
+        at,
+        index: null,
+        role: 'pm',
+        outcome: 'closed',
+        summary: `Ticket closed as ${resolution}.${closedGate?.question ? ` Previous question: ${closedGate.question}` : ''}`,
+        ...(closedGate ? { gate: closedGate } : {}),
+      })
+      await this._saveState(config, state)
+      await this._appendEvent({
+        event: 'ticket_closed',
+        taskId,
+        resolution,
+        role: 'pm',
+        ...(closedGate?.question ? { previousQuestion: closedGate.question } : {}),
+      })
+      return {
+        closed: true,
+        task_id: taskId,
+        revision: task.revision,
+        status: task.status,
+        resolution,
+        closed_by: task.closed_by,
+        closed_at: at,
+      }
+    })
+  }
+
+  async ticketReopen(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const taskId = assertString(args.task_id, 'task_id')
+      const task = state.tasks.find(item => item.id === taskId)
+      if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      if (!Number.isInteger(args.expected_revision) || args.expected_revision < 1) {
+        throw new TeamError('INVALID_ARGS', 'expected_revision is required for ticket reopen and must be a positive integer')
+      }
+      this._assertTaskRevision(task, args.expected_revision)
+      if (task.version_id || task.status !== 'cancelled' || task.closed_by !== 'ticket') {
+        throw new TeamError('TASK_NOT_REOPENABLE', `task ${taskId} was not closed as a ticket and cannot be reopened here`)
+      }
+      const at = nowIso()
+      const restoredGate = task.closed_gate && typeof task.closed_gate === 'object' ? { ...task.closed_gate } : null
+      task.status = restoredGate ? 'needs_human' : 'pending'
+      task.active = null
+      task.gate = restoredGate
+      task.closed_gate = null
+      task.failures = 0
+      task.resolution = null
+      task.closed_by = null
+      task.cancelled_at = null
+      task.cancel_reason = null
+      task.updatedAt = at
+      task.history = Array.isArray(task.history) ? task.history : []
+      task.history.push({
+        at,
+        index: null,
+        role: 'pm',
+        outcome: 'reopened',
+        summary: restoredGate ? 'Ticket reopened; previous human question restored.' : 'Ticket reopened.',
+      })
+      await this._saveState(config, state)
+      await this._appendEvent({ event: 'ticket_reopened', taskId, role: 'pm' })
+      return {
+        reopened: true,
+        task_id: taskId,
+        revision: task.revision,
+        status: task.status,
+        current_role: task.status === 'needs_human' ? null : task.steps[task.currentIndex],
+        ...(restoredGate?.question ? { gate_question: restoredGate.question } : {}),
       }
     })
   }

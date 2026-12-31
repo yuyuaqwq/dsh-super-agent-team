@@ -238,7 +238,7 @@ export function buildTeamTemplateApplyPlan({ template, currentRoles = {}, curren
   const mode = hasTasks ? 'merge' : 'replace'
   const currentIds = Object.keys(currentRoles)
   const templateIds = Object.keys(template.roles)
-  const undelivered = tasks.filter((task) => task.status !== 'delivered')
+  const undelivered = tasks.filter((task) => !['delivered', 'cancelled'].includes(task.status))
   const referencingTasks = (roleId) => undelivered
     .filter((task) => Array.isArray(task.steps) && task.steps.includes(roleId))
     .map((task) => task.id)

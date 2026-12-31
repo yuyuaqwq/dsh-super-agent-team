@@ -15,7 +15,15 @@ export function tickPrompt(projectName, pmSessionId) {
     '- If there are ready work or ready delivery items, continue the team loop as instructed and surface only what the PM SOP allows.',
     '- If a task is active, wait quietly unless you were just woken by a worker completion notice or the active claim is stale. Do not dispatch the same step twice.',
     '- If a task is in needs_human, do not repeat the question or decide for the user. End quietly unless the current turn also contains a new user answer.',
-    '- If there is no ready/active work and no new user instruction, end the turn silently: call no more tools and emit NO user-facing text (do not output "NO_WORK" or a progress sentence). Do NOT create new tasks and do NOT modify schedules from a tick.',
+    '- Autonomous iteration branch (only when iteration.state is "active"): after finishing the normal ready/active task loop, follow iteration.next_action from superteam_status.',
+    '  * activate_next: call superteam_version(action="activate") for the next planned version with its revision; Host materializes its tasks.',
+    '  * request_approval: call superteam_version(action="release") once with the active version revision to enter pending approval; ask the user once and stop. Never call approve_release; only the user can approve.',
+    '  * release: only when next_action is release, call superteam_version(action="release") with the active revision and a concise release report, then send that one version release report to the user.',
+    '  * propose_next: only in goal_autonomous mode with an empty active/planned queue; create one version with origin="pm" and activate it within the existing grant.',
+    '  * wait_approval, wait_window, waiting_human, drive_tasks, or waiting_for_plan: do not invent version-layer work. drive_tasks is handled by the normal loop; waiting states stay quiet unless the user just answered.',
+    '  * A watchdog notice is the one exception while paused: if iteration.state is "paused" and iteration.notify is present, send one concise explanation to the user, call superteam_autonomy(action="acknowledge"), and then end quietly.',
+    '- In a tick never call superteam_tick or any schedule_* tool; never call superteam_autonomy enable/configure/resume/disable/pause; never call superteam_task_create; never call approve_release. Host handles pausing and authorization.',
+    '- If iteration.state is "off", or "paused" without a watchdog notice, and there is no ready/active work, end the turn silently: call no more tools and emit NO user-facing text (do not output "NO_WORK" or a progress sentence). Do NOT create new tasks/versions and do NOT modify schedules from a tick. Never call superteam_tick from a tick message.',
     '- Never call superteam_tick from a tick message. Never create or modify any scheduled task.',
     '- Keep internal activity silent; only a real decision, real blocker, or final delivery may reach the user.',
   ].join('\n')
@@ -51,6 +59,9 @@ export async function manageTick({ schedule, store, args = {}, sessionId, actorS
   const status = await store.status({ sessionId })
   if (!status.office?.is_primary_pm) {
     throw new Error(status.office?.warning ?? 'NOT_PRIMARY_PM: this is not the primary PM session')
+  }
+  if (['pause', 'disable'].includes(action) && status.iteration?.state === 'active') {
+    throw new Error('AUTONOMY_TICK_REQUIRED: pause or disable autonomy first with superteam_autonomy; the PM wake schedule cannot be paused/removed while autonomy is active')
   }
   const projectName = status.project.name
   const title = tickTitle(projectName)

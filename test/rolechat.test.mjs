@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TeamStore } from '../src/team-store.mjs'
 import { apply as applyWorker } from '../worker.js'
+import { readTaskLedgerText } from './storage-helpers.mjs'
 
 function makeWorkerTool(root) {
   const tools = new Map()
@@ -36,6 +37,7 @@ test('role chat binding is persistent per role and protects the PM role and shar
   const stored = JSON.parse(await fs.readFile(chatFile, 'utf8'))
   assert.equal(stored.schemaVersion, 1)
   assert.equal(stored.sessionId, 'chat-1')
+  assert.deepEqual((await store.roleSessionIndex()).tester, ['chat-1'])
   assert.equal((await store.getRoleChat({ role: 'tester' })).chat.session_id, 'chat-1')
   assert.equal((await store.getRoleChatBySession({ sessionId: 'chat-1' })).role, 'tester')
   assert.equal(await store.getRoleChatBySession({ sessionId: 'not-bound' }), null)
@@ -45,6 +47,7 @@ test('role chat binding is persistent per role and protects the PM role and shar
   await assert.rejects(() => store.bindRoleChat({ role: 'pm', sessionId: 'chat-2' }), (error) => error.code === 'ROLE_CHAT_PM')
   await assert.rejects(() => store.getRoleChat({ role: 'missing' }), (error) => error.code === 'UNKNOWN_ROLE')
   await assert.rejects(() => store.appendRoleChatMemory({ role: 'tester', sessionId: 'wrong-session', content: 'lesson' }), (error) => error.code === 'NOT_ROLE_CHAT')
+  await assert.rejects(() => store.replaceRoleChatMemory({ role: 'tester', sessionId: 'wrong-session', content: 'tidied' }), (error) => error.code === 'NOT_ROLE_CHAT')
 
   const replaced = await store.bindRoleChat({ role: 'tester', sessionId: 'chat-2', replace: true })
   assert.equal(replaced.created, false)
@@ -54,6 +57,7 @@ test('role chat binding is persistent per role and protects the PM role and shar
   assert.equal(same.created, false)
   assert.equal(same.replaced, false)
   assert.equal((await store.getRoleChat({ role: 'tester' })).chat.session_id, 'chat-2')
+  assert.deepEqual(new Set((await store.roleSessionIndex()).tester), new Set(['chat-1', 'chat-2']))
 })
 
 test('worker role-chat tool reads shared role records/memory, sees active work and writes only its own memory', async (t) => {
@@ -91,8 +95,7 @@ test('worker role-chat tool reads shared role records/memory, sees active work a
     risks: '尚未实测真实线上按钮。',
     memory_note: '首次测试漏掉了真实线上按钮验证。',
   })
-  const stateFile = path.join(root, '.super-team', 'state.json')
-  const stateBeforeRemember = await fs.readFile(stateFile, 'utf8')
+  const stateBeforeRemember = await readTaskLedgerText(root)
 
   const readAfter = await tool.execute({ action: 'read' }, exec)
   assert.ok(readAfter.records.items.some((record) => record.task_id === created.task_id && /按钮/.test(record.summary) && /本地测试/.test(record.evidence)))
@@ -106,12 +109,29 @@ test('worker role-chat tool reads shared role records/memory, sees active work a
   assert.equal(remembered.role, 'tester')
   const memoryFile = path.join(root, '.super-team', 'roles', 'tester', 'memory.md')
   assert.match(await fs.readFile(memoryFile, 'utf8'), /必须走真实线上流程复验/)
-  assert.equal(await fs.readFile(stateFile, 'utf8'), stateBeforeRemember, 'remembering a lesson must not mutate task state')
+  assert.equal(await readTaskLedgerText(root), stateBeforeRemember, 'remembering a lesson must not mutate task state')
   await assert.rejects(() => tool.execute({ action: 'remember' }, exec), /content is required/)
+
+  const fullRead = await tool.execute({ action: 'read', full_memory: true }, exec)
+  assert.equal(fullRead.memory.limit, 60000)
+  assert.equal(fullRead.memory.has_more, false)
+  const replacedMemory = await tool.execute({
+    action: 'replace_memory',
+    content: '## 整理后的记忆\n- 只保留关键约定：测试必须走真实线上流程。',
+  }, exec)
+  assert.equal(replacedMemory.replaced, true)
+  assert.equal(replacedMemory.action, 'replace_memory')
+  const rewrittenMemory = await fs.readFile(memoryFile, 'utf8')
+  assert.match(rewrittenMemory, /整理后的记忆/)
+  assert.match(rewrittenMemory, /测试必须走真实线上流程/)
+  assert.doesNotMatch(rewrittenMemory, /首次测试漏掉了真实线上按钮验证/)
+  assert.equal(await readTaskLedgerText(root), stateBeforeRemember, 'organizing memory must not mutate task state')
+  await assert.rejects(() => tool.execute({ action: 'replace_memory', content: '   ' }, exec), /content is required/)
 
   const unboundExec = { agent: { session: { id: 'task-worker-session' } } }
   await assert.rejects(() => tool.execute({ action: 'read' }, unboundExec), /NOT_ROLE_CHAT/)
   await assert.rejects(() => tool.execute({ action: 'remember', content: 'x' }, unboundExec), /NOT_ROLE_CHAT/)
+  await assert.rejects(() => tool.execute({ action: 'replace_memory', content: 'x' }, unboundExec), /NOT_ROLE_CHAT/)
 })
 
 test('direct role chat keeps the same two DSH presets and mounts the role-chat plugin only in the worker preset', () => {
