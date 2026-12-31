@@ -147,7 +147,7 @@ window.__ModuleLoader__.load({
       iterationPausedHint: '暂停后新的版本任务不会被领取，正在跑的任务继续。',
       iterationPause: '暂停自主',
       iterationResume: '恢复自主',
-      iterationNoPlan: '还没有版本计划。可在 PM 对话里创建版本并授权自主推进。',
+      iterationNoPlan: '还没有版本计划。可以在「版本」页新建计划，或在 PM 对话里创建。',
       iterationCurrent: '当前版本',
       iterationQueue: '下一版',
       iterationProgress: '交付进度',
@@ -160,9 +160,9 @@ window.__ModuleLoader__.load({
       iterationPolicy: '策略',
       tabVersions: '版本',
       versionsTitle: '版本发布',
-      versionsIntro: '查看版本计划、交付进度、发版门禁与发布记录；版本发布报告由 PM 执行发版时写入。',
+      versionsIntro: '管理版本计划、需求与岗位流程；激活后每个需求生成一张工单，交付与发版状态在这里汇总。',
       versionsEmpty: '暂无版本计划',
-      versionsEmptyHint: '在 PM 对话里创建版本计划并授权自主迭代后，会显示在这里。',
+      versionsEmptyHint: '点击上方「新建版本」创建版本计划，或在 PM 对话里让 PM 创建，计划会显示在这里。',
       versionsLoading: '正在读取版本计划…',
       versionsRefresh: '刷新版本',
       versionsActionFailed: '版本操作失败：',
@@ -174,6 +174,7 @@ window.__ModuleLoader__.load({
       versionOrigin: '来源',
       versionOriginUser: '用户',
       versionItems: '版本项',
+      versionItemsTitle: '需求与岗位',
       versionProgressLabel: '交付进度',
       versionGate: '发版门禁',
       versionGateTask: '门禁工单',
@@ -186,6 +187,85 @@ window.__ModuleLoader__.load({
       versionApprovalPending: '等待你批准',
       versionApprovalApproved: '已批准',
       versionApprovalRejected: '已拒绝',
+      versionsListTitle: '版本列表',
+      versionPlanSection: '版本计划',
+      versionPlanCreate: '新建版本',
+      versionPlanCreateTitle: '新建版本计划',
+      versionPlanEdit: '编辑计划',
+      versionPlanEditTitle: '编辑版本计划',
+      versionPlanSave: '保存计划',
+      versionPlanSaving: '正在保存计划…',
+      versionPlanCancel: '取消',
+      versionPlanLabel: '版本号',
+      versionPlanLabelPlaceholder: '例如 v1.5（可选）',
+      versionPlanTitleLabel: '版本标题',
+      versionPlanTitlePlaceholder: '例如 支付体验优化',
+      versionPlanObjective: '版本目标',
+      versionPlanObjectivePlaceholder: '这个版本要解决什么问题？',
+      versionPlanCriteria: '发版标准',
+      versionPlanCriteriaPlaceholder: '满足哪些条件才算可发版？',
+      versionPlanHint: '版本计划只在「已排期」时可以编辑；激活后需求会生成普通工单，由对应岗位按流程推进。',
+      versionPlanReadOnly: '当前版本已激活或已结束，版本计划只读。',
+      versionPlanWriteHint: '只有主 PM 可以修改版本计划。',
+      versionPlanRequired: '请填写版本标题、版本目标和发版标准。',
+      versionPlanSavedNotice: '版本计划已保存。',
+      versionItemCreatedNotice: '版本计划已创建。',
+      versionItemAdd: '添加需求',
+      versionItemEdit: '编辑',
+      versionItemRemove: '移除',
+      versionItemAddTitle: '添加需求',
+      versionItemEditTitle: '编辑需求',
+      versionFirstItemTitle: '首个需求',
+      versionItemRequirement: '需求',
+      versionItemSave: '保存需求',
+      versionItemSaving: '正在保存需求…',
+      versionItemRequired: '请填写需求标题，并至少选择一个负责岗位。',
+      versionItemSavedNotice: '需求已保存到版本计划。',
+      versionItemRemoveConfirmTitle: '移除这个需求？',
+      versionItemRemoveConfirmText: '只从当前版本计划里移除该需求，不会删除已生成的工单。',
+      versionItemRemoveNotice: '需求已从版本计划移除。',
+      versionItemLastHint: '版本计划至少需要保留一个需求。',
+      versionItemTitle: '需求标题',
+      versionItemTitlePlaceholder: '用一句话写清要做什么',
+      versionItemObjective: '需求说明',
+      versionItemObjectivePlaceholder: '补充背景、目标或范围（留空时使用标题）',
+      versionItemAcceptance: '验收标准',
+      versionItemAcceptancePlaceholder: '写清完成标准（留空使用默认标准）',
+      versionItemAcceptanceDefault: '完成开发、测试与验收，并在工单里留下交付记录。',
+      versionItemSteps: '负责岗位（制作流程）',
+      versionItemStepsHint: '按工单流转顺序勾选；勾选顺序就是执行顺序，取消再勾选可以调整顺序。',
+      versionItemStepsEmpty: '至少选择一个负责岗位。',
+      versionItemNoTask: '待生成工单',
+      versionItemAfterActivate: '激活后生成',
+      versionItemTicket: '关联工单',
+      versionItemStatus: '工单状态',
+      versionItemRoles: '负责岗位（流程）',
+      versionItemPriority: '优先级',
+      versionItemActions: '操作',
+      versionItemReadOnly: '只读',
+      versionActivate: '激活版本',
+      versionActivating: '正在激活…',
+      versionActivateConfirmTitle: '激活这个版本？',
+      versionActivateConfirmText: '激活后会为每个需求生成一张工单，并按各需求勾选的岗位流程开始流转。',
+      versionActivateConfirm: '确认激活',
+      versionActivateNotice: '版本已激活，已为需求生成工单。',
+      versionActivatePausedHint: '自主推进已暂停，先恢复自主再激活这个版本。',
+      versionActivateCurrentHint: '当前版本结束后才能激活下一版。',
+      versionActivateBudgetHint: '本次自主授权已用完，需要先更新授权。',
+      versionCancelPlan: '取消计划',
+      versionCancelPlanConfirmTitle: '取消这个版本计划？',
+      versionCancelPlanConfirmText: '版本计划会标记为已取消，不会生成工单；已取消的计划不能恢复。',
+      versionCancelPlanConfirm: '确认取消计划',
+      versionCancelPlanNotice: '版本计划已取消。',
+      versionCancelPlanReason: '在版本面板取消计划',
+      versionConfirmCancel: '返回',
+      versionSelectLabel: '选择要查看的版本',
+      versionStatusColumn: '状态',
+      versionTargetColumn: '目标日期',
+      versionProgressColumn: '交付',
+      versionApprovalColumn: '发版批准',
+      versionJumpHint: '打开版本计划',
+      versionCancelConfirmRequired: '请先确认操作。',
       iterationStatusPlanned: '已排期',
       iterationStatusActive: '进行中',
       iterationStatusVerifying: '发版验收中',
@@ -712,7 +792,7 @@ window.__ModuleLoader__.load({
       iterationPausedHint: 'Version tasks stop being claimed when paused; running work continues.',
       iterationPause: 'Pause autonomy',
       iterationResume: 'Resume autonomy',
-      iterationNoPlan: 'No version plan yet. Create versions and grant autonomy in the PM conversation.',
+      iterationNoPlan: 'No version plan yet. Create one from the Versions tab, or use the PM conversation.',
       iterationCurrent: 'Current version',
       iterationQueue: 'Next version',
       iterationProgress: 'Delivery progress',
@@ -725,9 +805,9 @@ window.__ModuleLoader__.load({
       iterationPolicy: 'Policy',
       tabVersions: 'Releases',
       versionsTitle: 'Releases',
-      versionsIntro: 'Review version plans, delivery progress, release gates, and release records; the PM writes the release report when releasing.',
+      versionsIntro: 'Manage version plans, requirements, and role workflows; activation creates one ticket per requirement, and delivery and release status roll up here.',
       versionsEmpty: 'No version plans yet',
-      versionsEmptyHint: 'Create a version plan and grant autonomy in the PM conversation, then it will appear here.',
+      versionsEmptyHint: 'Use New version above, or ask the PM in the conversation to create a plan, and it will appear here.',
       versionsLoading: 'Loading version plans…',
       versionsRefresh: 'Refresh releases',
       versionsActionFailed: 'Version action failed: ',
@@ -739,6 +819,7 @@ window.__ModuleLoader__.load({
       versionOrigin: 'Origin',
       versionOriginUser: 'User',
       versionItems: 'Items',
+      versionItemsTitle: 'Requirements and roles',
       versionProgressLabel: 'Delivery progress',
       versionGate: 'Release gate',
       versionGateTask: 'Gate ticket',
@@ -751,6 +832,85 @@ window.__ModuleLoader__.load({
       versionApprovalPending: 'Awaiting your approval',
       versionApprovalApproved: 'Approved',
       versionApprovalRejected: 'Rejected',
+      versionsListTitle: 'Version list',
+      versionPlanSection: 'Version plan',
+      versionPlanCreate: 'New version',
+      versionPlanCreateTitle: 'New version plan',
+      versionPlanEdit: 'Edit plan',
+      versionPlanEditTitle: 'Edit version plan',
+      versionPlanSave: 'Save plan',
+      versionPlanSaving: 'Saving plan…',
+      versionPlanCancel: 'Cancel',
+      versionPlanLabel: 'Version label',
+      versionPlanLabelPlaceholder: 'e.g. v1.5 (optional)',
+      versionPlanTitleLabel: 'Version title',
+      versionPlanTitlePlaceholder: 'e.g. Payment experience',
+      versionPlanObjective: 'Version goal',
+      versionPlanObjectivePlaceholder: 'What should this version solve?',
+      versionPlanCriteria: 'Release criteria',
+      versionPlanCriteriaPlaceholder: 'What makes this version releasable?',
+      versionPlanHint: 'A version plan can only be edited while Planned. Once activated, each requirement becomes a normal ticket that moves through its role workflow.',
+      versionPlanReadOnly: 'This version is active or finished, so its plan is read-only.',
+      versionPlanWriteHint: 'Only the primary PM can change the version plan.',
+      versionPlanRequired: 'Fill in the version title, goal, and release criteria.',
+      versionPlanSavedNotice: 'Version plan saved.',
+      versionItemCreatedNotice: 'Version plan created.',
+      versionItemAdd: 'Add requirement',
+      versionItemEdit: 'Edit',
+      versionItemRemove: 'Remove',
+      versionItemAddTitle: 'Add requirement',
+      versionItemEditTitle: 'Edit requirement',
+      versionFirstItemTitle: 'First requirement',
+      versionItemRequirement: 'Requirement',
+      versionItemSave: 'Save requirement',
+      versionItemSaving: 'Saving requirement…',
+      versionItemRequired: 'Enter a requirement title and choose at least one role.',
+      versionItemSavedNotice: 'Requirement saved to the version plan.',
+      versionItemRemoveConfirmTitle: 'Remove this requirement?',
+      versionItemRemoveConfirmText: 'This only removes the requirement from the current version plan; generated tickets are not deleted.',
+      versionItemRemoveNotice: 'Requirement removed from the version plan.',
+      versionItemLastHint: 'A version plan must keep at least one requirement.',
+      versionItemTitle: 'Requirement title',
+      versionItemTitlePlaceholder: 'Describe the work in one sentence',
+      versionItemObjective: 'Requirement details',
+      versionItemObjectivePlaceholder: 'Add background, scope, or goals (defaults to the title)',
+      versionItemAcceptance: 'Acceptance criteria',
+      versionItemAcceptancePlaceholder: 'How will this be accepted? (defaults below)',
+      versionItemAcceptanceDefault: 'Development, testing, and acceptance are complete, with a delivery record on the ticket.',
+      versionItemSteps: 'Responsible roles (workflow)',
+      versionItemStepsHint: 'Check roles in execution order; checking order is the workflow order. Uncheck and re-check to reorder.',
+      versionItemStepsEmpty: 'Choose at least one responsible role.',
+      versionItemNoTask: 'Ticket not created',
+      versionItemAfterActivate: 'Created on activation',
+      versionItemTicket: 'Ticket',
+      versionItemStatus: 'Ticket status',
+      versionItemRoles: 'Responsible roles',
+      versionItemPriority: 'Priority',
+      versionItemActions: 'Actions',
+      versionItemReadOnly: 'Read only',
+      versionActivate: 'Activate version',
+      versionActivating: 'Activating…',
+      versionActivateConfirmTitle: 'Activate this version?',
+      versionActivateConfirmText: 'Activation creates one ticket per requirement and starts each through its selected role workflow.',
+      versionActivateConfirm: 'Activate',
+      versionActivateNotice: 'Version activated and tickets created for its requirements.',
+      versionActivatePausedHint: 'Autonomy is paused; resume it above before activating this version.',
+      versionActivateCurrentHint: 'Finish the current version before activating the next one.',
+      versionActivateBudgetHint: 'This autonomy grant is exhausted; update the grant first.',
+      versionCancelPlan: 'Cancel plan',
+      versionCancelPlanConfirmTitle: 'Cancel this version plan?',
+      versionCancelPlanConfirmText: 'The plan is marked cancelled without creating tickets; a cancelled plan cannot be restored.',
+      versionCancelPlanConfirm: 'Cancel plan',
+      versionCancelPlanNotice: 'Version plan cancelled.',
+      versionCancelPlanReason: 'Cancelled from the Versions panel',
+      versionConfirmCancel: 'Back',
+      versionSelectLabel: 'Select a version to view',
+      versionStatusColumn: 'Status',
+      versionTargetColumn: 'Target',
+      versionProgressColumn: 'Delivered',
+      versionApprovalColumn: 'Release approval',
+      versionJumpHint: 'Open version plan',
+      versionCancelConfirmRequired: 'Confirm the action first.',
       iterationStatusPlanned: 'Planned',
       iterationStatusActive: 'Active',
       iterationStatusVerifying: 'Verifying release',
@@ -1497,6 +1657,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-task-row .st-id{background:color-mix(in srgb,var(--st-accent) 11%,transparent);color:var(--st-text);font-weight:600}
 .st-task-row .st-item-meta{font-size:11.5px;gap:4px 8px}
 .st-task-row .st-item-meta .st-btn{margin-left:auto}
+.st-version-tag{display:inline-flex;align-items:center;min-height:24px;padding:1px 8px;border:1px solid color-mix(in srgb,var(--st-accent) 26%,var(--st-line));border-radius:999px;background:color-mix(in srgb,var(--st-accent) 8%,transparent);color:var(--st-text);font-size:11px;line-height:1.5;white-space:nowrap}
 @media (hover:hover){.st-task-row:hover{border-color:color-mix(in srgb,var(--st-accent) 28%,var(--st-line));background:color-mix(in srgb,var(--st-card) 95%,var(--st-accent))}}
 .st-task-question{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--st-warn) 24%,var(--st-line));border-radius:8px;background:color-mix(in srgb,var(--st-warn) 7%,var(--st-card));color:var(--st-text);font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .st-task-question>svg{margin-top:2px;color:var(--st-warn)}
@@ -1538,6 +1699,34 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-move-field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .st-move-label{display:block;font-size:12px;font-weight:500;line-height:1.5;color:var(--st-text)}
 .st-move-options{display:flex;flex-wrap:wrap;gap:6px}
+
+/* Version workbench */
+.st-version-detail{display:flex;flex-direction:column;gap:14px}
+.st-version-list{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-version-table-head,.st-version-row{display:grid;grid-template-columns:minmax(180px,2.1fr) minmax(78px,.75fr) minmax(108px,1fr) minmax(64px,.65fr) minmax(92px,.95fr);gap:10px 12px;align-items:center;min-width:0}
+.st-version-table-head{padding:2px 12px 0;font-size:11px;font-weight:500;line-height:1.4;color:var(--st-sub)}
+.st-version-row{width:100%;min-height:52px;padding:10px 12px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-card);color:var(--st-text);font-family:inherit;font-size:12px;line-height:1.5;text-align:left;cursor:pointer;transition:border-color .15s ease,background-color .15s ease,box-shadow .15s ease}
+.st-version-row:hover{border-color:color-mix(in srgb,var(--st-accent) 30%,var(--st-line));background:color-mix(in srgb,var(--st-card) 96%,var(--st-accent))}
+.st-version-row.is-selected{border-color:color-mix(in srgb,var(--st-accent) 45%,var(--st-line));background:color-mix(in srgb,var(--st-accent) 7%,var(--st-card));box-shadow:inset 3px 0 0 var(--st-accent)}
+.st-version-row:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
+.st-version-row-main{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:13px;font-weight:600;line-height:1.45;color:var(--st-text)}
+.st-version-row-title{overflow-wrap:anywhere}
+.st-version-cell{display:flex;align-items:center;min-width:0;color:var(--st-sub);overflow-wrap:anywhere}
+.st-version-cell-label{display:none}
+.st-version-plan-copy{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.st-version-items{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-version-item-head,.st-version-item-row{display:grid;grid-template-columns:minmax(170px,2fr) minmax(84px,.7fr) minmax(86px,.7fr) minmax(190px,1.7fr) minmax(58px,.5fr) minmax(96px,.8fr);gap:10px 12px;align-items:start;min-width:0}
+.st-version-item-head{padding:2px 12px 0;font-size:11px;font-weight:500;line-height:1.4;color:var(--st-sub)}
+.st-version-item-row{padding:11px 12px;border:1px solid var(--st-line-soft);border-radius:10px;background:var(--st-surface)}
+.st-version-item-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.st-version-item-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:13px;font-weight:600;line-height:1.5;color:var(--st-text);overflow-wrap:anywhere}
+.st-version-item-sub{font-size:11.5px;line-height:1.5;color:var(--st-sub);overflow-wrap:anywhere}
+.st-version-role-flow{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+.st-version-role-chip{display:inline-flex;align-items:center;min-height:24px;padding:1px 7px;border:1px solid var(--st-line-soft);border-radius:6px;background:color-mix(in srgb,var(--st-text) 4%,transparent);font-size:11px;line-height:1.4;color:var(--st-text);white-space:nowrap}
+.st-version-role-arrow{font-size:11px;line-height:1.4;color:var(--st-sub)}
+.st-version-item-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.st-version-steps-editor{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-version-item-form{margin-top:2px}
 
 /* Detail records and memory */
 .st-charter-text{margin-top:10px}
@@ -1642,6 +1831,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
   .st-refresh-label{display:none}
   .st-header-title{font-size:16px}
   .st-hero-title{font-size:19px}
+}
+@media (max-width:760px){
+  .st-version-table-head,.st-version-item-head{display:none}
+  .st-version-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+  .st-version-row-main{grid-column:1 / -1}
+  .st-version-cell-label{display:inline;flex:none;margin-right:4px;font-size:11px;color:var(--st-sub)}
+  .st-version-item-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+  .st-version-item-main,.st-version-item-row > .st-version-cell:nth-child(4),.st-version-item-row > .st-version-cell:last-child{grid-column:1 / -1}
 }
 @media (max-width:520px){
   .st-kv{grid-template-columns:minmax(0,1fr);gap:2px 0}
@@ -2142,6 +2339,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }
         if (task.resolution) {
           items.push(h('span', { key: 'ticket-resolution' }, `${t('ticketResolution')} · ${ticketResolutionText(task.resolution, t)}`))
+        }
+        if (task.version_id) {
+          items.push(h('span', {
+            key: 'ticket-version',
+            className: 'st-version-tag',
+          }, `${t('ticketVersion')} ${task.version_id}${task.version_gate ? ` · ${t('versionGate')}` : ''}`))
         }
         const fields = Array.isArray(ticketFieldDefs) ? ticketFieldDefs : []
         const customValues = task.custom_fields && typeof task.custom_fields === 'object' && !Array.isArray(task.custom_fields)
@@ -3408,6 +3611,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [versionsError, setVersionsError] = React.useState('')
         const [versionsNotice, setVersionsNotice] = React.useState('')
         const [versionsBusy, setVersionsBusy] = React.useState('')
+        const [selectedVersionId, setSelectedVersionId] = React.useState(null)
+        const [versionPlanCreating, setVersionPlanCreating] = React.useState(false)
+        const [versionPlanForm, setVersionPlanForm] = React.useState({ label: '', title: '', objective: '', release_criteria: '', target_at: '', item_title: '', item_objective: '', item_acceptance: '', item_priority: 'normal', item_steps: [] })
+        const [versionPlanEditingId, setVersionPlanEditingId] = React.useState(null)
+        const [versionPlanEditForm, setVersionPlanEditForm] = React.useState({ label: '', title: '', objective: '', release_criteria: '', target_at: '' })
+        const [versionItemForm, setVersionItemForm] = React.useState(null)
+        const [versionItemEditingId, setVersionItemEditingId] = React.useState(null)
+        const [versionConfirm, setVersionConfirm] = React.useState(null)
         const [editing, setEditing] = React.useState(false)
         const [editingRole, setEditingRole] = React.useState(null)
       const [form, setForm] = React.useState({ role: '', name: '', codename: '', charter: '', assignable: true, inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30 })
@@ -4423,6 +4634,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             const result = await call('iterationAction', { sessionId, action })
             if (currentSessionRef.current !== sessionId) return
             setData(result.panel)
+            if (activeTab === 'versions') await loadVersions(true)
           } catch (err) {
             if (currentSessionRef.current === sessionId) setError(err instanceof Error ? err.message : String(err))
           } finally {
@@ -4430,8 +4642,264 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
         }
 
-        async function loadVersions() {
-          if (!sessionId || versionsLoading) return
+        function versionDefaultSteps() {
+          const allowed = new Set((data?.roles ?? []).filter(role => role.assignable !== false && role.role !== 'pm').map(role => role.role))
+          const defaults = Array.isArray(data?.default_steps) ? data.default_steps.filter(roleId => allowed.has(roleId)) : []
+          if (defaults.length > 0) return defaults
+          return [...allowed]
+        }
+
+        function versionRoleName(roleId) {
+          const role = (data?.roles ?? []).find(item => item.role === roleId)
+          return role?.name ?? role?.role ?? roleId
+        }
+
+        function versionDateInput(value) {
+          if (!value) return ''
+          const date = new Date(value)
+          if (!Number.isFinite(date.getTime())) return ''
+          const pad = number => String(number).padStart(2, '0')
+          return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+        }
+
+        function versionItemPayload(item) {
+          const steps = Array.isArray(item.steps) && item.steps.length > 0 ? [...item.steps] : [...versionDefaultSteps()]
+          return { ...item, priority: item.priority ?? 'normal', steps }
+        }
+
+        function nextVersionItemId(items) {
+          const used = new Set((items ?? []).map(item => item.id))
+          let number = 1
+          while (used.has(`req-${number}`)) number += 1
+          return `req-${number}`
+        }
+
+        function openVersionCreate() {
+          setVersionPlanForm({
+            label: '',
+            title: '',
+            objective: '',
+            release_criteria: '',
+            target_at: '',
+            item_title: '',
+            item_objective: '',
+            item_acceptance: '',
+            item_priority: 'normal',
+            item_steps: versionDefaultSteps(),
+          })
+          setVersionPlanCreating(true)
+          setVersionPlanEditingId(null)
+          setVersionItemForm(null)
+          setVersionItemEditingId(null)
+          setVersionConfirm(null)
+          setVersionsError('')
+          setVersionsNotice('')
+        }
+
+        function openVersionPlanEdit(version) {
+          if (!version) return
+          setVersionPlanEditForm({
+            label: version.label ?? '',
+            title: version.title ?? '',
+            objective: version.objective ?? '',
+            release_criteria: version.release_criteria ?? '',
+            target_at: versionDateInput(version.target_at),
+          })
+          setVersionPlanEditingId(version.id)
+          setVersionPlanCreating(false)
+          setVersionItemForm(null)
+          setVersionItemEditingId(null)
+          setVersionConfirm(null)
+          setVersionsError('')
+          setVersionsNotice('')
+        }
+
+        function openVersionItemForm(item = null) {
+          const steps = Array.isArray(item?.steps) && item.steps.length > 0 ? [...item.steps] : versionDefaultSteps()
+          setVersionItemForm({
+            title: item?.title ?? '',
+            objective: item?.objective ?? '',
+            acceptance: item?.acceptance ?? '',
+            priority: item?.priority ?? 'normal',
+            steps,
+          })
+          setVersionItemEditingId(item?.id ?? null)
+          setVersionPlanCreating(false)
+          setVersionConfirm(null)
+          setVersionsError('')
+          setVersionsNotice('')
+        }
+
+        function toggleVersionItemStep(roleId) {
+          setVersionItemForm(previous => {
+            if (!previous) return previous
+            const steps = previous.steps.includes(roleId)
+              ? previous.steps.filter(id => id !== roleId)
+              : [...previous.steps, roleId]
+            return { ...previous, steps }
+          })
+        }
+
+        async function versionActionRequest(action, payload, busyKey, noticeKey, onSuccess) {
+          if (!sessionId || versionsBusy) return
+          const requestSession = sessionId
+          setVersionsBusy(busyKey)
+          setVersionsError('')
+          setVersionsNotice('')
+          try {
+            const result = await call('versionAction', { sessionId, action, ...payload })
+            if (currentSessionRef.current !== requestSession) return
+            if (result?.panel) setData(result.panel)
+            if (noticeKey) setVersionsNotice(t(noticeKey))
+            if (typeof onSuccess === 'function') onSuccess(result)
+            await loadVersions(true)
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setVersionsError(`${t('versionsActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setVersionsBusy('')
+          }
+        }
+
+        async function createVersionPlan() {
+          const form = versionPlanForm
+          const title = form.title.trim()
+          const objective = form.objective.trim()
+          const criteria = form.release_criteria.trim()
+          const itemTitle = form.item_title.trim()
+          if (!title || !objective || !criteria) {
+            setVersionsError(t('versionPlanRequired'))
+            return
+          }
+          if (!itemTitle || form.item_steps.length === 0) {
+            setVersionsError(t('versionItemRequired'))
+            return
+          }
+          const item = {
+            id: nextVersionItemId([]),
+            title: itemTitle,
+            objective: form.item_objective.trim() || itemTitle,
+            acceptance: form.item_acceptance.trim() || t('versionItemAcceptanceDefault'),
+            priority: form.item_priority || 'normal',
+            steps: form.item_steps.length > 0 ? [...form.item_steps] : versionDefaultSteps(),
+          }
+          await versionActionRequest('create', {
+            label: form.label.trim() || null,
+            title,
+            objective,
+            release_criteria: criteria,
+            target_at: form.target_at || null,
+            items: [item],
+          }, 'create', 'versionItemCreatedNotice', result => {
+            const createdId = result?.version_result?.version_id
+            if (createdId) setSelectedVersionId(createdId)
+            setVersionPlanCreating(false)
+            setVersionPlanForm({
+              label: '',
+              title: '',
+              objective: '',
+              release_criteria: '',
+              target_at: '',
+              item_title: '',
+              item_objective: '',
+              item_acceptance: '',
+              item_priority: 'normal',
+              item_steps: versionDefaultSteps(),
+            })
+          })
+        }
+
+        async function saveVersionPlanEdit(version) {
+          if (!version) return
+          const form = versionPlanEditForm
+          const title = form.title.trim()
+          const objective = form.objective.trim()
+          const criteria = form.release_criteria.trim()
+          if (!title || !objective || !criteria) {
+            setVersionsError(t('versionPlanRequired'))
+            return
+          }
+          await versionActionRequest('update_plan', {
+            version_id: version.id,
+            expected_revision: version.revision,
+            label: form.label.trim() || null,
+            title,
+            objective,
+            release_criteria: criteria,
+            target_at: form.target_at || null,
+          }, `plan:${version.id}`, 'versionPlanSavedNotice', () => setVersionPlanEditingId(null))
+        }
+
+        async function saveVersionItem(version) {
+          if (!version || !versionItemForm) return
+          const form = versionItemForm
+          const title = form.title.trim()
+          if (!title || form.steps.length === 0) {
+            setVersionsError(t('versionItemRequired'))
+            return
+          }
+          const items = Array.isArray(version.items) ? version.items : []
+          const existing = versionItemEditingId ? items.find(item => item.id === versionItemEditingId) ?? null : null
+          const id = existing?.id ?? nextVersionItemId(items)
+          const nextItem = versionItemPayload({
+            ...(existing ?? {}),
+            id,
+            title,
+            objective: form.objective.trim() || title,
+            acceptance: form.acceptance.trim() || t('versionItemAcceptanceDefault'),
+            priority: form.priority || 'normal',
+            steps: form.steps.length > 0 ? [...form.steps] : versionDefaultSteps(),
+          })
+          const nextItems = existing
+            ? items.map(item => item.id === existing.id ? nextItem : item)
+            : [...items, nextItem]
+          await versionActionRequest('update_plan', {
+            version_id: version.id,
+            expected_revision: version.revision,
+            items: nextItems.map(versionItemPayload),
+          }, `item:${version.id}`, 'versionItemSavedNotice', () => {
+            setVersionItemForm(null)
+            setVersionItemEditingId(null)
+          })
+        }
+
+        async function removeVersionItem(version, item) {
+          if (!version || !item) return
+          const items = (Array.isArray(version.items) ? version.items : []).filter(candidate => candidate.id !== item.id)
+          if (items.length === 0) {
+            setVersionsError(t('versionItemLastHint'))
+            return
+          }
+          await versionActionRequest('update_plan', {
+            version_id: version.id,
+            expected_revision: version.revision,
+            items: items.map(versionItemPayload),
+          }, `remove:${version.id}:${item.id}`, 'versionItemRemoveNotice', () => setVersionConfirm(null))
+        }
+
+        async function activateVersionPlan(version) {
+          if (!version) return
+          await versionActionRequest('activate', {
+            version_id: version.id,
+            expected_revision: version.revision,
+          }, `activate:${version.id}`, 'versionActivateNotice', () => setVersionConfirm(null))
+        }
+
+        async function cancelVersionPlan(version) {
+          if (!version) return
+          await versionActionRequest('cancel', {
+            version_id: version.id,
+            expected_revision: version.revision,
+            reason: t('versionCancelPlanReason'),
+          }, `cancel:${version.id}`, 'versionCancelPlanNotice', () => {
+            setVersionConfirm(null)
+            setVersionPlanEditingId(null)
+          })
+        }
+
+        async function loadVersions(force = false) {
+          if (!sessionId || (versionsLoading && !force)) return
           const requestSession = sessionId
           setVersionsLoading(true)
           setVersionsError('')
@@ -4451,7 +4919,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         async function approveVersion(version) {
           if (!version || versionsBusy) return
           const requestSession = sessionId
-          setVersionsBusy(version.id)
+          setVersionsBusy(`approve:${version.id}`)
           setVersionsError('')
           setVersionsNotice('')
           try {
@@ -4463,7 +4931,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             if (currentSessionRef.current !== requestSession) return
             if (result?.panel) setData(result.panel)
             setVersionsNotice(t('versionApprovedNotice'))
-            await loadVersions()
+            await loadVersions(true)
           } catch (err) {
             if (currentSessionRef.current === requestSession) {
               setVersionsError(`${t('versionsActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
@@ -5204,6 +5672,20 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           void loadVersions()
         }, [open, activeTab, data?.initialized, sessionId])
 
+        React.useEffect(() => {
+          if (activeTab !== 'versions') return
+          const list = Array.isArray(versionsData?.versions) ? versionsData.versions : []
+          if (list.length === 0) {
+            if (selectedVersionId) setSelectedVersionId(null)
+            return
+          }
+          if (selectedVersionId && versionsLoading) return
+          if (!selectedVersionId || !list.some(version => version.id === selectedVersionId)) {
+            const fallback = versionsData?.iteration?.active?.id ?? list[list.length - 1]?.id ?? list[0]?.id ?? null
+            setSelectedVersionId(fallback)
+          }
+        }, [activeTab, versionsData, selectedVersionId, versionsLoading])
+
         function renderHqCard() {
           const badgeLabel = isPrimary ? t('hqBadge') : !hasPrimary ? t('unboundBadge') : t('readOnly')
           const badgeTone = isPrimary ? 'success' : 'neutral'
@@ -5760,6 +6242,71 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const active = iteration.active ?? null
           const versionSummaries = Array.isArray(versionsData?.versions) ? versionsData.versions : []
           const approvalState = active?.release_approval?.state ?? null
+          const assignableRoles = (data?.roles ?? []).filter(role => role.assignable !== false && role.role !== 'pm')
+          const defaultSteps = versionDefaultSteps()
+          const selectedVersion = selectedVersionId
+            ? versionSummaries.find(version => version.id === selectedVersionId) ?? null
+            : null
+          const versionStatusTone = (status) => status === 'released'
+            ? 'success'
+            : status === 'release_ready'
+              ? 'warn'
+              : ['active', 'verifying'].includes(status) ? 'accent' : 'neutral'
+          const versionApprovalInfo = (version) => {
+            const requiresApproval = version.policy?.release_approval === 'human'
+            const approval = version.release_approval?.state ?? (requiresApproval ? 'not_requested' : 'not_required')
+            return {
+              requiresApproval,
+              approval,
+              text: requiresApproval ? versionApprovalText(approval, t) : t('versionApprovalNotRequired'),
+            }
+          }
+          const versionItemStatus = (status) => status === 'no_task'
+            ? { tone: 'neutral', label: t('versionItemNoTask'), dot: false }
+            : { tone: statusTone(status), label: statusLabel(status), dot: true }
+          const cell = (label, content) => h('div', { className: 'st-version-cell' },
+            h('span', { className: 'st-version-cell-label' }, label),
+            content)
+          const field = (label, control, full = false) => h('div', { className: `st-field${full ? ' st-field--full' : ''}` },
+            h('span', { className: 'st-label' }, label),
+            control)
+          const textInput = (value, placeholder, onChange, extra = {}) => h('input', {
+            className: 'st-input',
+            type: 'text',
+            value,
+            placeholder,
+            onChange: event => onChange(event.target.value),
+            ...extra,
+          })
+          const textArea = (value, placeholder, onChange, rows = 3) => h('textarea', {
+            className: 'st-input',
+            rows,
+            value,
+            placeholder,
+            onChange: event => onChange(event.target.value),
+          })
+          const prioritySelect = (value, onChange) => h('select', {
+            className: 'st-input st-select',
+            value,
+            onChange: event => onChange(event.target.value),
+          }, ...['high', 'normal', 'low'].map(priority => h('option', { key: priority, value: priority }, priorityLabel(priority))))
+          const stepsEditor = (steps, onToggle) => h('div', { className: 'st-version-steps-editor' },
+            h('div', { className: 'st-version-role-flow' },
+              steps.length === 0
+                ? h('span', { className: 'st-muted' }, t('versionItemStepsEmpty'))
+                : steps.flatMap((roleId, index) => [
+                    index > 0 ? h('span', { key: `arrow-${index}-${roleId}`, className: 'st-version-role-arrow' }, '→') : null,
+                    h('span', { key: `step-${index}-${roleId}`, className: 'st-version-role-chip' }, `${index + 1}. ${versionRoleName(roleId)}`),
+                  ])),
+            h('div', { className: 'st-check-row' },
+              ...assignableRoles.map(role => h('label', { key: role.role, className: 'st-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: steps.includes(role.role),
+                  onChange: () => onToggle(role.role),
+                }),
+                h('span', {}, roleDisplayName(role))))),
+            h('p', { className: 'st-help' }, t('versionItemStepsHint')))
           const statusRows = [
             metaItem(t('iteration'), iterationStateText(state, t)),
             metaItem(t('iterationCurrent'), active
@@ -5773,6 +6320,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (active && approvalState) statusRows.push(metaItem(t('versionApproval'), versionApprovalText(approvalState, t)))
           if (iteration.grant) statusRows.push(metaItem(t('iterationBudget'), `${iteration.grant.versions_started}/${iteration.grant.max_versions}`))
           const headerActions = []
+          if (isPrimary && canWrite && data?.initialized) {
+            headerActions.push(h('button', {
+              key: 'version-create',
+              type: 'button',
+              className: 'st-btn st-btn--primary st-btn--sm',
+              disabled: Boolean(busy) || Boolean(versionsBusy) || versionsLoading || versionsData === null,
+              onClick: openVersionCreate,
+            }, h(Icon, { name: 'plus', size: 14 }), t('versionPlanCreate')))
+          }
           if (isPrimary && ['active', 'paused'].includes(state)) {
             headerActions.push(h('button', {
               key: 'iteration-toggle',
@@ -5807,53 +6363,360 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 h('span', { className: 'st-spinner', 'aria-hidden': true }),
                 h('span', {}, t('versionsLoading'))))
             }
-          } else if (versionSummaries.length === 0) {
-            items.push(h('div', { key: 'versions-empty' },
-              emptyState({ icon: 'activity', title: t('versionsEmpty'), text: t('versionsEmptyHint') })))
           } else {
-            items.push(h('div', { key: 'version-list', className: 'st-record-list' },
-              ...versionSummaries.map((version) => {
+            if (versionPlanCreating) {
+              items.push(h('section', { key: 'version-create-form', className: 'st-form-card' },
+                h('div', { className: 'st-form-head' },
+                  h('h3', { className: 'st-form-title' }, t('versionPlanCreateTitle')),
+                  h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--ghost st-btn--sm',
+                    disabled: Boolean(versionsBusy),
+                    onClick: () => setVersionPlanCreating(false),
+                  }, t('versionPlanCancel'))),
+                h('div', { className: 'st-form-grid' },
+                  field(t('versionPlanLabel'), textInput(versionPlanForm.label, t('versionPlanLabelPlaceholder'), value => setVersionPlanForm(previous => ({ ...previous, label: value })), { maxLength: 80 })),
+                  field(t('versionPlanTitleLabel'), textInput(versionPlanForm.title, t('versionPlanTitlePlaceholder'), value => setVersionPlanForm(previous => ({ ...previous, title: value })), { maxLength: 300 })),
+                  field(t('versionTarget'), h('input', {
+                    className: 'st-input',
+                    type: 'date',
+                    value: versionPlanForm.target_at,
+                    onChange: event => setVersionPlanForm(previous => ({ ...previous, target_at: event.target.value })),
+                  })),
+                  field(t('versionPlanObjective'), textArea(versionPlanForm.objective, t('versionPlanObjectivePlaceholder'), value => setVersionPlanForm(previous => ({ ...previous, objective: value })), 2), true),
+                  field(t('versionPlanCriteria'), textArea(versionPlanForm.release_criteria, t('versionPlanCriteriaPlaceholder'), value => setVersionPlanForm(previous => ({ ...previous, release_criteria: value })), 2), true)),
+                h('div', { className: 'st-form-head' },
+                  h('h4', { className: 'st-form-title' }, t('versionFirstItemTitle'))),
+                h('div', { className: 'st-form-grid' },
+                  field(t('versionItemTitle'), textInput(versionPlanForm.item_title, t('versionItemTitlePlaceholder'), value => setVersionPlanForm(previous => ({ ...previous, item_title: value })), { maxLength: 300 })),
+                  field(t('versionItemPriority'), prioritySelect(versionPlanForm.item_priority, value => setVersionPlanForm(previous => ({ ...previous, item_priority: value })))),
+                  field(t('versionItemSteps'), stepsEditor(versionPlanForm.item_steps, roleId => setVersionPlanForm(previous => ({
+                    ...previous,
+                    item_steps: previous.item_steps.includes(roleId)
+                      ? previous.item_steps.filter(id => id !== roleId)
+                      : [...previous.item_steps, roleId],
+                  }))), true),
+                  field(t('versionItemObjective'), textArea(versionPlanForm.item_objective, t('versionItemObjectivePlaceholder'), value => setVersionPlanForm(previous => ({ ...previous, item_objective: value })), 2), true),
+                  field(t('versionItemAcceptance'), textArea(versionPlanForm.item_acceptance, t('versionItemAcceptancePlaceholder'), value => setVersionPlanForm(previous => ({ ...previous, item_acceptance: value })), 2), true)),
+                h('div', { className: 'st-form-actions' },
+                  h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--secondary st-btn--sm',
+                    disabled: Boolean(versionsBusy),
+                    onClick: () => setVersionPlanCreating(false),
+                  }, t('versionPlanCancel')),
+                  h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--primary st-btn--sm',
+                    disabled: Boolean(versionsBusy),
+                    onClick: () => { void createVersionPlan() },
+                  }, versionsBusy === 'create' ? t('versionPlanSaving') : t('versionPlanCreate')))))
+            }
+            if (versionSummaries.length === 0) {
+              items.push(h('div', { key: 'versions-empty' },
+                emptyState({ icon: 'activity', title: t('versionsEmpty'), text: t('versionsEmptyHint') })))
+            } else {
+              const versionListSection = h('section', { key: 'version-list-section', className: 'st-card' },
+                h('div', { className: 'st-card-head' },
+                  h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('versionsListTitle')),
+                  h('span', { className: 'st-muted' }, String(versionSummaries.length))),
+                h('div', { className: 'st-version-list', role: 'group', 'aria-label': t('versionSelectLabel') },
+                  h('div', { className: 'st-version-table-head', 'aria-hidden': true },
+                    h('span', {}, t('tabVersions')),
+                    h('span', {}, t('versionStatusColumn')),
+                    h('span', {}, t('versionTargetColumn')),
+                    h('span', {}, t('versionProgressColumn')),
+                    h('span', {}, t('versionApprovalColumn'))),
+                  ...versionSummaries.map(version => {
+                    const progress = version.progress ?? {}
+                    const approvalInfo = versionApprovalInfo(version)
+                    return h('button', {
+                      key: version.id,
+                      type: 'button',
+                      className: `st-version-row${version.id === selectedVersionId ? ' is-selected' : ''}`,
+                      'aria-pressed': version.id === selectedVersionId,
+                      onClick: () => {
+                        setSelectedVersionId(version.id)
+                        setVersionPlanCreating(false)
+                        setVersionPlanEditingId(null)
+                        setVersionItemForm(null)
+                        setVersionItemEditingId(null)
+                        setVersionConfirm(null)
+                        setVersionsError('')
+                        setVersionsNotice('')
+                      },
+                    },
+                      h('span', { className: 'st-version-row-main' },
+                        h('span', { className: 'st-id' }, version.id),
+                        h('span', { className: 'st-version-row-title' }, version.label ? `${version.label} · ${version.title}` : version.title)),
+                      cell(t('versionStatusColumn'), h(Badge, { tone: versionStatusTone(version.status) }, iterationVersionStatusText(version.status, t))),
+                      cell(t('versionTargetColumn'), version.target_at ? dateLabel(version.target_at) : t('versionNoTarget')),
+                      cell(t('versionProgressColumn'), `${progress.items_delivered ?? 0} / ${progress.items_total ?? (Array.isArray(version.items) ? version.items.length : 0)}`),
+                      cell(t('versionApprovalColumn'), approvalInfo.text))
+                  })))
+              items.push(versionListSection)
+              if (selectedVersion) {
+                const version = selectedVersion
                 const progress = version.progress ?? {}
-                const requiresApproval = version.policy?.release_approval === 'human'
-                const approval = version.release_approval?.state ?? (requiresApproval ? 'not_requested' : 'not_required')
-                const pendingApproval = isPrimary && version.status === 'release_ready' && requiresApproval && approval === 'pending'
-                const versionTone = version.status === 'released'
-                  ? 'success'
-                  : version.status === 'release_ready'
-                    ? 'warn'
-                    : ['active', 'verifying'].includes(version.status) ? 'accent' : 'neutral'
-                const rows = [
+                const isPlanned = version.status === 'planned'
+                const canManage = isPrimary && canWrite && isPlanned
+                const approvalInfo = versionApprovalInfo(version)
+                const pendingApproval = isPrimary && version.status === 'release_ready' && approvalInfo.requiresApproval && approvalInfo.approval === 'pending'
+                const itemsOfVersion = Array.isArray(version.items) ? version.items : []
+                const versionActions = []
+                if (canManage) {
+                  versionActions.push(h('button', {
+                    key: 'edit-plan',
+                    type: 'button',
+                    className: 'st-btn st-btn--secondary st-btn--sm',
+                    disabled: Boolean(versionsBusy),
+                    onClick: () => openVersionPlanEdit(version),
+                  }, t('versionPlanEdit')))
+                }
+                if (isPrimary && canWrite && isPlanned) {
+                  let activationBlocked = ''
+                  if (state === 'paused') activationBlocked = t('versionActivatePausedHint')
+                  else if (active && active.id !== version.id) activationBlocked = t('versionActivateCurrentHint')
+                  else if (state === 'active' && (iteration.grant?.remaining ?? 0) <= 0) activationBlocked = t('versionActivateBudgetHint')
+                  versionActions.push(h('button', {
+                    key: 'activate-version',
+                    type: 'button',
+                    className: 'st-btn st-btn--primary st-btn--sm',
+                    disabled: Boolean(versionsBusy) || versionsLoading || Boolean(activationBlocked),
+                    title: activationBlocked || t('versionActivateConfirmText'),
+                    onClick: () => setVersionConfirm({ kind: 'activate', versionId: version.id }),
+                  }, versionsBusy === `activate:${version.id}` ? t('versionActivating') : t('versionActivate')))
+                  versionActions.push(h('button', {
+                    key: 'cancel-plan',
+                    type: 'button',
+                    className: 'st-btn st-btn--danger-ghost st-btn--sm',
+                    disabled: Boolean(versionsBusy),
+                    onClick: () => setVersionConfirm({ kind: 'cancel-plan', versionId: version.id }),
+                  }, t('versionCancelPlan')))
+                }
+                if (pendingApproval) {
+                  versionActions.push(h('button', {
+                    key: 'approve-release',
+                    type: 'button',
+                    className: 'st-btn st-btn--secondary st-btn--sm',
+                    disabled: Boolean(versionsBusy),
+                    onClick: () => { void approveVersion(version) },
+                  }, versionsBusy === `approve:${version.id}` ? t('versionApproving') : t('versionApprove')))
+                }
+                const metaRows = [
                   metaItem(t('versionTarget'), version.target_at ? dateLabel(version.target_at) : t('versionNoTarget')),
-                  metaItem(t('versionItems'), String(progress.items_total ?? (Array.isArray(version.items) ? version.items.length : 0))),
-                  metaItem(t('versionProgressLabel'), `${progress.items_delivered ?? 0} / ${progress.items_total ?? 0}`),
+                  metaItem(t('versionItems'), String(progress.items_total ?? itemsOfVersion.length)),
+                  metaItem(t('versionProgressLabel'), `${progress.items_delivered ?? 0} / ${progress.items_total ?? itemsOfVersion.length}`),
                   metaItem(t('versionGate'), progress.gate_status ? statusLabel(progress.gate_status) : (progress.gate_task_id ? '-' : t('iterationGateNone'))),
-                  metaItem(t('versionApproval'), requiresApproval ? versionApprovalText(approval, t) : t('versionApprovalNotRequired')),
+                  metaItem(t('versionApproval'), approvalInfo.text),
                 ]
-                if (version.released_at) rows.push(metaItem(t('versionReleasedAt'), dateLabel(version.released_at)))
-                if (version.origin) rows.push(metaItem(t('versionOrigin'), version.origin === 'user' ? t('versionOriginUser') : 'PM'))
-                return h('article', { key: version.id, className: 'st-record' },
-                  h('div', { className: 'st-record-head' },
-                    h('div', { className: 'st-record-title' },
-                      h('span', { className: 'st-id' }, version.id),
-                      h('span', {}, `${version.label ? `${version.label} · ` : ''}${version.title}`)),
-                    h(Badge, { tone: versionTone }, iterationVersionStatusText(version.status, t))),
-                  h('div', { className: 'st-meta-grid' }, ...rows),
-                  version.release?.summary
-                    ? h('p', { className: 'st-record-summary' }, `${t('versionReleaseReport')}: ${version.release.summary}`)
-                    : null,
-                  version.release?.path
-                    ? h('p', { className: 'st-muted' }, `${t('versionReleasePath')}: ${version.release.path}`)
-                    : null,
-                  pendingApproval
-                    ? h('div', { className: 'st-card-actions' },
+                if (progress.gate_task_id) {
+                  metaRows.push(metaItem(t('versionGateTask'), h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--ghost st-btn--sm',
+                    onClick: () => setTicketTaskId(progress.gate_task_id),
+                  }, progress.gate_task_id)))
+                }
+                if (version.released_at) metaRows.push(metaItem(t('versionReleasedAt'), dateLabel(version.released_at)))
+                if (version.origin) metaRows.push(metaItem(t('versionOrigin'), version.origin === 'user' ? t('versionOriginUser') : 'PM'))
+                const planEditor = versionPlanEditingId === version.id && canManage
+                  ? h('div', { className: 'st-form-card' },
+                      h('div', { className: 'st-form-head' },
+                        h('h4', { className: 'st-form-title' }, t('versionPlanEditTitle'))),
+                      h('div', { className: 'st-form-grid' },
+                        field(t('versionPlanLabel'), textInput(versionPlanEditForm.label, t('versionPlanLabelPlaceholder'), value => setVersionPlanEditForm(previous => ({ ...previous, label: value })), { maxLength: 80 })),
+                        field(t('versionPlanTitleLabel'), textInput(versionPlanEditForm.title, t('versionPlanTitlePlaceholder'), value => setVersionPlanEditForm(previous => ({ ...previous, title: value })), { maxLength: 300 })),
+                        field(t('versionTarget'), h('input', {
+                          className: 'st-input',
+                          type: 'date',
+                          value: versionPlanEditForm.target_at,
+                          onChange: event => setVersionPlanEditForm(previous => ({ ...previous, target_at: event.target.value })),
+                        })),
+                        field(t('versionPlanObjective'), textArea(versionPlanEditForm.objective, t('versionPlanObjectivePlaceholder'), value => setVersionPlanEditForm(previous => ({ ...previous, objective: value })), 3), true),
+                        field(t('versionPlanCriteria'), textArea(versionPlanEditForm.release_criteria, t('versionPlanCriteriaPlaceholder'), value => setVersionPlanEditForm(previous => ({ ...previous, release_criteria: value })), 3), true)),
+                      h('div', { className: 'st-form-actions' },
                         h('button', {
                           type: 'button',
                           className: 'st-btn st-btn--secondary st-btn--sm',
-                          disabled: versionsBusy === version.id,
-                          onClick: () => { void approveVersion(version) },
-                        }, versionsBusy === version.id ? t('versionApproving') : t('versionApprove')))
-                    : null)
-              })))
+                          disabled: Boolean(versionsBusy),
+                          onClick: () => setVersionPlanEditingId(null),
+                        }, t('versionPlanCancel')),
+                        h('button', {
+                          type: 'button',
+                          className: 'st-btn st-btn--primary st-btn--sm',
+                          disabled: Boolean(versionsBusy),
+                          onClick: () => { void saveVersionPlanEdit(version) },
+                        }, versionsBusy === `plan:${version.id}` ? t('versionPlanSaving') : t('versionPlanSave'))))
+                  : null
+                const planCopy = h('div', { className: 'st-version-plan-copy' },
+                  h('div', { className: 'st-record-field' },
+                    h('span', { className: 'st-record-field-label' }, t('versionPlanObjective')),
+                    h('p', { className: 'st-record-field-text' }, version.objective || '-')),
+                  h('div', { className: 'st-record-field' },
+                    h('span', { className: 'st-record-field-label' }, t('versionPlanCriteria')),
+                    h('p', { className: 'st-record-field-text' }, version.release_criteria || '-')))
+                const planHint = !isPlanned
+                  ? t('versionPlanReadOnly')
+                  : !isPrimary || !canWrite
+                    ? t('versionPlanWriteHint')
+                    : t('versionPlanHint')
+                const itemRows = itemsOfVersion.map(item => {
+                  const itemState = (progress.item_states ?? []).find(entry => entry.item_id === item.id) ?? null
+                  const taskId = itemState?.task_id ?? null
+                  const taskStatus = itemState?.status ?? 'no_task'
+                  const itemStatus = versionItemStatus(taskStatus)
+                  const steps = Array.isArray(item.steps) && item.steps.length > 0 ? item.steps : defaultSteps
+                  const roleFlow = steps.length === 0
+                    ? h('span', { className: 'st-muted' }, '-')
+                    : h('div', { className: 'st-version-role-flow' },
+                        ...steps.flatMap((roleId, index) => [
+                          index > 0 ? h('span', { key: `arrow-${index}-${roleId}`, className: 'st-version-role-arrow' }, '→') : null,
+                          h('span', { key: `role-${index}-${roleId}`, className: 'st-version-role-chip' }, versionRoleName(roleId)),
+                        ]))
+                  const itemActions = canManage
+                    ? h('div', { className: 'st-version-item-actions' },
+                        h('button', {
+                          type: 'button',
+                          className: 'st-btn st-btn--ghost st-btn--sm',
+                          disabled: Boolean(versionsBusy),
+                          onClick: () => openVersionItemForm(item),
+                        }, t('versionItemEdit')),
+                        h('button', {
+                          type: 'button',
+                          className: 'st-btn st-btn--danger-ghost st-btn--sm',
+                          disabled: Boolean(versionsBusy) || itemsOfVersion.length <= 1,
+                          title: itemsOfVersion.length <= 1 ? t('versionItemLastHint') : undefined,
+                          onClick: () => setVersionConfirm({ kind: 'remove-item', versionId: version.id, itemId: item.id, itemTitle: item.title }),
+                        }, t('versionItemRemove')))
+                    : h('span', { className: 'st-muted' }, t('versionItemReadOnly'))
+                  return h('div', { key: item.id, className: 'st-version-item-row' },
+                    h('div', { className: 'st-version-item-main' },
+                      h('div', { className: 'st-version-item-title' },
+                        h('span', { className: 'st-id' }, item.id),
+                        h('span', {}, item.title)),
+                      item.objective ? h('span', { className: 'st-version-item-sub' }, item.objective) : null),
+                    cell(t('versionItemTicket'), taskId
+                      ? h('button', {
+                          type: 'button',
+                          className: 'st-btn st-btn--ghost st-btn--sm',
+                          title: t('ticketOpen'),
+                          onClick: () => setTicketTaskId(taskId),
+                        }, taskId)
+                      : h('span', { className: 'st-muted' }, t('versionItemAfterActivate'))),
+                    cell(t('versionItemStatus'), h(Badge, { tone: itemStatus.tone, dot: itemStatus.dot }, itemStatus.label)),
+                    cell(t('versionItemRoles'), roleFlow),
+                    cell(t('versionItemPriority'), priorityLabel(item.priority ?? 'normal')),
+                    cell(t('versionItemActions'), itemActions))
+                })
+                const itemEditor = versionItemForm
+                  ? h('div', { className: 'st-form-card st-version-item-form' },
+                      h('div', { className: 'st-form-head' },
+                        h('h4', { className: 'st-form-title' }, versionItemEditingId ? t('versionItemEditTitle') : t('versionItemAddTitle'))),
+                      h('div', { className: 'st-form-grid' },
+                        field(t('versionItemTitle'), textInput(versionItemForm.title, t('versionItemTitlePlaceholder'), value => setVersionItemForm(previous => ({ ...previous, title: value })), { maxLength: 300 })),
+                        field(t('versionItemPriority'), prioritySelect(versionItemForm.priority, value => setVersionItemForm(previous => ({ ...previous, priority: value })))),
+                        field(t('versionItemSteps'), stepsEditor(versionItemForm.steps, toggleVersionItemStep), true),
+                        field(t('versionItemObjective'), textArea(versionItemForm.objective, t('versionItemObjectivePlaceholder'), value => setVersionItemForm(previous => ({ ...previous, objective: value })), 2), true),
+                        field(t('versionItemAcceptance'), textArea(versionItemForm.acceptance, t('versionItemAcceptancePlaceholder'), value => setVersionItemForm(previous => ({ ...previous, acceptance: value })), 2), true)),
+                      h('div', { className: 'st-form-actions' },
+                        h('button', {
+                          type: 'button',
+                          className: 'st-btn st-btn--secondary st-btn--sm',
+                          disabled: Boolean(versionsBusy),
+                          onClick: () => { setVersionItemForm(null); setVersionItemEditingId(null) },
+                        }, t('versionPlanCancel')),
+                        h('button', {
+                          type: 'button',
+                          className: 'st-btn st-btn--primary st-btn--sm',
+                          disabled: Boolean(versionsBusy),
+                          onClick: () => { void saveVersionItem(version) },
+                        }, versionsBusy === `item:${version.id}` ? t('versionItemSaving') : t('versionItemSave'))))
+                  : null
+                const itemsSection = h('div', { className: 'st-version-items' },
+                  h('div', { className: 'st-form-head' },
+                    h('h4', { className: 'st-form-title' }, t('versionItemsTitle')),
+                    canManage && !versionItemForm
+                      ? h('button', {
+                          type: 'button',
+                          className: 'st-btn st-btn--secondary st-btn--sm',
+                          disabled: Boolean(versionsBusy),
+                          onClick: () => openVersionItemForm(null),
+                        }, h(Icon, { name: 'plus', size: 14 }), t('versionItemAdd'))
+                      : null),
+                  h('div', { className: 'st-version-item-head', 'aria-hidden': true },
+                    h('span', {}, t('versionItemRequirement')),
+                    h('span', {}, t('versionItemTicket')),
+                    h('span', {}, t('versionItemStatus')),
+                    h('span', {}, t('versionItemRoles')),
+                    h('span', {}, t('versionItemPriority')),
+                    h('span', {}, t('versionItemActions'))),
+                  ...itemRows,
+                  itemEditor)
+                let confirmCard = null
+                if (versionConfirm && versionConfirm.versionId === version.id) {
+                  let title = ''
+                  let text = ''
+                  let confirmLabel = ''
+                  let confirmClass = 'st-btn st-btn--primary st-btn--sm'
+                  let onConfirm = () => {}
+                  if (versionConfirm.kind === 'activate') {
+                    title = t('versionActivateConfirmTitle')
+                    text = t('versionActivateConfirmText')
+                    confirmLabel = t('versionActivateConfirm')
+                    onConfirm = () => { void activateVersionPlan(version) }
+                  } else if (versionConfirm.kind === 'cancel-plan') {
+                    title = t('versionCancelPlanConfirmTitle')
+                    text = t('versionCancelPlanConfirmText')
+                    confirmLabel = t('versionCancelPlanConfirm')
+                    confirmClass = 'st-btn st-btn--danger-ghost st-btn--sm'
+                    onConfirm = () => { void cancelVersionPlan(version) }
+                  } else if (versionConfirm.kind === 'remove-item') {
+                    const item = itemsOfVersion.find(candidate => candidate.id === versionConfirm.itemId) ?? null
+                    title = t('versionItemRemoveConfirmTitle')
+                    text = item ? `${versionConfirm.itemTitle} · ${t('versionItemRemoveConfirmText')}` : t('versionItemRemoveConfirmText')
+                    confirmLabel = t('versionItemRemove')
+                    confirmClass = 'st-btn st-btn--danger-ghost st-btn--sm'
+                    onConfirm = () => { void removeVersionItem(version, item) }
+                  }
+                  confirmCard = h('div', { className: 'st-confirm-card', role: 'alert' },
+                    h('div', { className: 'st-confirm-title' }, title),
+                    h('div', { className: 'st-confirm-text' }, text),
+                    h('div', { className: 'st-confirm-actions' },
+                      h('button', {
+                        type: 'button',
+                        className: 'st-btn st-btn--secondary st-btn--sm',
+                        disabled: Boolean(versionsBusy),
+                        onClick: () => setVersionConfirm(null),
+                      }, t('versionConfirmCancel')),
+                      h('button', {
+                        type: 'button',
+                        className: confirmClass,
+                        disabled: Boolean(versionsBusy),
+                        onClick: onConfirm,
+                      }, confirmLabel)))
+                }
+                const releaseRows = []
+                if (version.release?.summary) {
+                  releaseRows.push(h('p', { key: 'release-summary', className: 'st-record-summary' }, `${t('versionReleaseReport')}: ${version.release.summary}`))
+                }
+                if (version.release?.path) {
+                  releaseRows.push(h('p', { key: 'release-path', className: 'st-muted' }, `${t('versionReleasePath')}: ${version.release.path}`))
+                }
+                items.push(h('section', { key: 'version-detail', className: 'st-card st-version-detail' },
+                  h('div', { className: 'st-card-head' },
+                    h('h3', { className: 'st-card-title' },
+                      h(Icon, { name: 'list', size: 16 }),
+                      `${t('versionPlanSection')} · ${version.label ? `${version.label} · ` : ''}${version.title}`),
+                    h(Badge, { tone: versionStatusTone(version.status) }, iterationVersionStatusText(version.status, t))),
+                  versionActions.length > 0 ? h('div', { className: 'st-card-actions' }, ...versionActions) : null,
+                  confirmCard,
+                  h('div', { className: 'st-meta-grid' }, ...metaRows),
+                  planEditor ?? planCopy,
+                  h('p', { className: 'st-help' }, planHint),
+                  itemsSection,
+                  ...releaseRows))
+              }
+            }
           }
           return items
         }

@@ -57,7 +57,7 @@ test('main PM panel orders workflow tabs first and uses the 工单 label', () =>
   assert.match(overview, /st-stat-grid st-overview-stats/)
 })
 
-test('version release tab reads versions and offers approval for pending human gates', () => {
+test('version tab is a plan workbench with requirement table and pending release approval', () => {
   const body = extractFunction('renderVersions')
   for (const expected of [
     'versionsTitle',
@@ -69,11 +69,43 @@ test('version release tab reads versions and offers approval for pending human g
     'versionApprove',
     'approveVersion',
     'loadVersions',
+    'versionPlanCreate',
+    'versionPlanEdit',
+    'versionItemAdd',
+    'versionItemRemove',
+    'versionItemRequirement',
+    'versionItemTicket',
+    'versionItemStatus',
+    'versionItemRoles',
+    'versionItemPriority',
+    'versionActivate',
+    'versionCancelPlan',
+    'st-version-row',
+    'st-version-item-row',
+    'stepsEditor',
+    'versionActivatePausedHint',
   ]) assert.ok(body.includes(expected), `renderVersions should include ${expected}`)
-  assert.match(body, /version\.status === 'release_ready' && requiresApproval && approval === 'pending'/)
+  assert.match(body, /const pendingApproval = isPrimary && version\.status === 'release_ready' && approvalInfo\.requiresApproval && approvalInfo\.approval === 'pending'/)
+  assert.match(body, /const canManage = isPrimary && canWrite && isPlanned/)
+  assert.match(body, /const versionListSection = h\('section', \{ key: 'version-list-section', className: 'st-card' \}/)
+  assert.match(body, /const itemRows = itemsOfVersion\.map\(item => \{/)
+  assert.match(body, /versionItemRemoveConfirmTitle/)
   assert.match(source, /call\('getVersions', \{ sessionId \}\)/)
   assert.match(source, /call\('approveVersionRelease', \{[\s\S]*?version_id: version\.id,[\s\S]*?expected_revision: version\.revision/)
   assert.match(source, /activeTab !== 'versions'\) return[\s\S]*?void loadVersions\(\)/)
+  assert.match(source, /call\('versionAction', \{ sessionId, action, \.\.\.payload \}\)/)
+  assert.match(source, /setVersionsError\(t\('versionItemRequired'\)\)/)
+  for (const handler of ['createVersionPlan', 'saveVersionPlanEdit', 'saveVersionItem', 'removeVersionItem', 'activateVersionPlan', 'cancelVersionPlan']) {
+    assert.match(source, new RegExp(`async function ${handler}\\(`), `${handler} should exist`)
+  }
+  assert.match(source, /versionActionRequest\('update_plan', \{[\s\S]*?expected_revision: version\.revision[\s\S]*?items: nextItems\.map\(versionItemPayload\)/)
+  assert.match(source, /versionActionRequest\('activate', \{[\s\S]*?version_id: version\.id,[\s\S]*?expected_revision: version\.revision/)
+  assert.match(source, /versionActionRequest\('cancel', \{[\s\S]*?version_id: version\.id,[\s\S]*?reason: t\('versionCancelPlanReason'\)/)
+  const meta = extractFunction('ticketMetaItems')
+  assert.ok(meta.includes("task.version_id"))
+  assert.match(meta, /className: 'st-version-tag'/)
+  assert.match(source, /\.st-version-row{width:100%;min-height:52px;/)
+  assert.match(source, /\.st-version-item-head,\.st-version-item-row{display:grid;/)
   const approvalText = vm.runInNewContext(`(${extractFunction('versionApprovalText')})`, {})
   const t = (key) => key
   assert.equal(approvalText('pending', t), 'versionApprovalPending')

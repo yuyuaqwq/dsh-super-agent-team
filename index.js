@@ -2548,6 +2548,54 @@ export function apply(ctx, options = {}) {
         return success({ version_result: result, panel })
       }
 
+      if (endpoint === 'versionAction') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const action = payload.action
+        let result
+        if (action === 'create') {
+          const args = {
+            sessionId,
+            origin: 'user',
+            title: payload.title,
+            objective: payload.objective,
+            release_criteria: payload.release_criteria,
+            items: payload.items,
+          }
+          if (payload.label !== undefined) args.label = payload.label
+          if (payload.target_at !== undefined) args.target_at = payload.target_at
+          result = await store.versionCreate(args)
+        } else if (action === 'update_plan') {
+          const args = {
+            sessionId,
+            version_id: payload.version_id,
+            expected_revision: payload.expected_revision,
+          }
+          for (const key of ['title', 'objective', 'release_criteria', 'label', 'target_at', 'items']) {
+            if (payload[key] !== undefined) args[key] = payload[key]
+          }
+          result = await store.versionUpdatePlan(args)
+        } else if (action === 'activate') {
+          result = await store.versionActivate({
+            sessionId,
+            version_id: payload.version_id,
+            expected_revision: payload.expected_revision,
+          })
+        } else if (action === 'cancel') {
+          const args = {
+            sessionId,
+            version_id: payload.version_id,
+            expected_revision: payload.expected_revision,
+          }
+          if (payload.reason !== undefined) args.reason = payload.reason
+          result = await store.versionCancel(args)
+        } else {
+          return failure('superteam/invalid-args', 'versionAction supports create, update_plan, activate, or cancel')
+        }
+        const panel = await panelValue(ctx, store, sessionId, preset)
+        return success({ version_result: result, panel })
+      }
+
       if (endpoint === 'adopt') {
         const { agent, store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
         if (preset !== 'superteam') {

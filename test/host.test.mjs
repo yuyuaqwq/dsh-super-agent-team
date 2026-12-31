@@ -2062,3 +2062,111 @@ test('Host version RPCs expose release data read-only and approve only for the p
   assert.equal(missing.ok, false)
   assert.equal(missing.error.code, 'superteam/version-not-found')
 })
+
+test('Host version plan RPCs create, edit, activate and cancel only for the primary PM', async (t) => {
+  const host = await makeHost(t)
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const item = {
+    id: 'req-1',
+    title: 'Requirement one',
+    objective: 'Deliver requirement one',
+    acceptance: 'Reviewed and delivered',
+    priority: 'high',
+    steps: ['planner', 'developer'],
+  }
+  const created = await host.call('versionAction', {
+    sessionId: 'session-pm-a',
+    action: 'create',
+    label: 'v2.0',
+    title: 'Plan from the panel',
+    objective: 'Test the version workbench write route',
+    release_criteria: 'All requirements are delivered',
+    target_at: '2027-02-01',
+    items: [item, { ...item, id: 'req-2', title: 'Requirement two' }],
+  })
+  assert.equal(created.ok, true, JSON.stringify(created.error ?? null))
+  const versionId = created.value.version_result.version_id
+  let revision = created.value.version_result.revision
+  assert.equal(created.value.version_result.version.status, 'planned')
+  assert.deepEqual(created.value.version_result.version.items[0].steps, ['planner', 'developer'])
+  assert.ok(created.value.panel?.initialized)
+
+  const denied = await host.call('versionAction', {
+    sessionId: 'session-pm-b',
+    action: 'update_plan',
+    version_id: versionId,
+    expected_revision: revision,
+    title: 'Not allowed',
+  })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'superteam/not-primary-pm')
+
+  const updated = await host.call('versionAction', {
+    sessionId: 'session-pm-a',
+    action: 'update_plan',
+    version_id: versionId,
+    expected_revision: revision,
+    target_at: '2027-02-15',
+    items: [
+      { ...item, title: 'Requirement one edited', steps: ['planner', 'developer', 'tester'] },
+      { ...item, id: 'req-2', title: 'Requirement two' },
+      { ...item, id: 'req-3', title: 'Requirement three', steps: ['developer', 'auditor'] },
+    ],
+  })
+  assert.equal(updated.ok, true, JSON.stringify(updated.error ?? null))
+  revision = updated.value.version_result.revision
+  assert.equal(updated.value.version_result.version.items.length, 3)
+  assert.equal(updated.value.version_result.version.items[0].title, 'Requirement one edited')
+  assert.deepEqual(updated.value.version_result.version.items[2].steps, ['developer', 'auditor'])
+
+  const stale = await host.call('versionAction', {
+    sessionId: 'session-pm-a',
+    action: 'update_plan',
+    version_id: versionId,
+    expected_revision: revision - 1,
+    title: 'Stale write',
+  })
+  assert.equal(stale.ok, false)
+  assert.equal(stale.error.code, 'superteam/version-stale-revision')
+
+  const activated = await host.call('versionAction', {
+    sessionId: 'session-pm-a',
+    action: 'activate',
+    version_id: versionId,
+    expected_revision: revision,
+  })
+  assert.equal(activated.ok, true, JSON.stringify(activated.error ?? null))
+  assert.equal(activated.value.version_result.activated, true)
+  assert.equal(Object.keys(activated.value.version_result.task_ids).length, 3)
+  revision = activated.value.version_result.revision
+
+  const activatedUpdate = await host.call('versionAction', {
+    sessionId: 'session-pm-a',
+    action: 'update_plan',
+    version_id: versionId,
+    expected_revision: revision,
+    title: 'Too late',
+  })
+  assert.equal(activatedUpdate.ok, false)
+  assert.equal(activatedUpdate.error.code, 'superteam/version-not-planned')
+
+  const cancelled = await host.call('versionAction', {
+    sessionId: 'session-pm-a',
+    action: 'cancel',
+    version_id: versionId,
+    expected_revision: revision,
+    reason: 'Panel cancel',
+  })
+  assert.equal(cancelled.ok, true, JSON.stringify(cancelled.error ?? null))
+  assert.equal(cancelled.value.version_result.cancelled, true)
+  assert.equal(cancelled.value.version_result.cancelled_task_ids.length, 3)
+
+  const invalid = await host.call('versionAction', {
+    sessionId: 'session-pm-a',
+    action: 'delete',
+    version_id: versionId,
+    expected_revision: revision,
+  })
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.error.code, 'superteam/invalid-args')
+})
