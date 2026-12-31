@@ -148,3 +148,18 @@ test('direct role chat keeps the same two DSH presets and mounts the role-chat p
   assert.equal(packageJson.exports['./worker'], './worker.js')
   assert.ok(packageJson.files.includes('worker.js'))
 })
+
+test('cordis patch keeps embedded prompt text indented inside YAML block scalars', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url))
+  const patch = readFileSync(path.resolve(here, '..', 'cordis.patch.yml'), 'utf8')
+  const lines = patch.split(/\r?\n/)
+  assert.equal(lines[4], '- insert:')
+  for (let index = 1; index < lines.length; index += 1) {
+    const line = lines[index]
+    if (!line.trim()) continue
+    if (line.startsWith('#') || line === '- insert:') continue
+    assert.match(line, /^\s/, `cordis.patch.yml line ${index + 1} escaped its YAML indentation: ${line.slice(0, 80)}`)
+  }
+  assert.match(patch, /^ {16}- 如果用户要求你以本岗位身份提交需求单或 Bug 单.*superteam_ticket_submit/m)
+  assert.match(patch, /^ {16}- superteam_role_chat\(action="read"\) 的 activity\.assigned_tickets/m)
+})
