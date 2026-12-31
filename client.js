@@ -7179,7 +7179,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                               ...assigneeRoles.map(roleId => h('span', {
                                 key: roleId,
                                 className: `st-assignee-chip${roleId === ticket.assignee_role ? ' st-assignee-chip--primary' : ''}`,
-                              }, versionRoleName(roleId))))),
+                              }, displayName(roleId))))),
                       h('div', { className: 'st-version-ticket-field st-version-ticket-field--flow' },
                         h('span', { className: 'st-version-ticket-label' }, t('versionTicketFlow')),
                         roleFlow)))
@@ -7227,7 +7227,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                                   ? previous.filter(id => id !== task.id)
                                   : [...previous, task.id]),
                               }),
-                              h('span', {}, `${task.id} · ${ticketTypeText(task.type, t, ticketTypeDefinitions)} · ${task.title} · ${statusLabel(task.status)} · ${ticketAssigneeRoles(task).map(versionRoleName).join(' / ') || '-'}`)))),
+                              h('span', {}, `${task.id} · ${ticketTypeText(task.type, t, ticketTypeDefinitions)} · ${task.title} · ${statusLabel(task.status)} · ${ticketAssigneeRoles(task).map(displayName).join(' / ') || '-'}`)))),
                       h('div', { className: 'st-form-actions' },
                         h('span', { className: 'st-muted' }, `${t('versionTicketPickerSelected')} ${versionTicketPickerIds.length}`),
                         h('button', {
