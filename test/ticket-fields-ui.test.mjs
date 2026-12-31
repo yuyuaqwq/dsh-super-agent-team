@@ -11,7 +11,17 @@ const source = readFileSync(path.resolve(here, '..', 'client.js'), 'utf8')
 function extractFunction(name) {
   const start = source.indexOf(`function ${name}(`)
   assert.ok(start >= 0, `${name} should exist in client.js`)
-  let index = source.indexOf('{', start)
+  let paren = source.indexOf('(', start)
+  let parenDepth = 0
+  for (; paren < source.length; paren += 1) {
+    const character = source[paren]
+    if (character === '(') parenDepth += 1
+    else if (character === ')') {
+      parenDepth -= 1
+      if (parenDepth === 0) break
+    }
+  }
+  let index = source.indexOf('{', paren)
   let depth = 0
   let end = -1
   for (; index < source.length; index += 1) {
@@ -183,8 +193,88 @@ test('client wires custom field filters into both task views and saved views', (
   }
   hasCount(/const fieldFilterPanel = ticketFieldFilterPanel\(\{/g, 2, 'field filter panel in the panel and global page')
   hasCount(/taskMatchesCustomFieldFilters\(task, taskFieldFilters, ticketFieldDefinitions\)/g, 2, 'field filter predicate in both task views')
-  hasCount(/ticketFieldFilterStateFromView\(filters\.custom_fields, fieldDefs\)/g, 2, 'saved-view field filter restore in both views')
+  hasCount(/ticketFieldFilterStateFromView\(filters\.custom_fields, fieldDefs\)/g, 4, 'local and shared view field filter restore in both views')
   assert.ok(/custom_fields: ticketFieldFiltersForSave\(taskFieldFilters, data\?\.ticket_fields \?\? \[\]\)/.test(source))
   assert.ok(/fieldFilterPanel,/.test(source))
   assert.ok(/st-field-filters/.test(source))
+})
+
+test('shared views bar exposes publish/remove only for writable panels and marks origin', () => {
+  const h = (tag, props, ...children) => ({ tag, props, children })
+  const sharedViewsBar = vm.runInNewContext(`(${extractFunction('sharedViewsBar')})`, { h })
+  const t = (key) => key
+  const views = [
+    { id: 'S0001', name: 'Shared bugs', origin_project: 'Team A', can_remove: true },
+    { id: 'S0002', name: 'Other project', origin_project: 'Team B', can_remove: false },
+  ]
+  const panel = sharedViewsBar({
+    t,
+    views,
+    selectedId: 'S0001',
+    onSelect: () => {},
+    writable: true,
+    selectedLocal: { id: 'W0001' },
+    selectedShared: views[0],
+    busyAction: '',
+    onShare: () => {},
+    onRemove: () => {},
+  })
+  const panelButtons = panel.children.filter(child => child?.tag === 'button')
+  assert.deepEqual(panelButtons.map(button => button.children.join(' ')), ['shareView', 'removeSharedView'])
+  assert.equal(panelButtons[0].props.disabled, false)
+  assert.equal(panelButtons[1].props.disabled, false)
+  const select = panel.children.find(child => child?.tag === 'label').children.find(child => child?.tag === 'select')
+  assert.equal(select.children.length, 3)
+  assert.ok(select.children[1].children.join(' ').includes('Shared bugs · Team A'))
+  assert.equal(select.props.value, 'S0001')
+
+  const otherOwner = sharedViewsBar({
+    t,
+    views,
+    selectedId: 'S0002',
+    onSelect: () => {},
+    writable: true,
+    selectedLocal: null,
+    selectedShared: views[1],
+    busyAction: '',
+    onShare: () => {},
+    onRemove: () => {},
+  })
+  const otherButtons = otherOwner.children.filter(child => child?.tag === 'button')
+  assert.equal(otherButtons.length, 1)
+  assert.equal(otherButtons[0].props.disabled, true)
+  assert.equal(otherButtons[0].props.title, 'sharedViewRemoveOwnOnly')
+
+  const readOnly = sharedViewsBar({
+    t,
+    views,
+    selectedId: '',
+    onSelect: () => {},
+    writable: false,
+    selectedLocal: { id: 'W0001' },
+    selectedShared: null,
+    busyAction: '',
+    onShare: () => {},
+    onRemove: () => {},
+  })
+  assert.deepEqual(readOnly.children.filter(child => child?.tag === 'button'), [])
+
+  assert.equal(sharedViewsBar({ t, views: undefined, writable: true }), null)
+  const empty = sharedViewsBar({ t, views: [], selectedShared: null, writable: true, selectedLocal: { id: 'W0001' }, busyAction: 'share', onShare: () => {}, onRemove: () => {} })
+  assert.equal(empty.children.filter(child => child?.tag === 'button').length, 1)
+  assert.equal(empty.children.find(child => child?.tag === 'button').children.join(' '), 'sharingView')
+  assert.equal(empty.children.find(child => child?.tag === 'button').props.disabled, true)
+})
+
+test('client wires shared views into both task views with share and remove calls', () => {
+  const count = (pattern) => (source.match(pattern) ?? []).length
+  assert.equal(count(/const sharedBar = sharedViewsBar\(\{/g), 2)
+  assert.equal(count(/function applySharedTaskView\(sharedViewId\)/g), 2)
+  assert.match(source, /call\('shareTaskView', \{ sessionId, view_id: view\.id \}\)/)
+  assert.match(source, /call\('removeSharedTaskView', \{ sessionId, view_id: view\.id \}\)/)
+  assert.equal(count(/Array\.isArray\(data\?\.shared_task_views\)/g), 1)
+  assert.equal(count(/Array\.isArray\(team\?\.shared_task_views\)/g), 1)
+  assert.match(source, /writable: viewWritable,\n\s+selectedLocal: selectedView,/)
+  assert.match(source, /writable: false,\n\s+selectedLocal: null,/)
+  assert.match(source, /st-shared-views/)
 })

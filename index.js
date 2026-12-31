@@ -135,7 +135,7 @@ function workspaceCard(ctx, base, live, workspace) {
 }
 
 async function teamReadValue(ctx, store, workspace) {
-  const base = await store.panelSnapshot({})
+  const base = await store.panelSnapshot({ include_shared_views: true })
   const live = await liveTick(ctx, base)
   const pmSessionId = base.initialized ? base.office?.pm_session_id ?? null : null
   const usageResult = await collectRoleUsage(ctx, store, { snapshot: base })
@@ -673,7 +673,7 @@ async function liveTick(ctx, snapshot) {
 
 async function panelValue(ctx, store, sessionId, preset, options = {}) {
   const includeUsage = options.includeUsage !== false
-  const base = await store.panelSnapshot({ sessionId })
+  const base = await store.panelSnapshot({ sessionId, include_shared_views: true })
   const tasks = [
     liveTick(ctx, base),
     store.getRoleChatBySession({ sessionId }),
@@ -1617,6 +1617,26 @@ export function apply(ctx, options = {}) {
           sessionId,
           view_id: payload.view_id,
           direction: payload.direction,
+        })
+        return success(result)
+      }
+
+      if (endpoint === 'shareTaskView') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.shareTaskView({
+          sessionId,
+          view_id: payload.view_id,
+        })
+        return success(result)
+      }
+
+      if (endpoint === 'removeSharedTaskView') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.removeSharedTaskView({
+          sessionId,
+          view_id: payload.view_id,
         })
         return success(result)
       }

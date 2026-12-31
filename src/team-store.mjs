@@ -5,6 +5,7 @@ import { exec, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { TeamError } from './team-errors.mjs'
 import { buildTeamTemplateApplyPlan } from './team-templates.mjs'
+import { SharedViewLibrary, defaultSharedViewsFile } from './shared-views.mjs'
 import {
   DEFAULT_ITERATION_PRESET,
   ITERATION_PRESET_IDS,
@@ -1193,7 +1194,7 @@ export function createDefaultConfig(projectName) {
 }
 
 export class TeamStore {
-  constructor(root) {
+  constructor(root, options = {}) {
     this.root = path.resolve(root)
     this.dir = path.join(this.root, TEAM_DIR)
     this.configFile = path.join(this.dir, 'config.json')
@@ -1212,6 +1213,9 @@ export class TeamStore {
     this.memoryOrganizedFile = path.join(this.indexDir, 'memory-organized.json')
     this.taskViewsFile = path.join(this.dir, 'task-views.json')
     this.ticketFieldsFile = path.join(this.dir, 'ticket-fields.json')
+    this.sharedViewsFile = options.sharedViewsFile
+      ? path.resolve(options.sharedViewsFile)
+      : defaultSharedViewsFile()
   }
 
   async _lock(fn) {
@@ -5145,6 +5149,79 @@ export class TeamStore {
     })
   }
 
+  _publicSharedViewsUnsafe(rawViews, fieldDefinitions) {
+    return rawViews.map(view => {
+      const filters = {
+        status: view.filters.status,
+        type: view.filters.type,
+        label: view.filters.label,
+        query: view.filters.query,
+      }
+      const custom = sanitizeTaskViewCustomFieldFilters(view.filters.custom_fields, fieldDefinitions)
+      if (Object.keys(custom).length > 0) filters.custom_fields = custom
+      return {
+        id: view.id,
+        name: view.name,
+        layout: view.layout,
+        filters,
+        origin_project: view.origin_project,
+        can_remove: view.origin_root === this.root,
+        created_at: view.created_at ?? null,
+        updated_at: view.updated_at ?? null,
+      }
+    })
+  }
+
+  async _readSharedTaskViewsUnsafe(fieldDefinitions) {
+    const library = new SharedViewLibrary({ file: this.sharedViewsFile })
+    return this._publicSharedViewsUnsafe(await library.list(), fieldDefinitions)
+  }
+
+  async listSharedTaskViews() {
+    return this._lock(async () => {
+      await this._initUnsafe()
+      const fieldDefinitions = await this._readTicketFieldsUnsafe()
+      return { shared_task_views: await this._readSharedTaskViewsUnsafe(fieldDefinitions) }
+    })
+  }
+
+  async shareTaskView(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const viewId = assertString(args.view_id, 'view_id', { max: 40 })
+      if (!TASK_VIEW_ID_RE.test(viewId)) throw new TeamError('INVALID_ARGS', 'view_id must look like W0001')
+      const fieldDefinitions = await this._readTicketFieldsUnsafe()
+      const views = await this._readTaskViewsUnsafe(fieldDefinitions)
+      const view = views.find(item => item.id === viewId)
+      if (!view) throw new TeamError('TASK_VIEW_NOT_FOUND', `no saved view ${viewId}`)
+      const library = new SharedViewLibrary({ file: this.sharedViewsFile })
+      const result = await library.publish(view, { originRoot: this.root, originProject: config.project.name })
+      const shared = this._publicSharedViewsUnsafe(result.views, fieldDefinitions)
+      return {
+        created: result.created,
+        shared_view: shared.find(item => item.id === result.view.id) ?? null,
+        shared_task_views: shared,
+      }
+    })
+  }
+
+  async removeSharedTaskView(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const viewId = assertString(args.view_id, 'view_id', { max: 40 })
+      if (!/^S\d{4,}$/.test(viewId)) throw new TeamError('INVALID_ARGS', 'view_id must look like S0001')
+      const fieldDefinitions = await this._readTicketFieldsUnsafe()
+      const library = new SharedViewLibrary({ file: this.sharedViewsFile })
+      const result = await library.remove(viewId, { originRoot: this.root })
+      return {
+        removed: result.removed.id,
+        shared_task_views: this._publicSharedViewsUnsafe(result.views, fieldDefinitions),
+      }
+    })
+  }
+
   async _readTicketFieldsUnsafe() {
     let raw
     try {
@@ -5277,6 +5354,9 @@ export class TeamStore {
       const panelVersions = await this._listVersionsUnsafe()
       const panelTicketFields = await this._readTicketFieldsUnsafe()
       const panelTaskViews = await this._readTaskViewsUnsafe(panelTicketFields)
+      const panelSharedTaskViews = args.include_shared_views === true
+        ? await this._readSharedTaskViewsUnsafe(panelTicketFields)
+        : null
       const iterationSummary = buildIterationSummary({
         policy: config.iteration,
         iteration: panelIteration,
@@ -5390,6 +5470,7 @@ export class TeamStore {
         },
         tasks,
         task_views: panelTaskViews,
+        ...(panelSharedTaskViews ? { shared_task_views: panelSharedTaskViews } : {}),
         ticket_fields: panelTicketFields,
         summary,
         iteration: iterationSummary,

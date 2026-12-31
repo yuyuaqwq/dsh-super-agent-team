@@ -299,6 +299,18 @@ window.__ModuleLoader__.load({
       ticketFieldFilters: '自定义字段筛选',
       ticketFieldFilterAll: '全部',
       ticketFieldFilterTextPlaceholder: '包含文字…',
+      sharedViews: '跨项目共享视图',
+      sharedViewsPlaceholder: '选择共享视图…',
+      sharedViewsEmpty: '暂无共享视图',
+      shareView: '共享当前视图',
+      sharingView: '共享中…',
+      removeSharedView: '移除共享',
+      removingSharedView: '移除中…',
+      sharedViewPublished: '视图已共享到当前 profile，可在其他项目只读应用。',
+      sharedViewUpdated: '共享视图已更新。',
+      sharedViewRemoved: '共享视图已移除。',
+      sharedViewActionFailed: '共享视图操作失败：',
+      sharedViewRemoveOwnOnly: '仅发起项目可移除该共享视图。',
       records: '工作记录',
       memory: '长期记忆',
       activity: '活动摘要',
@@ -819,6 +831,18 @@ window.__ModuleLoader__.load({
       ticketFieldFilters: 'Custom field filters',
       ticketFieldFilterAll: 'All',
       ticketFieldFilterTextPlaceholder: 'Contains text…',
+      sharedViews: 'Shared views',
+      sharedViewsPlaceholder: 'Choose a shared view…',
+      sharedViewsEmpty: 'No shared views yet',
+      shareView: 'Share current view',
+      sharingView: 'Sharing…',
+      removeSharedView: 'Remove shared',
+      removingSharedView: 'Removing…',
+      sharedViewPublished: 'View shared to this profile; it can be applied read-only in other projects.',
+      sharedViewUpdated: 'Shared view updated.',
+      sharedViewRemoved: 'Shared view removed.',
+      sharedViewActionFailed: 'Shared view action failed: ',
+      sharedViewRemoveOwnOnly: 'Only the originating project can remove this shared view.',
       records: 'Work records',
       memory: 'Long-term memory',
       activity: 'Activity summary',
@@ -1405,6 +1429,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-view-name,.st-view-select{flex:0 1 220px;min-width:160px}
 .st-field-filters{display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px 14px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-surface)}
 .st-field-filters-summary{cursor:pointer;font-size:12px;font-weight:600;line-height:1.5;color:var(--st-text)}
+.st-shared-views{padding-top:10px;border-top:1px solid var(--st-line-soft)}
 .st-field-manager{display:flex;flex-direction:column;gap:10px}
 .st-field-manager-summary{cursor:pointer;font-size:12px;font-weight:600;line-height:1.5;color:var(--st-text)}
 .st-field-list{display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -1981,6 +2006,38 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             ...fields.map(field => h('label', { key: field.key, className: 'st-move-field' },
               h('span', { className: 'st-move-label' }, field.label),
               ticketFieldFilterControl(field, state?.[field.key] ?? '', (value) => update(field.key, value), t)))))
+      }
+
+      function sharedViewsBar({ t, views, selectedId, onSelect, writable, selectedLocal, selectedShared, busyAction, onShare, onRemove }) {
+        if (!Array.isArray(views)) return null
+        const selected = selectedShared ?? null
+        return h('div', { key: 'shared-view-bar', className: 'st-task-views st-shared-views' },
+          h('label', { className: 'st-task-filter st-view-select' },
+            h('span', { className: 'st-sr-only' }, t('sharedViews')),
+            h('select', {
+              className: 'st-input st-select',
+              value: selected?.id ?? '',
+              onChange: (event) => onSelect(event.target.value),
+            },
+              h('option', { value: '' }, views.length > 0 ? t('sharedViewsPlaceholder') : t('sharedViewsEmpty')),
+              ...views.map(view => h('option', { key: view.id, value: view.id }, `${view.name}${view.origin_project ? ` · ${view.origin_project}` : ''}`)))),
+          writable && selectedLocal
+            ? h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                disabled: busyAction === 'share',
+                onClick: onShare,
+              }, busyAction === 'share' ? t('sharingView') : t('shareView'))
+            : null,
+          writable && selected
+            ? h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--ghost st-btn--sm',
+                disabled: busyAction === 'remove' || !selected.can_remove,
+                title: selected.can_remove ? undefined : t('sharedViewRemoveOwnOnly'),
+                onClick: onRemove,
+              }, busyAction === 'remove' ? t('removingSharedView') : t('removeSharedView'))
+            : null)
       }
 
       function ticketMetaItems(task, t, ticketFieldDefs = []) {
@@ -3279,11 +3336,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [taskLabelFilter, setTaskLabelFilter] = React.useState('all')
         const [taskFieldFilters, setTaskFieldFilters] = React.useState({})
         const [fieldFiltersOpen, setFieldFiltersOpen] = React.useState(false)
+        const [selectedSharedViewId, setSelectedSharedViewId] = React.useState(null)
         const [ticketTaskId, setTicketTaskId] = React.useState(null)
         const [taskLayout, setTaskLayout] = React.useState('list')
         const [selectedViewId, setSelectedViewId] = React.useState(null)
         const [taskViewName, setTaskViewName] = React.useState('')
         const [taskViewBusy, setTaskViewBusy] = React.useState(false)
+        const [sharedViewBusy, setSharedViewBusy] = React.useState('')
         const [taskViewNotice, setTaskViewNotice] = React.useState('')
         const [taskViewError, setTaskViewError] = React.useState('')
         const [ticketMove, setTicketMove] = React.useState(null)
@@ -3565,6 +3624,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskLabelFilter('all')
           setTaskFieldFilters({})
           setFieldFiltersOpen(false)
+          setSelectedSharedViewId(null)
           setTaskLayout('list')
           setSelectedViewId(null)
           setTaskViewName('')
@@ -3757,6 +3817,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskLabelFilter('all')
           setTaskFieldFilters({})
           setFieldFiltersOpen(false)
+          setSelectedSharedViewId(null)
           setTaskLayout('list')
           setSelectedViewId(null)
           setTaskViewName('')
@@ -3816,6 +3877,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskLabelFilter('all')
           setTaskFieldFilters({})
           setFieldFiltersOpen(false)
+          setSelectedSharedViewId(null)
           setTaskLayout('list')
           setSelectedViewId(null)
           setTaskViewName('')
@@ -4408,6 +4470,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskLabelFilter('all')
           setTaskFieldFilters({})
           setFieldFiltersOpen(false)
+          setSelectedSharedViewId(null)
           setSelectedViewId(null)
           setTaskViewName('')
           taskSearchRef.current?.focus?.()
@@ -4515,6 +4578,82 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskLayout(view.layout === 'board' ? 'board' : 'list')
           setSelectedViewId(view.id)
           setTaskViewName(view.name)
+          setSelectedSharedViewId(null)
+        }
+
+        function applySharedTaskView(sharedViewId) {
+          setTaskViewError('')
+          setTaskViewNotice('')
+          setTicketMoveError('')
+          setTicketMoveNotice('')
+          if (!sharedViewId) {
+            setSelectedSharedViewId(null)
+            return
+          }
+          const view = (data?.shared_task_views ?? []).find(item => item.id === sharedViewId)
+          if (!view) return
+          const filters = view.filters ?? {}
+          setTaskQuery(typeof filters.query === 'string' ? filters.query : '')
+          setTaskStatusFilter(typeof filters.status === 'string' ? filters.status : 'all')
+          setTaskTypeFilter(typeof filters.type === 'string' ? filters.type : 'all')
+          setTaskLabelFilter(typeof filters.label === 'string' ? filters.label : 'all')
+          const fieldDefs = Array.isArray(data?.ticket_fields) ? data.ticket_fields : []
+          const nextFieldFilters = ticketFieldFilterStateFromView(filters.custom_fields, fieldDefs)
+          setTaskFieldFilters(nextFieldFilters)
+          setFieldFiltersOpen(Object.keys(nextFieldFilters).length > 0)
+          setTaskLayout(view.layout === 'board' ? 'board' : 'list')
+          setSelectedViewId(null)
+          setTaskViewName('')
+          setSelectedSharedViewId(view.id)
+        }
+
+        async function shareSelectedTaskView() {
+          if (sharedViewBusy) return
+          const view = (data?.task_views ?? []).find(item => item.id === selectedViewId)
+          if (!view) return
+          const requestSession = sessionId
+          setSharedViewBusy('share')
+          setTaskViewError('')
+          setTaskViewNotice('')
+          setTicketMoveError('')
+          setTicketMoveNotice('')
+          try {
+            const result = await call('shareTaskView', { sessionId, view_id: view.id })
+            if (currentSessionRef.current !== requestSession) return
+            setTaskViewNotice(t(result?.created ? 'sharedViewPublished' : 'sharedViewUpdated'))
+            await load()
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setTaskViewError(`${t('sharedViewActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setSharedViewBusy('')
+          }
+        }
+
+        async function removeSelectedSharedTaskView() {
+          if (sharedViewBusy) return
+          const view = (data?.shared_task_views ?? []).find(item => item.id === selectedSharedViewId)
+          if (!view || !view.can_remove) return
+          const requestSession = sessionId
+          setSharedViewBusy('remove')
+          setTaskViewError('')
+          setTaskViewNotice('')
+          setTicketMoveError('')
+          setTicketMoveNotice('')
+          try {
+            await call('removeSharedTaskView', { sessionId, view_id: view.id })
+            if (currentSessionRef.current !== requestSession) return
+            setSelectedSharedViewId(null)
+            setTaskViewNotice(t('sharedViewRemoved'))
+            await load()
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setTaskViewError(`${t('sharedViewActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setSharedViewBusy('')
+          }
         }
 
         async function saveCurrentView() {
@@ -4546,6 +4685,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             if (currentSessionRef.current !== requestSession) return
             setSelectedViewId(result.view?.id ?? null)
             setTaskViewName(result.view?.name ?? name)
+            setSelectedSharedViewId(null)
             setTaskViewNotice(t('viewSaved'))
             await load()
           } catch (err) {
@@ -5674,6 +5814,22 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   onClick: () => { void deleteSelectedView() },
                 }, t('deleteView'))
               : null)
+          const sharedTaskViews = Array.isArray(data?.shared_task_views) ? data.shared_task_views : null
+          const selectedSharedView = selectedSharedViewId && sharedTaskViews
+            ? sharedTaskViews.find(view => view.id === selectedSharedViewId) ?? null
+            : null
+          const sharedBar = sharedViewsBar({
+            t,
+            views: sharedTaskViews,
+            selectedId: selectedSharedViewId,
+            onSelect: applySharedTaskView,
+            writable: viewWritable,
+            selectedLocal: selectedView,
+            selectedShared: selectedSharedView,
+            busyAction: sharedViewBusy,
+            onShare: () => { void shareSelectedTaskView() },
+            onRemove: () => { void removeSelectedSharedTaskView() },
+          })
           const statusError = taskViewError || ticketMoveError
           const statusNotice = ticketMoveNotice || taskViewNotice
           const viewStatus = statusError || statusNotice
@@ -5789,6 +5945,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             toolbar,
             fieldFilterPanel,
             viewBar,
+            sharedBar,
             viewStatus,
             renderTicketFieldManager(),
             list,
@@ -7314,6 +7471,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [taskLabelFilter, setTaskLabelFilter] = React.useState('all')
         const [taskFieldFilters, setTaskFieldFilters] = React.useState({})
         const [fieldFiltersOpen, setFieldFiltersOpen] = React.useState(false)
+        const [selectedSharedViewId, setSelectedSharedViewId] = React.useState(null)
         const [ticketTaskId, setTicketTaskId] = React.useState(null)
         const [taskLayout, setTaskLayout] = React.useState('list')
         const [selectedViewId, setSelectedViewId] = React.useState(null)
@@ -7525,6 +7683,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskLabelFilter('all')
           setTaskFieldFilters({})
           setFieldFiltersOpen(false)
+          setSelectedSharedViewId(null)
           setSelectedViewId(null)
           taskSearchRef.current?.focus?.()
         }
@@ -7547,6 +7706,28 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setFieldFiltersOpen(Object.keys(nextFieldFilters).length > 0)
           setTaskLayout(view.layout === 'board' ? 'board' : 'list')
           setSelectedViewId(view.id)
+          setSelectedSharedViewId(null)
+        }
+
+        function applySharedTaskView(sharedViewId) {
+          if (!sharedViewId) {
+            setSelectedSharedViewId(null)
+            return
+          }
+          const view = (team?.shared_task_views ?? []).find(item => item.id === sharedViewId)
+          if (!view) return
+          const filters = view.filters ?? {}
+          setTaskQuery(typeof filters.query === 'string' ? filters.query : '')
+          setTaskStatusFilter(typeof filters.status === 'string' ? filters.status : 'all')
+          setTaskTypeFilter(typeof filters.type === 'string' ? filters.type : 'all')
+          setTaskLabelFilter(typeof filters.label === 'string' ? filters.label : 'all')
+          const fieldDefs = Array.isArray(team?.ticket_fields) ? team.ticket_fields : []
+          const nextFieldFilters = ticketFieldFilterStateFromView(filters.custom_fields, fieldDefs)
+          setTaskFieldFilters(nextFieldFilters)
+          setFieldFiltersOpen(Object.keys(nextFieldFilters).length > 0)
+          setTaskLayout(view.layout === 'board' ? 'board' : 'list')
+          setSelectedViewId(null)
+          setSelectedSharedViewId(view.id)
         }
 
         function renderTaskFocusItem(task) {
@@ -7840,6 +8021,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               setTaskLabelFilter('all')
               setTaskFieldFilters({})
               setFieldFiltersOpen(false)
+              setSelectedSharedViewId(null)
               setTaskLayout('list')
               setSelectedViewId(null)
               setSelectedId(nextId)
@@ -7886,6 +8068,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskLabelFilter('all')
           setTaskFieldFilters({})
           setFieldFiltersOpen(false)
+          setSelectedSharedViewId(null)
           setTaskLayout('list')
           setSelectedViewId(null)
           resetRoleView()
@@ -8377,6 +8560,22 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               },
                 h('option', { value: '' }, taskViews.length > 0 ? t('savedViewsPlaceholder') : t('savedViewsEmpty')),
                 ...taskViews.map(view => h('option', { key: view.id, value: view.id }, view.name)))))
+          const sharedTaskViews = Array.isArray(team?.shared_task_views) ? team.shared_task_views : null
+          const selectedSharedView = selectedSharedViewId && sharedTaskViews
+            ? sharedTaskViews.find(view => view.id === selectedSharedViewId) ?? null
+            : null
+          const sharedBar = sharedViewsBar({
+            t,
+            views: sharedTaskViews,
+            selectedId: selectedSharedViewId,
+            onSelect: applySharedTaskView,
+            writable: false,
+            selectedLocal: null,
+            selectedShared: selectedSharedView,
+            busyAction: '',
+            onShare: () => {},
+            onRemove: () => {},
+          })
           const viewStatus = null
           const boardColumns = taskLayout === 'board'
             ? statusDefs.filter(([key]) => taskStatusFilter === 'all' || key === taskStatusFilter)
@@ -8421,6 +8620,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             toolbar,
             fieldFilterPanel,
             viewBar,
+            sharedBar,
             viewStatus,
             list,
           ]

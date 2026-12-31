@@ -73,6 +73,35 @@
 - 任务值保存在各自 `task.json` 的 `custom_fields` 对象中，键必须在定义中存在；缺省或空值不存储。写入时按类型校验：`text` 非空字符串最多 2000 字符（去首尾空白）、`number` 有限数字、`date` 合法的 `YYYY-MM-DD`（年份 ≥ 1900）、`checkbox` 布尔值、`select` 必须在选项内。非法值返回 `TICKET_FIELD_VALUE_INVALID`，未定义键返回 `TICKET_FIELD_UNKNOWN`。
 - `superteam_task_update` 对 `custom_fields` 做按键局部更新，`null` 清除该键；`superteam_task_create` 只保留非空值。字段值变化会通过 `_saveState` 让任务 `revision` 递增；界面编辑使用 `updateTicketFields`（`requireWritable` + 任务 revision CAS，仅待开始/待你决定的普通任务可写），版本任务保持原锁定规则。
 
+## Profile 级共享视图库
+
+保存视图的跨项目共享存放在 DSH profile 目录下的 `superteam-shared-views.json`（环境变量 `DSH_PROFILE_DIR` 存在时用该目录，否则为 `~/.dsh`），不写进任何项目的 `.super-team/`：
+
+```json
+{
+  "schemaVersion": 1,
+  "views": [
+    {
+      "id": "S0001",
+      "name": "普通客户待跟进",
+      "layout": "list",
+      "filters": { "status": "all", "type": "all", "label": "all", "query": "", "custom_fields": { "customer_tier": "普通客户" } },
+      "origin_root": "C:\\path\\to\\project",
+      "origin_project": "项目名",
+      "created_at": "...",
+      "updated_at": "..."
+    }
+  ]
+}
+```
+
+- `id` 形如 `S0001`，按库内递增分配；`filters` 与本地保存视图一致（可选 `custom_fields`）。最多 100 个共享视图，超过返回 `SHARED_VIEW_LIMIT`。
+- 只有主 PM 可以通过 `shareTaskView` 发布当前项目选中的本地视图，并通过 `removeSharedTaskView` 移除自己项目发布的共享视图；两个 RPC 都要求 `requireWritable` 且 Store 校验主 PM 身份。发布后本地视图再修改不会自动同步，需重新发布同名共享视图；同名且同一发起项目会更新原记录并推进 `updated_at`，其他项目使用同名会被拒绝（`SHARED_VIEW_NAME_TAKEN`）。
+- 发起项目由 `origin_root`（解析后的项目根路径）标识；`removeSharedTaskView` 只允许 `origin_root` 匹配的当前项目执行，否则返回 `SHARED_VIEW_FORBIDDEN`。共享库的公开返回不暴露 `origin_root`，而是给出 `origin_project` 与 `can_remove`。
+- 读取共享视图时由目标项目按自己的 `ticket-fields.json` 清理 `custom_fields`：未知字段、选项失效或值不合法的条件被忽略，其余筛选保留；不会因跨项目字段差异导致视图失败或隐藏全部任务。
+- 共享库用进程内 per-file 锁和临时文件 + rename 原子写入；初始列表不存在时视为空。文件非法 JSON、版本未知、条目结构错误或重复 id 会返回 `SHARED_VIEWS_INVALID`，不会静默重建。
+- `getPanel` 与 `getTeam` 通过 `panelSnapshot({ include_shared_views: true })` 附带 `shared_task_views`；普通 Store 读取默认不访问共享库，避免测试或单项目读取依赖 profile 文件。
+
 ## 任务账本
 
 ### `task.json`

@@ -517,6 +517,68 @@ test('Host task view RPCs persist typed custom-field filters and protect field d
   assert.equal(inUse.error.code, 'superteam/ticket-field-in-use')
 })
 
+test('Host shared view RPCs publish and remove for the primary PM and expose shared views read-only', async (t) => {
+  const previousProfile = process.env.DSH_PROFILE_DIR
+  const profileDir = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-host-profile-'))
+  process.env.DSH_PROFILE_DIR = profileDir
+  t.after(async () => {
+    if (previousProfile === undefined) delete process.env.DSH_PROFILE_DIR
+    else process.env.DSH_PROFILE_DIR = previousProfile
+    await fs.rm(profileDir, { recursive: true, force: true })
+  })
+  const host = await makeHost(t)
+  host.addWorkspace('ws-a', host.root, 'Team A')
+  await host.store.status({ sessionId: 'session-pm-a' })
+
+  const field = await host.call('saveTicketField', {
+    sessionId: 'session-pm-a',
+    key: 'tier',
+    label: 'Tier',
+    type: 'select',
+    options: ['Gold', 'Silver'],
+  })
+  assert.equal(field.ok, true)
+  const saved = await host.call('saveTaskView', {
+    sessionId: 'session-pm-a',
+    name: 'Share me',
+    layout: 'board',
+    filters: { custom_fields: { tier: 'Gold' } },
+  })
+  assert.equal(saved.ok, true)
+
+  const deniedShare = await host.call('shareTaskView', { sessionId: 'session-pm-b', view_id: 'W0001' })
+  assert.equal(deniedShare.ok, false)
+  assert.equal(deniedShare.error.code, 'superteam/not-primary-pm')
+
+  const shared = await host.call('shareTaskView', { sessionId: 'session-pm-a', view_id: 'W0001' })
+  assert.equal(shared.ok, true, JSON.stringify(shared.error ?? null))
+  assert.equal(shared.value.created, true)
+  assert.equal(shared.value.shared_view.id, 'S0001')
+  assert.equal(shared.value.shared_view.can_remove, true)
+  assert.deepEqual(shared.value.shared_view.filters.custom_fields, { tier: 'Gold' })
+
+  const panel = await host.call('getPanel', { sessionId: 'session-pm-a' })
+  assert.equal(panel.ok, true)
+  assert.deepEqual(panel.value.shared_task_views.map(view => view.id), ['S0001'])
+  assert.equal('origin_root' in panel.value.shared_task_views[0], false)
+  const team = await host.call('getTeam', { workspace_id: 'ws-a' })
+  assert.equal(team.ok, true)
+  assert.deepEqual(team.value.shared_task_views.map(view => view.id), ['S0001'])
+  assert.equal(team.value.shared_task_views[0].can_remove, true)
+  assert.equal(team.value.can_write, false)
+
+  const deniedRemove = await host.call('removeSharedTaskView', { sessionId: 'session-pm-b', view_id: 'S0001' })
+  assert.equal(deniedRemove.ok, false)
+  assert.equal(deniedRemove.error.code, 'superteam/not-primary-pm')
+
+  const removed = await host.call('removeSharedTaskView', { sessionId: 'session-pm-a', view_id: 'S0001' })
+  assert.equal(removed.ok, true, JSON.stringify(removed.error ?? null))
+  assert.equal(removed.value.removed, 'S0001')
+  assert.deepEqual(removed.value.shared_task_views, [])
+  const after = await host.call('getPanel', { sessionId: 'session-pm-a' })
+  assert.deepEqual(after.value.shared_task_views, [])
+})
+
 test('Host moveTaskView reorders saved views for the primary PM only', async (t) => {
   const host = await makeHost(t)
   await host.store.status({ sessionId: 'session-pm-a' })
