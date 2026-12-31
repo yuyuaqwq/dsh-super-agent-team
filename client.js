@@ -318,6 +318,12 @@ window.__ModuleLoader__.load({
       ticketCreateAcceptancePlaceholder: '可检查的完成标准',
       ticketReporter: '报告人',
       ticketAssignee: '负责人',
+      ticketPrimaryAssignee: '主负责人',
+      ticketCoAssignees: '共同负责人',
+      ticketCoAssigneesHint: '主负责人由流程当前步骤自动决定；这里可额外勾选多位共同负责人，他们会一起出现在负责人列表、筛选和各自岗位名下工单里。',
+      ticketCoAssigneesSaved: '共同负责人已保存。',
+      ticketCoAssigneesSave: '保存共同负责人',
+      ticketCoAssigneesNone: '暂无共同负责人',
       ticketWorkflow: '流程岗位',
       ticketWorkflowHint: '按执行顺序勾选；不勾选时使用该类型的默认流程。',
       ticketTypeManager: '工单类型',
@@ -1035,6 +1041,12 @@ window.__ModuleLoader__.load({
       ticketCreateAcceptancePlaceholder: 'Concrete, checkable acceptance criteria',
       ticketReporter: 'Reporter',
       ticketAssignee: 'Assignee',
+      ticketPrimaryAssignee: 'Primary assignee',
+      ticketCoAssignees: 'Co-assignees',
+      ticketCoAssigneesHint: 'The primary assignee follows the current workflow step. You can attach extra co-assignees here; all of them appear in the assignee list, filters and their role inboxes.',
+      ticketCoAssigneesSaved: 'Co-assignees saved.',
+      ticketCoAssigneesSave: 'Save co-assignees',
+      ticketCoAssigneesNone: 'No co-assignees',
       ticketWorkflow: 'Workflow roles',
       ticketWorkflowHint: 'Check roles in execution order; leave empty to use the type default workflow.',
       ticketTypeManager: 'Ticket types',
@@ -1859,7 +1871,10 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-move-options{display:flex;flex-wrap:wrap;gap:6px}
 
 /* Version workbench */
-.st-version-detail{display:flex;flex-direction:column;gap:14px}
+.st-version-detail{position:relative;display:flex;flex-direction:column;gap:16px;padding:18px 18px 18px 22px;border:1px solid color-mix(in srgb,var(--st-accent) 26%,var(--st-line));border-left:3px solid color-mix(in srgb,var(--st-accent) 65%,var(--st-line));border-radius:12px;background:color-mix(in srgb,var(--st-card) 82%,var(--st-surface));box-shadow:0 6px 18px color-mix(in srgb,var(--st-text) 5%,transparent)}
+.st-version-detail > .st-card-head{margin-bottom:0;align-items:flex-start}
+.st-version-detail > .st-card-head .st-card-title{flex:1 1 240px;font-size:15px}
+.st-version-detail .st-card-actions{justify-content:flex-end;margin-top:-4px}
 .st-version-list{display:flex;flex-direction:column;gap:8px;min-width:0}
 .st-version-table-head,.st-version-row{display:grid;grid-template-columns:minmax(180px,2.1fr) minmax(78px,.75fr) minmax(108px,1fr) minmax(64px,.65fr) minmax(92px,.95fr);gap:10px 12px;align-items:center;min-width:0}
 .st-version-table-head{padding:2px 12px 0;font-size:11px;font-weight:500;line-height:1.4;color:var(--st-sub)}
@@ -1874,18 +1889,42 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-version-cell-label{display:none}
 .st-version-plan-copy{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
 .st-version-items{display:flex;flex-direction:column;gap:8px;min-width:0}
-.st-version-item-head,.st-version-item-row{display:grid;grid-template-columns:minmax(170px,2fr) minmax(84px,.7fr) minmax(86px,.7fr) minmax(190px,1.7fr) minmax(58px,.5fr) minmax(96px,.8fr);gap:10px 12px;align-items:start;min-width:0}
-.st-version-item-head{padding:2px 12px 0;font-size:11px;font-weight:500;line-height:1.4;color:var(--st-sub)}
-.st-version-item-row{padding:11px 12px;border:1px solid var(--st-line-soft);border-radius:10px;background:var(--st-surface)}
+.st-version-meta-grid{gap:8px}
+.st-version-meta-grid .st-meta-item{padding:9px 11px;border:1px solid var(--st-line-soft);border-radius:9px;background:color-mix(in srgb,var(--st-card) 72%,var(--st-surface))}
+.st-version-meta-grid .st-meta-label{font-size:10.5px;letter-spacing:.02em}
+.st-version-items-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.st-version-items-title{display:flex;align-items:center;gap:8px;min-width:0}
+.st-version-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--st-accent) 11%,transparent);font-size:11px;font-weight:600;line-height:1;color:color-mix(in srgb,var(--st-accent) 75%,var(--st-text));font-variant-numeric:tabular-nums}
+.st-version-ticket-list{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-version-item-row{display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px 14px;border:1px solid var(--st-line-soft);border-radius:12px;background:color-mix(in srgb,var(--st-card) 88%,var(--st-surface));transition:border-color .15s ease,background-color .15s ease}
+.st-version-item-row:hover{border-color:color-mix(in srgb,var(--st-accent) 28%,var(--st-line));background:color-mix(in srgb,var(--st-card) 78%,var(--st-surface))}
+.st-version-ticket-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-width:0}
 .st-version-item-main{display:flex;flex-direction:column;gap:3px;min-width:0}
-.st-version-item-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:13px;font-weight:600;line-height:1.5;color:var(--st-text);overflow-wrap:anywhere}
+.st-version-item-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:13.5px;font-weight:600;line-height:1.5;color:var(--st-text);overflow-wrap:anywhere}
+.st-version-ticket-title{overflow-wrap:anywhere}
+.st-version-ticket-tags{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
+.st-version-type-pill,.st-version-priority-pill{display:inline-flex;align-items:center;min-height:22px;padding:1px 8px;border:1px solid transparent;border-radius:999px;font-size:11px;font-weight:500;line-height:1.4;white-space:nowrap}
+.st-version-type-pill{color:color-mix(in srgb,var(--st-accent) 78%,var(--st-text));background:color-mix(in srgb,var(--st-accent) 10%,transparent);border-color:color-mix(in srgb,var(--st-accent) 18%,transparent)}
+.st-version-priority-pill--high{color:var(--st-error-text);background:color-mix(in srgb,var(--st-error) 13%,transparent);border-color:color-mix(in srgb,var(--st-error) 22%,transparent)}
+.st-version-priority-pill--normal{color:var(--st-sub);background:color-mix(in srgb,var(--st-text) 6%,transparent);border-color:var(--st-line-soft)}
+.st-version-priority-pill--low{color:color-mix(in srgb,var(--st-idle) 65%,var(--st-text));background:color-mix(in srgb,var(--st-idle) 10%,transparent);border-color:color-mix(in srgb,var(--st-idle) 18%,transparent)}
+.st-version-status-pill{display:inline-flex;align-items:center}
+.st-version-ticket-meta{display:flex;align-items:flex-start;gap:8px 20px;flex-wrap:wrap;min-width:0;padding-top:9px;border-top:1px solid var(--st-line-soft)}
+.st-version-ticket-field{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 130px}
+.st-version-ticket-field--flow{flex:2 1 240px}
+.st-version-ticket-label{font-size:10.5px;font-weight:500;line-height:1.4;color:var(--st-sub)}
 .st-version-item-sub{font-size:11.5px;line-height:1.5;color:var(--st-sub);overflow-wrap:anywhere}
 .st-version-role-flow{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
 .st-version-role-chip{display:inline-flex;align-items:center;min-height:24px;padding:1px 7px;border:1px solid var(--st-line-soft);border-radius:6px;background:color-mix(in srgb,var(--st-text) 4%,transparent);font-size:11px;line-height:1.4;color:var(--st-text);white-space:nowrap}
+.st-version-role-chip.is-current{border-color:color-mix(in srgb,var(--st-accent) 42%,var(--st-line));background:color-mix(in srgb,var(--st-accent) 12%,transparent);font-weight:600}
 .st-version-role-arrow{font-size:11px;line-height:1.4;color:var(--st-sub)}
-.st-version-item-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.st-version-item-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap;flex:none}
+.st-version-ticket-remove{white-space:nowrap}
 .st-version-steps-editor{display:flex;flex-direction:column;gap:8px;min-width:0}
 .st-version-item-form{margin-top:2px}
+.st-assignee-chips{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
+.st-assignee-chip{display:inline-flex;align-items:center;min-height:22px;padding:1px 8px;border:1px solid var(--st-line-soft);border-radius:999px;background:color-mix(in srgb,var(--st-text) 4%,transparent);font-size:11px;line-height:1.4;color:var(--st-text);white-space:nowrap}
+.st-assignee-chip--primary{border-color:color-mix(in srgb,var(--st-accent) 35%,var(--st-line));background:color-mix(in srgb,var(--st-accent) 10%,transparent);color:color-mix(in srgb,var(--st-accent) 72%,var(--st-text));font-weight:500}
 
 /* Detail records and memory */
 .st-charter-text{margin-top:10px}
@@ -1992,12 +2031,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
   .st-hero-title{font-size:19px}
 }
 @media (max-width:760px){
-  .st-version-table-head,.st-version-item-head{display:none}
+  .st-version-table-head{display:none}
   .st-version-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
   .st-version-row-main{grid-column:1 / -1}
   .st-version-cell-label{display:inline;flex:none;margin-right:4px;font-size:11px;color:var(--st-sub)}
-  .st-version-item-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
-  .st-version-item-main,.st-version-item-row > .st-version-cell:nth-child(4),.st-version-item-row > .st-version-cell:last-child{grid-column:1 / -1}
+  .st-version-detail{padding:14px;border-left-width:3px}
+  .st-version-ticket-top{flex-wrap:wrap}
+  .st-version-item-actions{margin-left:auto}
 }
 @media (max-width:520px){
   .st-kv{grid-template-columns:minmax(0,1fr);gap:2px 0}
@@ -2490,6 +2530,18 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             : null)
       }
 
+      function ticketAssigneeRoles(task) {
+        const primary = task?.assignee_role ?? task?.current_role ?? null
+        const extras = Array.isArray(task?.assignee_roles)
+          ? task.assignee_roles
+          : (Array.isArray(task?.co_assignee_roles) ? task.co_assignee_roles : [])
+        const roles = []
+        for (const roleId of [primary, ...extras]) {
+          if (typeof roleId === 'string' && roleId && !roles.includes(roleId)) roles.push(roleId)
+        }
+        return roles
+      }
+
       function ticketMetaItems(task, t, ticketFieldDefs = [], ticketTypes = null) {
         const items = [
           h('span', { key: 'ticket-type' }, `${t('ticketType')} · ${ticketTypeText(task.type, t, ticketTypes)}`),
@@ -2932,6 +2984,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [fieldDraft, setFieldDraft] = React.useState({})
         const [fieldPosting, setFieldPosting] = React.useState(false)
         const [fieldNotice, setFieldNotice] = React.useState('')
+        const [coAssigneeDraft, setCoAssigneeDraft] = React.useState([])
+        const [coAssigneePosting, setCoAssigneePosting] = React.useState(false)
+        const [coAssigneeNotice, setCoAssigneeNotice] = React.useState('')
         const aliveRef = React.useRef(true)
         const loadSeqRef = React.useRef(0)
 
@@ -2955,6 +3010,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               nextFields[field.key] = value === undefined || value === null ? '' : String(value)
             }
             setFieldDraft(nextFields)
+            setCoAssigneeDraft(Array.isArray(result.ticket?.co_assignee_roles)
+              ? result.ticket.co_assignee_roles.filter(roleId => roleId !== result.ticket.assignee_role)
+              : [])
           } catch (err) {
             if (aliveRef.current && seq === loadSeqRef.current) {
               setError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
@@ -2972,6 +3030,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setFieldDraft({})
           setFieldPosting(false)
           setFieldNotice('')
+          setCoAssigneeDraft([])
+          setCoAssigneePosting(false)
+          setCoAssigneeNotice('')
           void load()
         }, [taskId, load])
 
@@ -3039,8 +3100,40 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
         }
 
+        async function saveCoAssignees() {
+          if (coAssigneePosting || readOnly) return
+          const currentTicket = detail?.ticket
+          if (!currentTicket) return
+          setCoAssigneePosting(true)
+          setError('')
+          setCoAssigneeNotice('')
+          try {
+            await call('updateTicket', {
+              sessionId,
+              task_id: taskId,
+              expected_revision: currentTicket.revision,
+              assignee_roles: coAssigneeDraft,
+            })
+            if (!aliveRef.current) return
+            setCoAssigneeNotice(t('ticketCoAssigneesSaved'))
+            await load()
+            if (typeof onFieldValuesSaved === 'function') onFieldValuesSaved()
+          } catch (err) {
+            if (aliveRef.current) setError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
+          } finally {
+            if (aliveRef.current) setCoAssigneePosting(false)
+          }
+        }
+
         const ticket = detail?.ticket ?? null
         const ticketFieldDefs = Array.isArray(detail?.ticket_fields) ? detail.ticket_fields : []
+        const coAssigneeRoles = Array.isArray(detail?.roles) ? detail.roles : []
+        const coAssigneesEditable = Boolean(ticket) && !readOnly
+          && coAssigneeRoles.length > 0
+          && ['pending', 'needs_human'].includes(ticket.status)
+          && !ticket.version_gate
+        const primaryAssignee = ticket?.assignee_role ?? ticket?.current_role ?? null
+        const allAssignees = ticketAssigneeRoles(ticket)
         const ticketFieldsEditable = Boolean(ticket) && !readOnly
           && ticketFieldDefs.length > 0
           && ['pending', 'needs_human'].includes(ticket.status)
@@ -3054,7 +3147,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             h('span', { className: 'st-meta-label' }, label),
             h('span', { className: 'st-meta-value' }, value))
           meta.push(metaItem('type', t('ticketType'), ticketTypeText(ticket.type, t, detail.ticket_types)))
-          if (ticket.assignee_role) meta.push(metaItem('assignee', t('ticketAssignee'), typeof displayName === 'function' ? displayName(ticket.assignee_role) : ticket.assignee_role))
+          if (allAssignees.length > 0) {
+            meta.push(metaItem('assignee', t('ticketAssignee'), h('div', { className: 'st-assignee-chips' },
+              ...allAssignees.map(roleId => h('span', {
+                key: roleId,
+                className: `st-assignee-chip${roleId === primaryAssignee ? ' st-assignee-chip--primary' : ''}`,
+              }, typeof displayName === 'function' ? displayName(roleId) : roleId)))))
+          }
           if (ticket.reporter_role) meta.push(metaItem('reporter', t('ticketReporter'), typeof displayName === 'function' ? displayName(ticket.reporter_role) : ticket.reporter_role))
           if (ticket.severity) meta.push(metaItem('severity', t('ticketSeverity'), ticketSeverityText(ticket.severity, t)))
           if (Array.isArray(ticket.labels) && ticket.labels.length > 0) meta.push(metaItem('labels', t('ticketLabels'), ticket.labels.join(' / ')))
@@ -3070,6 +3169,33 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             }
           }
           body.push(h('div', { key: 'meta', className: 'st-meta-grid' }, ...meta))
+          if (coAssigneesEditable) {
+            body.push(h('div', { key: 'co-assignees', className: 'st-form-card' },
+              h('div', { className: 'st-form-head' }, h('h3', { className: 'st-form-title' }, t('ticketCoAssignees'))),
+              h('p', { className: 'st-muted' }, `${t('ticketPrimaryAssignee')} · ${typeof displayName === 'function' ? displayName(primaryAssignee) : primaryAssignee}`),
+              h('p', { className: 'st-help' }, t('ticketCoAssigneesHint')),
+              h('div', { className: 'st-check-row' },
+                ...coAssigneeRoles
+                  .filter(role => role.role !== primaryAssignee)
+                  .map(role => h('label', { key: role.role, className: 'st-check' },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: coAssigneeDraft.includes(role.role),
+                      disabled: coAssigneePosting,
+                      onChange: () => setCoAssigneeDraft(previous => previous.includes(role.role)
+                        ? previous.filter(id => id !== role.role)
+                        : [...previous, role.role]),
+                    }),
+                    h('span', {}, typeof displayName === 'function' ? displayName(role.role) : (role.name ?? role.role))))),
+              h('div', { className: 'st-field-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  disabled: coAssigneePosting,
+                  onClick: () => { void saveCoAssignees() },
+                }, coAssigneePosting ? t('saving') : t('ticketCoAssigneesSave')),
+                coAssigneeNotice ? h('span', { className: 'st-muted', role: 'status' }, coAssigneeNotice) : null)))
+          }
           if (ticketFieldsEditable) {
             body.push(h('div', { key: 'custom-fields', className: 'st-form-card' },
               h('div', { className: 'st-form-head' }, h('h3', { className: 'st-form-title' }, t('ticketFields'))),
@@ -3836,7 +3962,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [ticketFieldNotice, setTicketFieldNotice] = React.useState('')
         const [ticketFieldError, setTicketFieldError] = React.useState('')
         const [ticketCreating, setTicketCreating] = React.useState(false)
-        const [ticketCreateForm, setTicketCreateForm] = React.useState({ type: 'task', title: '', objective: '', acceptance: '', priority: 'normal', reporter_role: 'pm', steps: [] })
+        const [ticketCreateForm, setTicketCreateForm] = React.useState({ type: 'task', title: '', objective: '', acceptance: '', priority: 'normal', reporter_role: 'pm', steps: [], assignee_roles: [] })
         const [ticketCreateBusy, setTicketCreateBusy] = React.useState(false)
         const [ticketCreateError, setTicketCreateError] = React.useState('')
         const [ticketCreateNotice, setTicketCreateNotice] = React.useState('')
@@ -5134,6 +5260,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             priority: 'normal',
             reporter_role: 'pm',
             steps: ticketWorkflowForType(preferred),
+            assignee_roles: [],
           })
           setTicketCreating(true)
           setTicketCreateError('')
@@ -5146,6 +5273,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             steps: previous.steps.includes(roleId)
               ? previous.steps.filter(id => id !== roleId)
               : [...previous.steps, roleId],
+          }))
+        }
+
+        function toggleTicketCreateAssignee(roleId) {
+          setTicketCreateForm(previous => ({
+            ...previous,
+            assignee_roles: previous.assignee_roles.includes(roleId)
+              ? previous.assignee_roles.filter(id => id !== roleId)
+              : [...previous.assignee_roles, roleId],
           }))
         }
 
@@ -5174,6 +5310,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               reporter_role: form.reporter_role || 'pm',
             }
             if (form.steps.length > 0) payload.steps = form.steps
+            if (form.assignee_roles.length > 0) payload.assignee_roles = form.assignee_roles
             const result = await call('createTicket', payload)
             if (currentSessionRef.current !== requestSession) return
             if (result?.panel) setData(result.panel)
@@ -5881,7 +6018,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const detailError = taskDetailErrors[task.id] ?? ''
           const detailLoading = taskDetailLoadingIds.includes(task.id)
           const workflowSteps = Array.isArray(task.steps) ? task.steps : []
-          const assignee = task.assignee_role ?? task.current_role ?? null
+          const assignees = ticketAssigneeRoles(task)
           const reporter = task.reporter_role ?? 'pm'
           const openVersion = task.version_id
             ? () => {
@@ -5907,7 +6044,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             })
           const expandedMeta = [
             metaItem(t('ticketType'), ticketTypeText(task.type, t, ticketTypeDefinitions)),
-            metaItem(t('ticketAssignee'), assignee ? displayName(assignee) : '-'),
+            metaItem(t('ticketAssignee'), assignees.length > 0
+              ? h('div', { className: 'st-assignee-chips' }, ...assignees.map(roleId => h('span', {
+                  key: roleId,
+                  className: 'st-assignee-chip',
+                }, displayName(roleId))))
+              : '-'),
             metaItem(t('ticketReporter'), displayName(reporter)),
             metaItem(t('ticketPriority'), priorityLabel(task.priority)),
             ...(task.severity ? [metaItem(t('ticketSeverity'), ticketSeverityText(task.severity, t))] : []),
@@ -6982,38 +7124,65 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 const ticketRows = ticketsOfVersion.map(ticket => {
                   const ticketStatus = { tone: statusTone(ticket.status), label: statusLabel(ticket.status), dot: true }
                   const steps = Array.isArray(ticket.steps) ? ticket.steps : []
+                  const assigneeRoles = ticketAssigneeRoles(ticket)
+                  const currentIndex = Number.isInteger(ticket.current_index) ? ticket.current_index : -1
+                  const showingCurrent = !['delivered', 'cancelled'].includes(ticket.status)
                   const roleFlow = steps.length === 0
                     ? h('span', { className: 'st-muted' }, '-')
                     : h('div', { className: 'st-version-role-flow' },
                         ...steps.flatMap((roleId, index) => [
                           index > 0 ? h('span', { key: `arrow-${index}-${roleId}`, className: 'st-version-role-arrow' }, '→') : null,
-                          h('span', { key: `role-${index}-${roleId}`, className: 'st-version-role-chip' }, versionRoleName(roleId)),
+                          h('span', {
+                            key: `role-${index}-${roleId}`,
+                            className: `st-version-role-chip${showingCurrent && index === currentIndex ? ' is-current' : ''}`,
+                          }, versionRoleName(roleId)),
                         ]))
                   const ticketActions = canManage
                     ? h('div', { className: 'st-version-item-actions' },
                         h('button', {
                           type: 'button',
-                          className: 'st-btn st-btn--danger-ghost st-btn--sm',
+                          className: 'st-btn st-btn--danger-ghost st-btn--sm st-version-ticket-remove',
                           disabled: Boolean(versionsBusy),
+                          'aria-label': `${t('versionTicketColumnActions')}: ${ticket.ticket_id}`,
                           onClick: () => setVersionConfirm({ kind: 'remove-ticket', versionId: version.id, ticketId: ticket.ticket_id, ticketTitle: ticket.title }),
                         }, t('versionTicketRemove')))
                     : h('span', { className: 'st-muted' }, t('versionItemReadOnly'))
-                  return h('div', { key: ticket.ticket_id, className: 'st-version-item-row' },
-                    h('div', { className: 'st-version-item-main' },
-                      h('div', { className: 'st-version-item-title' },
-                        h('button', {
-                          type: 'button',
-                          className: 'st-id',
-                          title: t('ticketOpen'),
-                          onClick: () => setTicketTaskId(ticket.ticket_id),
-                        }, ticket.ticket_id),
-                        h('span', {}, ticket.title ?? '-'),
-                        h(Badge, { tone: 'neutral' }, ticketTypeText(ticket.type, t, ticketTypeDefinitions)))),
-                    cell(t('versionTicketColumnStatus'), h(Badge, { tone: ticketStatus.tone, dot: ticketStatus.dot }, ticketStatus.label)),
-                    cell(t('versionTicketColumnAssignee'), ticket.assignee_role ? versionRoleName(ticket.assignee_role) : '-'),
-                    cell(t('versionTicketFlow'), roleFlow),
-                    cell(t('versionTicketColumnPriority'), priorityLabel(ticket.priority ?? 'normal')),
-                    cell(t('versionTicketColumnActions'), ticketActions))
+                  const priority = ticket.priority ?? 'normal'
+                  return h('article', { key: ticket.ticket_id, className: 'st-version-item-row st-version-ticket' },
+                    h('div', { className: 'st-version-ticket-top' },
+                      h('div', { className: 'st-version-item-main' },
+                        h('div', { className: 'st-version-item-title', 'aria-label': t('versionTicketColumnTicket') },
+                          h('button', {
+                            type: 'button',
+                            className: 'st-id st-version-ticket-id',
+                            title: t('ticketOpen'),
+                            onClick: () => setTicketTaskId(ticket.ticket_id),
+                          }, ticket.ticket_id),
+                          h('span', { className: 'st-version-ticket-title' }, ticket.title ?? '-')),
+                        h('div', { className: 'st-version-ticket-tags' },
+                          h('span', { className: 'st-version-type-pill' }, ticketTypeText(ticket.type, t, ticketTypeDefinitions)),
+                          h('span', {
+                            className: `st-version-priority-pill st-version-priority-pill--${priority}`,
+                            'aria-label': `${t('versionTicketColumnPriority')}: ${priorityLabel(priority)}`,
+                          }, priorityLabel(priority)),
+                          h('span', {
+                            className: 'st-version-status-pill',
+                            'aria-label': `${t('versionTicketColumnStatus')}: ${ticketStatus.label}`,
+                          }, h(Badge, { tone: ticketStatus.tone, dot: ticketStatus.dot }, ticketStatus.label)))),
+                      ticketActions),
+                    h('div', { className: 'st-version-ticket-meta' },
+                      h('div', { className: 'st-version-ticket-field' },
+                        h('span', { className: 'st-version-ticket-label' }, t('versionTicketColumnAssignee')),
+                        assigneeRoles.length === 0
+                          ? h('span', { className: 'st-muted' }, '-')
+                          : h('div', { className: 'st-assignee-chips' },
+                              ...assigneeRoles.map(roleId => h('span', {
+                                key: roleId,
+                                className: `st-assignee-chip${roleId === ticket.assignee_role ? ' st-assignee-chip--primary' : ''}`,
+                              }, versionRoleName(roleId))))),
+                      h('div', { className: 'st-version-ticket-field st-version-ticket-field--flow' },
+                        h('span', { className: 'st-version-ticket-label' }, t('versionTicketFlow')),
+                        roleFlow)))
                 })
                 const pickerQuery = versionTicketPickerQuery.trim().toLowerCase()
                 const currentTicketIds = new Set(version.ticket_ids ?? [])
@@ -7025,7 +7194,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                         if (!owner || !['released', 'cancelled'].includes(owner.status)) return false
                       }
                       if (!pickerQuery) return true
-                      const haystack = `${task.id} ${task.title} ${task.type} ${ticketTypeText(task.type, t, ticketTypeDefinitions)} ${task.assignee_role ?? ''}`.toLowerCase()
+                      const haystack = `${task.id} ${task.title} ${task.type} ${ticketTypeText(task.type, t, ticketTypeDefinitions)} ${ticketAssigneeRoles(task).join(' ')}`.toLowerCase()
                       return haystack.includes(pickerQuery)
                     })
                   : []
@@ -7058,7 +7227,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                                   ? previous.filter(id => id !== task.id)
                                   : [...previous, task.id]),
                               }),
-                              h('span', {}, `${task.id} · ${ticketTypeText(task.type, t, ticketTypeDefinitions)} · ${task.title} · ${statusLabel(task.status)} · ${task.assignee_role ? versionRoleName(task.assignee_role) : '-'}`)))),
+                              h('span', {}, `${task.id} · ${ticketTypeText(task.type, t, ticketTypeDefinitions)} · ${task.title} · ${statusLabel(task.status)} · ${ticketAssigneeRoles(task).map(versionRoleName).join(' / ') || '-'}`)))),
                       h('div', { className: 'st-form-actions' },
                         h('span', { className: 'st-muted' }, `${t('versionTicketPickerSelected')} ${versionTicketPickerIds.length}`),
                         h('button', {
@@ -7075,8 +7244,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                         }, versionsBusy === `tickets:${version.id}` ? t('applying') : t('versionTicketPickerAdd'))))
                   : null
                 const itemsSection = h('div', { className: 'st-version-items' },
-                  h('div', { className: 'st-form-head' },
-                    h('h4', { className: 'st-form-title' }, t('versionItemsTitle')),
+                  h('div', { className: 'st-version-items-head' },
+                    h('div', { className: 'st-version-items-title' },
+                      h('h4', { className: 'st-form-title' }, t('versionItemsTitle')),
+                      h('span', { className: 'st-version-count' }, String(ticketsOfVersion.length))),
                     canManage && !versionTicketPickerOpen
                       ? h('button', {
                           type: 'button',
@@ -7089,15 +7260,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     ? h('div', { className: 'st-version-empty-tickets' },
                         h('p', { className: 'st-muted' }, t('versionTicketNoTickets')),
                         h('p', { className: 'st-help' }, t('versionTicketNoTicketsHint')))
-                    : h(React.Fragment, null,
-                        h('div', { className: 'st-version-item-head', 'aria-hidden': true },
-                          h('span', {}, t('versionTicketColumnTicket')),
-                          h('span', {}, t('versionTicketColumnStatus')),
-                          h('span', {}, t('versionTicketColumnAssignee')),
-                          h('span', {}, t('versionTicketFlow')),
-                          h('span', {}, t('versionTicketColumnPriority')),
-                          h('span', {}, t('versionTicketColumnActions'))),
-                        ...ticketRows),
+                    : h('div', { className: 'st-version-ticket-list' }, ...ticketRows),
                   ticketPicker)
                 let confirmCard = null
                 if (versionConfirm && versionConfirm.versionId === version.id) {
@@ -7157,7 +7320,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     h(Badge, { tone: versionStatusTone(version.status) }, iterationVersionStatusText(version.status, t))),
                   versionActions.length > 0 ? h('div', { className: 'st-card-actions' }, ...versionActions) : null,
                   confirmCard,
-                  h('div', { className: 'st-meta-grid' }, ...metaRows),
+                  h('div', { className: 'st-meta-grid st-version-meta-grid' }, ...metaRows),
                   planEditor ?? planCopy,
                   h('p', { className: 'st-help' }, planHint),
                   itemsSection,
@@ -7402,6 +7565,18 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   disabled: ticketCreateBusy,
                   onChange: event => setTicketCreateForm(previous => ({ ...previous, reporter_role: event.target.value })),
                 }, ...(data?.roles ?? []).map(role => h('option', { key: role.role, value: role.role }, displayName(role.role))))),
+              h('div', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('ticketCoAssignees')),
+                h('div', { className: 'st-check-row' },
+                  ...roles.map(role => h('label', { key: role.role, className: 'st-check' },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: form.assignee_roles.includes(role.role),
+                      disabled: ticketCreateBusy,
+                      onChange: () => toggleTicketCreateAssignee(role.role),
+                    }),
+                    h('span', {}, displayName(role.role))))),
+                h('p', { className: 'st-help' }, t('ticketCoAssigneesHint'))),
               h('label', { className: 'st-field' },
                 h('span', { className: 'st-label' }, t('ticketPriority')),
                 h('select', {
@@ -7512,7 +7687,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             .filter((task) => (taskStatusFilter === 'all' || task.status === taskStatusFilter)
               && (taskTypeFilter === 'all' || (task.type ?? 'task') === taskTypeFilter)
               && (taskLabelFilter === 'all' || (Array.isArray(task.labels) && task.labels.includes(taskLabelFilter)))
-              && (taskAssigneeFilter === 'all' || (task.assignee_role ?? task.current_role) === taskAssigneeFilter)
+              && (taskAssigneeFilter === 'all' || ticketAssigneeRoles(task).includes(taskAssigneeFilter))
               && (taskReporterFilter === 'all' || (task.reporter_role ?? 'pm') === taskReporterFilter)
               && taskMatchesCustomFieldFilters(task, taskFieldFilters, ticketFieldDefinitions)
               && taskMatchesQuery(task, query, data?.ticket_fields ?? []))

@@ -2085,6 +2085,25 @@ test('Host version plan RPCs create, edit, activate and cancel only for the prim
   assert.equal(firstTicket.assignee_role, 'planner')
   assert.equal(thirdTicket.type, 'bug')
   assert.equal(thirdTicket.assignee_role, 'developer')
+  const coAssigned = await host.call('createTicket', {
+    sessionId: 'session-pm-a',
+    title: 'Co-assigned requirement',
+    objective: 'Tester follows the requirement from the start.',
+    acceptance: 'Delivered with tester involvement.',
+    type: 'feature',
+    assignee_roles: ['tester'],
+  })
+  assert.equal(coAssigned.ok, true, JSON.stringify(coAssigned.error ?? null))
+  assert.deepEqual(coAssigned.value.ticket_result.assignee_roles, ['planner', 'tester'])
+  assert.deepEqual(coAssigned.value.ticket_result.co_assignee_roles, ['tester'])
+  const updatedCoAssigned = await host.call('updateTicket', {
+    sessionId: 'session-pm-a',
+    task_id: coAssigned.value.ticket_result.task_id,
+    expected_revision: coAssigned.value.ticket_result.revision,
+    assignee_roles: ['tester', 'auditor'],
+  })
+  assert.equal(updatedCoAssigned.ok, true, JSON.stringify(updatedCoAssigned.error ?? null))
+  assert.deepEqual(updatedCoAssigned.value.ticket_result.assignee_roles, ['planner', 'tester', 'auditor'])
   const created = await host.call('versionAction', {
     sessionId: 'session-pm-a',
     action: 'create',

@@ -118,7 +118,11 @@ test('version tab is a ticket-reference workbench with ticket picker and pending
   assert.ok(meta.includes("task.version_id"))
   assert.match(meta, /className: 'st-version-tag'/)
   assert.match(source, /\.st-version-row{width:100%;min-height:52px;/)
-  assert.match(source, /\.st-version-item-head,\.st-version-item-row{display:grid;/)
+  assert.match(source, /\.st-version-item-row\{display:flex;flex-direction:column;gap:10px;/)
+  assert.match(source, /\.st-version-ticket-tags\{/)
+  assert.match(source, /\.st-version-priority-pill--high\{/)
+  assert.match(source, /\.st-version-role-chip\.is-current\{/)
+  assert.match(source, /\.st-assignee-chip--primary\{/)
   const approvalText = vm.runInNewContext(`(${extractFunction('versionApprovalText')})`, {})
   const t = (key) => key
   assert.equal(approvalText('pending', t), 'versionApprovalPending')
@@ -205,4 +209,14 @@ test('ticket rows expand inline details and clicking the title opens the ticket 
   assert.match(source, /call\('getTicketDetail', \{ sessionId, task_id: task\.id \}\)/)
   assert.match(source, /\.st-task-title-btn\{/)
   assert.match(source, /\.st-task-expanded\{/)
+})
+
+test('ticket creation and detail editing support multiple co-assignees', () => {
+  assert.match(source, /function toggleTicketCreateAssignee\(roleId\)/)
+  assert.match(source, /payload\.assignee_roles = form\.assignee_roles/)
+  assert.match(source, /function saveCoAssignees\(\)/)
+  assert.match(source, /call\('updateTicket', \{[\s\S]*?assignee_roles: coAssigneeDraft/)
+  assert.match(source, /coAssigneesEditable/)
+  assert.match(source, /ticketCoAssigneesHint/)
+  assert.match(source, /ticketAssigneeRoles\(task\)\.includes\(taskAssigneeFilter\)/)
 })

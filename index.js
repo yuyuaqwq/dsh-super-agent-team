@@ -2606,7 +2606,7 @@ export function apply(ctx, options = {}) {
         for (const key of [
           'title', 'objective', 'acceptance', 'context', 'steps', 'priority', 'type', 'severity',
           'labels', 'parent_id', 'relations', 'write_scopes', 'depends_on', 'model_overrides',
-          'budget', 'memory_filter', 'custom_fields', 'reporter_role', 'goal',
+          'budget', 'memory_filter', 'custom_fields', 'reporter_role', 'assignee_roles', 'goal',
         ]) {
           if (payload[key] !== undefined) args[key] = payload[key]
         }
@@ -2626,7 +2626,7 @@ export function apply(ctx, options = {}) {
         for (const key of [
           'title', 'objective', 'acceptance', 'context', 'steps', 'priority', 'type', 'severity',
           'labels', 'parent_id', 'relations', 'write_scopes', 'depends_on', 'model_overrides',
-          'budget', 'memory_filter', 'custom_fields', 'reporter_role',
+          'budget', 'memory_filter', 'custom_fields', 'reporter_role', 'assignee_roles',
         ]) {
           if (payload[key] !== undefined) args[key] = payload[key]
         }

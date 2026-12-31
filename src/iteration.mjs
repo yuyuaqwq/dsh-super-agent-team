@@ -381,6 +381,14 @@ export function deriveVersionProgress(version, tasks) {
       type: task?.type ?? null,
       priority: task?.priority ?? null,
       assignee_role: task?.assignee_role ?? task?.steps?.[task?.currentIndex ?? 0] ?? null,
+      assignee_roles: task
+        ? [...new Set([
+            task.assignee_role ?? task.steps?.[task.currentIndex ?? 0] ?? task.steps?.[0] ?? null,
+            ...(Array.isArray(task.co_assignee_roles) ? task.co_assignee_roles : []),
+          ].filter(Boolean))]
+        : [],
+      co_assignee_roles: Array.isArray(task?.co_assignee_roles) ? [...task.co_assignee_roles] : [],
+      current_index: Number.isInteger(task?.currentIndex) ? task.currentIndex : 0,
       reporter_role: task?.reporter_role ?? null,
       steps: Array.isArray(task?.steps) ? [...task.steps] : [],
     }

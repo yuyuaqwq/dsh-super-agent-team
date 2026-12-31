@@ -64,6 +64,7 @@ const MAX_TICKET_FIELDS = 30
 const MAX_TICKET_FIELD_OPTIONS = 50
 const MAX_TICKET_FIELD_TEXT = 2000
 const MAX_STEPS = 16
+const MAX_CO_ASSIGNEES = 8
 const MAX_MEMORY_NOTE_CHARS = 6000
 const MAX_MEMORY_REPLACE_CHARS = 60000
 const DEFAULT_MEMORY_EXCERPT_CHARS = 1600
@@ -365,6 +366,36 @@ function normalizeTaskLabels(value) {
   }
   if (labels.length > 20) throw new TeamError('INVALID_ARGS', 'a task can have at most 20 labels')
   return labels
+}
+
+function normalizeCoAssigneeRoles(value, config, primary = null) {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value)) throw new TeamError('INVALID_ARGS', 'assignee_roles must be an array of role ids')
+  const roles = []
+  for (const raw of value) {
+    if (typeof raw !== 'string' || !raw.trim()) {
+      throw new TeamError('INVALID_ARGS', 'assignee_roles must contain only non-empty role ids')
+    }
+    const roleId = raw.trim()
+    const role = config.roles[roleId]
+    if (!role) throw new TeamError('INVALID_ARGS', `assignee_roles references unknown role ${JSON.stringify(roleId)}`)
+    if (!role.assignable) throw new TeamError('INVALID_ARGS', `role ${roleId} cannot be a ticket assignee`)
+    if (roleId !== primary && !roles.includes(roleId)) roles.push(roleId)
+  }
+  if (roles.length > MAX_CO_ASSIGNEES) {
+    throw new TeamError('INVALID_ARGS', `assignee_roles cannot contain more than ${MAX_CO_ASSIGNEES} extra roles`)
+  }
+  return roles
+}
+
+function ticketAssigneeRoles(task) {
+  const primary = task?.assignee_role ?? task?.steps?.[task?.currentIndex ?? 0] ?? task?.steps?.[0] ?? null
+  const extras = Array.isArray(task?.co_assignee_roles) ? task.co_assignee_roles : []
+  const roles = []
+  for (const roleId of [primary, ...extras]) {
+    if (typeof roleId === 'string' && roleId && !roles.includes(roleId)) roles.push(roleId)
+  }
+  return roles
 }
 
 function normalizeTaskRelations(value) {
@@ -1362,6 +1393,11 @@ export class TeamStore {
     task.assignee_role = typeof task.assignee_role === 'string' && task.assignee_role.trim()
       ? task.assignee_role.trim()
       : (task.steps?.[task.currentIndex] ?? task.steps?.[0] ?? null)
+    task.co_assignee_roles = Array.isArray(task.co_assignee_roles)
+      ? [...new Set(task.co_assignee_roles
+          .filter(roleId => typeof roleId === 'string' && roleId.trim())
+          .map(roleId => roleId.trim()))].slice(0, MAX_CO_ASSIGNEES)
+      : []
     task.severity = TASK_SEVERITIES.includes(task.severity) ? task.severity : null
     task.labels = Array.isArray(task.labels)
       ? [...new Set(task.labels.filter(label => typeof label === 'string' && label.trim()).map(label => label.trim()))].slice(0, 20)
@@ -2086,6 +2122,7 @@ export class TeamStore {
         if (!role.assignable) throw new TeamError('INVALID_ARGS', `role ${roleId} cannot be assigned task steps`)
       }
       const modelOverrides = normalizeTaskModelOverrides(args.model_overrides, steps, config)
+      const coAssigneeRoles = normalizeCoAssigneeRoles(args.assignee_roles, config, steps[0])
       const budget = normalizeTaskBudget(args.budget)
       const memoryFilter = assertStringArray(args.memory_filter, 'memory_filter', { maxItems: 10 })
       for (const keyword of memoryFilter) {
@@ -2131,6 +2168,7 @@ export class TeamStore {
         version_gate: false,
         reporter_role: reporterRole,
         assignee_role: steps[0],
+        co_assignee_roles: coAssigneeRoles,
         type,
         severity,
         labels,
@@ -2154,6 +2192,8 @@ export class TeamStore {
         current_role: steps[0],
         assignee_role: steps[0],
         reporter_role: reporterRole,
+        assignee_roles: [steps[0], ...coAssigneeRoles],
+        co_assignee_roles: [...coAssigneeRoles],
         priority,
         type,
         severity,
@@ -2237,6 +2277,7 @@ export class TeamStore {
         version_gate: false,
         reporter_role: roleId,
         assignee_role: steps[0],
+        co_assignee_roles: [],
         type,
         severity,
         labels,
@@ -2258,6 +2299,7 @@ export class TeamStore {
         steps,
         current_role: steps[0],
         assignee_role: steps[0],
+        assignee_roles: [steps[0]],
         reporter_role: roleId,
         priority,
         type,
@@ -2406,6 +2448,15 @@ export class TeamStore {
           }
         }
       }
+      if (args.assignee_roles !== undefined) {
+        const finalSteps = next.steps ?? task.steps
+        const primary = next.assignee_role ?? task.assignee_role ?? finalSteps[task.currentIndex] ?? finalSteps[0] ?? null
+        const value = normalizeCoAssigneeRoles(args.assignee_roles, config, primary)
+        if (JSON.stringify(value) !== JSON.stringify(task.co_assignee_roles ?? [])) {
+          next.co_assignee_roles = value
+          fields.push('assignee_roles')
+        }
+      }
       if (args.model_overrides !== undefined || next.steps !== undefined) {
         const steps = next.steps ?? task.steps
         const raw = args.model_overrides !== undefined ? args.model_overrides : task.model_overrides
@@ -2446,6 +2497,8 @@ export class TeamStore {
         type: task.type,
         reporter_role: task.reporter_role ?? 'pm',
         assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
+        assignee_roles: ticketAssigneeRoles(task),
+        co_assignee_roles: [...(task.co_assignee_roles ?? [])],
         severity: task.severity,
         labels: [...(task.labels ?? [])],
         parent_id: task.parent_id ?? null,
@@ -4981,6 +5034,8 @@ export class TeamStore {
       type: task.type ?? 'task',
       reporter_role: task.reporter_role ?? 'pm',
       assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
+      assignee_roles: ticketAssigneeRoles(task),
+      co_assignee_roles: [...(task.co_assignee_roles ?? [])],
       version_id: task.version_id ?? null,
       version_gate: task.version_gate === true,
       steps: [...task.steps],
@@ -5039,14 +5094,14 @@ export class TeamStore {
       .filter(task => roleId === 'pm'
         || task.steps.includes(roleId)
         || task.history?.some(entry => entry.role === roleId)
-        || (task.assignee_role ?? task.steps[task.currentIndex]) === roleId
+        || ticketAssigneeRoles(task).includes(roleId)
         || (task.reporter_role ?? 'pm') === roleId)
       .map(task => this._roleTaskSummary(task))
       .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || a.id.localeCompare(b.id))
     const currentTasks = tasks.filter(task => task.active_worker && task.current_role === roleId)
     const waiting = tasks.some(task => !['delivered', 'cancelled'].includes(task.status) && task.current_role === roleId)
-    const assignedTickets = tasks.filter(task => task.assignee_role === roleId && !task.version_gate)
-    const reportedTickets = tasks.filter(task => task.reporter_role === roleId && task.assignee_role !== roleId && !task.version_gate)
+    const assignedTickets = tasks.filter(task => ticketAssigneeRoles(task).includes(roleId) && !task.version_gate)
+    const reportedTickets = tasks.filter(task => task.reporter_role === roleId && !ticketAssigneeRoles(task).includes(roleId) && !task.version_gate)
     return {
       status: currentTasks.length > 0 ? 'working' : waiting ? 'waiting' : 'idle',
       task_count: tasks.length,
@@ -5615,6 +5670,8 @@ export class TeamStore {
           version_gate: task.version_gate === true,
           reporter_role: task.reporter_role ?? 'pm',
           assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
+          assignee_roles: ticketAssigneeRoles(task),
+          co_assignee_roles: [...(task.co_assignee_roles ?? [])],
           cancelled_at: task.cancelled_at ?? null,
           type: task.type ?? 'task',
           severity: task.severity ?? null,
@@ -5877,6 +5934,7 @@ export class TeamStore {
       version_gate: true,
       reporter_role: 'pm',
       assignee_role: steps[0],
+      co_assignee_roles: [],
       type: config.ticket_types.some(type => type.key === 'task') ? 'task' : (config.ticket_types[0]?.key ?? 'task'),
       severity: null,
       labels: [],
@@ -6810,6 +6868,8 @@ export class TeamStore {
       version_gate: task.version_gate === true,
       reporter_role: task.reporter_role ?? 'pm',
       assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
+      assignee_roles: ticketAssigneeRoles(task),
+      co_assignee_roles: [...(task.co_assignee_roles ?? [])],
       current_role: currentRole,
       gate_question: task.gate?.question ?? null,
       created_at: task.createdAt ?? null,
@@ -6892,6 +6952,9 @@ export class TeamStore {
         history,
         ticket_fields: ticketFields,
         ticket_types: structuredClone(config.ticket_types),
+        roles: Object.entries(config.roles)
+          .filter(([, role]) => role.assignable)
+          .map(([role, roleDefinition]) => ({ role, name: roleDefinition.name, codename: roleDefinition.codename ?? null })),
         project: config.project.name,
       }
     })
@@ -6930,7 +6993,7 @@ export class TeamStore {
         if (label && !(task.labels ?? []).includes(label)) return false
         if (parentId && task.parent_id !== parentId) return false
         if (versionId && task.version_id !== versionId) return false
-        if (assigneeRole && (task.assignee_role ?? task.steps[task.currentIndex] ?? null) !== assigneeRole) return false
+        if (assigneeRole && !ticketAssigneeRoles(task).includes(assigneeRole)) return false
         if (reporterRole && (task.reporter_role ?? 'pm') !== reporterRole) return false
         return true
       })

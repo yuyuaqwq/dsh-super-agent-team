@@ -515,7 +515,7 @@ export function apply(ctx, options = {}) {
         label: stringParam('For action=list: exact label to filter by.'),
         parent_id: { type: 'string', description: 'For action=list: only children of this parent ticket.' },
         version_id: stringParam('For action=list: only tasks linked to this version id.'),
-        assignee_role: stringParam('For action=list: only tickets currently assigned to this role id.'),
+        assignee_role: stringParam('For action=list: only tickets where this role id is the primary assignee or a co-assignee.'),
         reporter_role: stringParam('For action=list: only tickets reported by this role id.'),
       }, ['action']),
       run: async (store, args) => {
@@ -568,7 +568,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_task_create',
-      description: 'Add a ticket to the unified project ledger. Requirements, bugs, tasks, research and other project-defined types are all tickets. Each ticket has title, objective, concrete acceptance criteria, a type, a reporter (defaults to pm here), an assignee (initially the first role of its workflow), and an ordered assignable workflow. When steps are omitted, the selected type default workflow is used; otherwise the project default flow applies. A role seat can also submit a ticket itself through superteam_ticket_submit, which forces reporter to that role. A goal argument updates the project goal. Ticket metadata can be supplied as type, severity, labels, parent_id, reporter_role, and informational relations; execution blocking remains depends_on. Custom field values can be supplied through custom_fields according to superteam_ticket_fields. For parallel mode, write_scopes become hard locks. depends_on can declare any existing ticket ids that must be delivered first; model_overrides can select a model per role or step. The PM should delegate the work instead of implementing it itself.',
+      description: 'Add a ticket to the unified project ledger. Requirements, bugs, tasks, research and other project-defined types are all tickets. Each ticket has title, objective, concrete acceptance criteria, a type, a reporter (defaults to pm here), a primary assignee (initially the first role of its workflow), optional co-assignees, and an ordered assignable workflow. The primary assignee follows the current workflow step; co-assignees stay attached alongside it, are included in assignee filters and role inboxes, and do not change who may claim the current step. When steps are omitted, the selected type default workflow is used; otherwise the project default flow applies. A role seat can also submit a ticket itself through superteam_ticket_submit, which forces reporter to that role. A goal argument updates the project goal. Ticket metadata can be supplied as type, severity, labels, parent_id, reporter_role, and informational relations; execution blocking remains depends_on. Custom field values can be supplied through custom_fields according to superteam_ticket_fields. For parallel mode, write_scopes become hard locks. depends_on can declare any existing ticket ids that must be delivered first; model_overrides can select a model per role or step. The PM should delegate the work instead of implementing it itself.',
       parameters: objectSchema({
         title: stringParam('Short task title.'),
         objective: stringParam('What should be achieved and why.'),
@@ -581,6 +581,11 @@ export function apply(ctx, options = {}) {
         priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'Task priority. Defaults to normal.' },
         type: ticketTypeParam,
         reporter_role: reporterRoleParam,
+        assignee_roles: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional extra co-assignees (assignable role ids). The workflow primary assignee is always included automatically; passing it here is harmless. Co-assignees appear in the assignee filter and their role inboxes, while the current workflow step still determines who can claim.',
+        },
         severity: ticketSeverityParam,
         labels: ticketLabelsParam,
         parent_id: ticketParentParam,
@@ -632,7 +637,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_task_update',
-      description: 'Edit one pending or needs_human ticket with compare-and-set protection. Version-referenced tickets are ordinary tickets and remain editable here; only the automatic release-gate ticket is locked. expected_revision is required; read it from superteam_status or the previous task tool. Only changed fields are applied. custom_fields is a partial patch keyed by field key: only supplied keys change and null clears a value, validated against the definitions managed by superteam_ticket_fields. steps can change only while the ticket is fresh (pending, no history, currentIndex=0); dependencies must exist, cannot reference the ticket itself, and must stay acyclic. Status transitions, claims, completions, delivery and worker control stay on their dedicated tools.',
+      description: 'Edit one pending or needs_human ticket with compare-and-set protection. Version-referenced tickets are ordinary tickets and remain editable here; only the automatic release-gate ticket is locked. expected_revision is required; read it from superteam_status or the previous task tool. Only changed fields are applied. assignee_roles replaces the list of extra co-assignees; the workflow primary assignee follows the current step and is always included. custom_fields is a partial patch keyed by field key: only supplied keys change and null clears a value, validated against the definitions managed by superteam_ticket_fields. steps can change only while the ticket is fresh (pending, no history, currentIndex=0); dependencies must exist, cannot reference the ticket itself, and must stay acyclic. Status transitions, claims, completions, delivery and worker control stay on their dedicated tools.',
       parameters: objectSchema({
         task_id: stringParam('Task id to edit.'),
         expected_revision: revisionParam(),
@@ -647,6 +652,11 @@ export function apply(ctx, options = {}) {
         priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'New priority.' },
         type: ticketTypeParam,
         reporter_role: reporterRoleParam,
+        assignee_roles: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Replacement list of extra co-assignees (assignable role ids). Pass an empty array to clear them; the workflow primary assignee cannot be removed and is always included.',
+        },
         severity: ticketSeverityParam,
         labels: ticketLabelsParam,
         parent_id: ticketParentParam,

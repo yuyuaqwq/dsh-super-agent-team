@@ -47,7 +47,7 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
 | `id` / `revision` | `T0001` 形式；写操作带 `expected_revision` 做 CAS，过期返回 `TASK_STALE_REVISION`。 |
 | `title` / `objective` / `acceptance` / `context` | 标题、目标、验收标准、补充上下文；标题 ≤300、objective/acceptance ≤12000 字符。 |
 | `type` / `status` / `priority` | `type` 是 `ticket_types` 注册表 key，缺省 `task`；`status` 为 `pending` / `active` / `ready_delivery` / `delivering` / `needs_human` / `delivered` / `cancelled`；`priority` 为 `high` / `normal` / `low`，缺省 `normal`。 |
-| `reporter_role` / `assignee_role` | 提交岗位缺省 `pm`、必须是团队中存在的岗位，创建后不随流程变化；负责岗位创建时为 `steps[0]`，执行中随步骤流转，交付后保留最后负责岗位。`assignee_role` 不是创建/更新工具的入参，由流程派生。 |
+| `reporter_role` / `assignee_role` / `co_assignee_roles` | 提交岗位缺省 `pm`、必须是团队中存在的岗位，创建后不随流程变化；主负责人 `assignee_role` 创建时为 `steps[0]`，执行中随步骤流转，交付后保留最后负责岗位。`co_assignee_roles` 是额外共同负责人（最多 8 个可执行岗位，去重，缺省空数组），不随流程变化；读接口另返回合并后的 `assignee_roles`（主负责人在前，共同负责人在后）。`assignee_role` 不是创建/更新工具的入参，由流程派生；`assignee_roles` 可作为额外共同负责人列表写入。 |
 | `steps` / `currentIndex` | 有序可执行岗位；只有全新 pending 工单可改 steps。 |
 | `severity` / `labels` / `parent_id` / `relations` / `custom_fields` | 严重级别、标签、父/史诗、非执行关系（`relates_to` / `duplicates`）、自定义字段值。 |
 | `depends_on` | 执行依赖，引用任意已存在工单；必须无环，且只认 `delivered`（见 §2.4）。 |
@@ -64,11 +64,11 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
 **角色变化与修复。** `repairTicketTypesForRoles` 会从所有类型的 `steps` 中剔除非可执行岗位；剔除后为空则回退团队默认流程，整个注册表无有效类型则重建内置默认注册表。角色删除/禁用仍受保护：未被交付/取消的任务 steps 引用了该角色，或 active/verifying/release_ready 版本的 `gate_steps` / `review_roles` 引用了该角色时，报 `ROLE_IN_USE` 并拒绝。
 **模板携带 `ticket_types`。** 团队模板定义包含 `ticket_types`；模板未显式给出时按该模板的角色与 `default_steps` 生成默认注册表。套用模板时：项目没有任何工单为 `replace` 模式，类型完全采用模板注册表；已有工单为 `merge` 模式，模板同名类型覆盖项目类型，模板没有的项目自定义类型保留。结果返回 `ticket_types_added` / `ticket_types_updated` / `ticket_types_removed` / `ticket_types_kept`。从当前团队保存的自定义模板快照也携带 `ticket_types`。
 
-### 2.3 `reporter_role`、`assignee_role` 与流程
-- `superteam_task_create`（PM）：`type` 缺省 `task`；`reporter_role` 缺省 `pm`、必须是团队中存在的岗位（允许 pm 这种不可执行岗位）；不接受 `assignee_role` 入参，初始 `assignee_role` 始终是 `steps[0]`。`superteam_task_update`：可改 `reporter_role`、`type` 等元数据，但不接受 `assignee_role`；只有 `pending` / `needs_human` 工单可编辑；仅全新工单（pending、无历史、`currentIndex=0`）能改 `steps`，且首步变化时 `assignee_role` 更新为新 `steps[0]`；改 `type` 不会自动重写已有 steps。
-- `superteam_ticket`：不负责设置角色；`list` 支持按 `assignee_role` / `reporter_role` 过滤，`get` / `comments` 只读，`close` / `reopen` 走工单关闭规则，`comment` 追加持久评论；元数据的写入入口是 `superteam_task_create` / `superteam_task_update`。
-- 流转：工单领取并开始某步骤时，`assignee_role` 置为执行岗位；`outcome="done"` 后前进到下一步骤，`pending` / `active` / `needs_human` 状态下 `assignee_role` 跟随 `steps[currentIndex]`；全部步骤完成进入 `ready_delivery` 后不再改，PM 交付后仍保留最后负责岗位；工单关闭不改写它，重开时恢复为 `steps[currentIndex]`。
-- 岗位视角：`superteam_role_chat read` 的 `activity.assigned_tickets` 是 `assignee_role` 等于该岗位的非门禁工单；`activity.reported_tickets` 是 `reporter_role` 等于该岗位、且 `assignee_role` 不等于该岗位的非门禁工单。两者最多各 50 条，按更新时间倒序，包含已交付/已关闭工单，均排除 `version_gate=true`。
+### 2.3 `reporter_role`、`assignee_role`、共同负责人与流程
+- `superteam_task_create`（PM）：`type` 缺省 `task`；`reporter_role` 缺省 `pm`、必须是团队中存在的岗位（允许 pm 这种不可执行岗位）；不接受 `assignee_role` 入参，初始 `assignee_role` 始终是 `steps[0]`。可选 `assignee_roles` 是额外共同负责人列表，必须是当前团队的可执行岗位、去重、最多 8 位（主负责人自动在前，传入主负责人会被忽略）；落盘为 `co_assignee_roles`。`superteam_task_update`：可改 `reporter_role`、`type` 等元数据和 `assignee_roles`（整表替换共同负责人），但不接受 `assignee_role`；只有 `pending` / `needs_human` 工单可编辑；仅全新工单（pending、无历史、`currentIndex=0`）能改 `steps`，且首步变化时 `assignee_role` 更新为新 `steps[0]`；改 `type` 不会自动重写已有 steps。共同负责人不会改变当前流程步骤的领取资格。
+- `superteam_ticket`：不负责设置角色；`list` 支持按 `assignee_role`（主负责人或任一共同负责人都匹配）/ `reporter_role` 过滤，`get` / `comments` 只读，`close` / `reopen` 走工单关闭规则，`comment` 追加持久评论；元数据的写入入口是 `superteam_task_create` / `superteam_task_update`。
+- 流转：工单领取并开始某步骤时，`assignee_role` 置为执行岗位；`outcome="done"` 后前进到下一步骤，`pending` / `active` / `needs_human` 状态下 `assignee_role` 跟随 `steps[currentIndex]`；全部步骤完成进入 `ready_delivery` 后不再改，PM 交付后仍保留最后负责岗位；工单关闭不改写它，重开时恢复为 `steps[currentIndex]`。`co_assignee_roles` 不随步骤流转变化；接口返回的 `assignee_roles` 每次按“主负责人 + 共同负责人”去重合并。
+- 岗位视角：`superteam_role_chat read` 的 `activity.assigned_tickets` 是主负责人或共同负责人包含该岗位的非门禁工单；`activity.reported_tickets` 是 `reporter_role` 等于该岗位、且该岗位不是任何负责人的非门禁工单。两者最多各 50 条，按更新时间倒序，包含已交付/已关闭工单，均排除 `version_gate=true`。
 
 ### 2.4 工单状态、关闭与依赖
 - `superteam_ticket close` 只接受 `duplicate` / `wontfix` / `obsolete` / `cancelled` 四种 resolution；只能关闭 `pending` 或不是等待交付的 `needs_human` 工单。已交付（`TASK_ALREADY_DELIVERED`）、已取消（`TICKET_ALREADY_CLOSED`）、`active` / `delivering`（`TASK_BUSY`）、`ready_delivery` 或被 `needs_human` 且 `resumeStatus=ready_delivery` 的工单不可关闭（`TASK_NOT_CLOSABLE`）。关闭把状态置为 `cancelled`，记录 `resolution`、`closed_by='ticket'` 和取消时间。`reopen` 只重开由工单关闭（`closed_by='ticket'`）的 `cancelled` 普通工单，门禁工单或由版本取消的工单报 `TASK_NOT_REOPENABLE`；有旧门禁问题的恢复为 `needs_human`，否则回到 `pending`，失败计数清零，负责人回到当前步骤岗位。
@@ -175,9 +175,9 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
 ### 4.2 PM 工具（`preset.js`，仅超级团队 PM 预设）
 | 工具 | 现行语义 |
 |---|---|
-| `superteam_task_create` | 新建工单。`type` 缺省 `task`；`reporter_role` 缺省 `pm`；`steps` 显式优先，否则用类型默认流程；不接受 `assignee_role`，创建返回初始 `assignee_role=steps[0]`。支持 `priority`、`severity`、`labels`、`parent_id`、`relations`、`custom_fields`、`depends_on`、`write_scopes`、`budget`、`model_overrides`、`memory_filter`、`goal`。 |
-| `superteam_task_update` | 按 `expected_revision` 编辑 pending/needs_human 工单；可改 `type`、`reporter_role` 及普通元数据；不接受 `assignee_role`；`steps` 仅全新 pending 可改（`TASK_STEPS_LOCKED`）；不能改状态。 |
-| `superteam_ticket` | `get` / `list` / `comment` / `comments` / `close` / `reopen`；`list` 可按 `status`、`type`、`label`、`parent_id`、`version_id`、`assignee_role`、`reporter_role` 过滤；不负责设置角色；门禁工单关闭/重开受限。 |
+| `superteam_task_create` | 新建工单。`type` 缺省 `task`；`reporter_role` 缺省 `pm`；`steps` 显式优先，否则用类型默认流程；不接受 `assignee_role`，创建返回初始 `assignee_role=steps[0]`；可选 `assignee_roles`（最多 8 位额外共同负责人，可执行岗位）写入 `co_assignee_roles`。支持 `priority`、`severity`、`labels`、`parent_id`、`relations`、`custom_fields`、`depends_on`、`write_scopes`、`budget`、`model_overrides`、`memory_filter`、`goal`。 |
+| `superteam_task_update` | 按 `expected_revision` 编辑 pending/needs_human 工单；可改 `type`、`reporter_role`、`assignee_roles`（整表替换共同负责人）及普通元数据；不接受 `assignee_role`；`steps` 仅全新 pending 可改（`TASK_STEPS_LOCKED`）；不能改状态。 |
+| `superteam_ticket` | `get` / `list` / `comment` / `comments` / `close` / `reopen`；`list` 可按 `status`、`type`、`label`、`parent_id`、`version_id`、`assignee_role`（主负责人或共同负责人）、`reporter_role` 过滤；不负责设置角色；门禁工单关闭/重开受限。 |
 | `superteam_ticket_types` | `list` / `save` / `delete` 管理类型注册表（§2.2）；删除受在用工单和最后类型保护。 |
 | `superteam_version` | `list` / `get` / `create` / `update_plan` / `activate` / `release` / `approve_release` / `cancel`。`create` / `update_plan` 用 `ticket_ids`；`origin:"pm"` 仅自主 `active` + `goal_autonomous` 且无当前/无 planned 时允许（`VERSION_QUEUE_NOT_EMPTY`）；写操作要求主 PM；`approve_release` 只能基于用户明确同意。 |
 | `superteam_autonomy` | `status` / `enable` / `configure` / `pause` / `resume` / `disable` / `acknowledge`，授权与状态规则见 §6；`enable/configure/resume/disable` 只在用户明确要求时由 PM 调用，tick 不得调用；`acknowledge` 只清看门狗通知。 |
@@ -190,8 +190,8 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
 | `getVersions` | 只读，返回 `versionList` 的 `{ now, iteration, versions }`。要求有效 `sessionId`；**不调用 `requireWritable`**，也不做写操作。`versionList` 不触发对账，只读当前文件并派生进度/`next_action`。 |
 | `versionAction` | 写入，要求主 PM。支持 `create` / `update_plan` / `activate` / `cancel`。`create` 由 RPC 强制 `origin:"user"`，可带 `ticket_ids`（缺省空数组）；`update_plan` 透传 `ticket_ids` 与计划字段；`activate` / `cancel` 用 `expected_revision`。不支持 `release` / `approve_release`（其他 action 报 `superteam/invalid-args`）。 |
 | `approveVersionRelease` | 写入，要求主 PM。参数 `version_id`、`expected_revision`；只对 `release_ready` + `human` 策略 + `pending` 审批的记录批准（`VERSION_NOT_RELEASE_READY` / `RELEASE_APPROVAL_PENDING`）；只记录批准，不自动发版。 |
-| `createTicket` | 写入，要求主 PM。透传 `title` / `objective` / `acceptance` / `context` / `steps` / `priority` / `type` / `severity` / `labels` / `parent_id` / `relations` / `write_scopes` / `depends_on` / `model_overrides` / `budget` / `memory_filter` / `custom_fields` / `reporter_role` / `goal`，调用 `taskCreate`；无 `assignee_role` 参数。 |
-| `updateTicket` | 写入，要求主 PM。`task_id`、`expected_revision` 必带；可改 `title` / `objective` / `acceptance` / `context` / `steps` / `priority` / `type` / `severity` / `labels` / `parent_id` / `relations` / `write_scopes` / `depends_on` / `model_overrides` / `budget` / `memory_filter` / `custom_fields` / `reporter_role`，调用 `taskUpdate`；无 `assignee_role` 参数；仍受 pending/needs_human 和全新步骤限制。 |
+| `createTicket` | 写入，要求主 PM。透传 `title` / `objective` / `acceptance` / `context` / `steps` / `priority` / `type` / `severity` / `labels` / `parent_id` / `relations` / `write_scopes` / `depends_on` / `model_overrides` / `budget` / `memory_filter` / `custom_fields` / `reporter_role` / `assignee_roles` / `goal`，调用 `taskCreate`；无 `assignee_role` 参数。 |
+| `updateTicket` | 写入，要求主 PM。`task_id`、`expected_revision` 必带；可改 `title` / `objective` / `acceptance` / `context` / `steps` / `priority` / `type` / `severity` / `labels` / `parent_id` / `relations` / `write_scopes` / `depends_on` / `model_overrides` / `budget` / `memory_filter` / `custom_fields` / `reporter_role` / `assignee_roles`，调用 `taskUpdate`；无 `assignee_role` 参数；仍受 pending/needs_human 和全新步骤限制。 |
 | `saveTicketType` | 写入，要求主 PM。`key`、`label`、`description`、`steps`；按 key 新建/覆盖类型，步骤由当前角色校验。 |
 | `deleteTicketType` | 写入，要求主 PM。`key`；删除被工单引用的类型报 `TICKET_TYPE_IN_USE`，最后一个报 `TICKET_TYPE_LAST`。 |
 | `iterationAction` | 写入，要求主 PM。仅支持 `pause` / `resume`；`enable` / `configure` / `disable` 不在 RPC 中暴露，只能由主 PM 对话里的 `superteam_autonomy` 工具完成。 |

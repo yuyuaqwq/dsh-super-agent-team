@@ -166,6 +166,71 @@ test('worker role ticket submit forces reporter to the bound role and uses type 
   )
 })
 
+test('tickets can attach multiple co-assignees without changing workflow ownership', async (t) => {
+  const { store } = await makeStore(t)
+  const created = await store.taskCreate({
+    title: 'Cross-role checkout ticket',
+    objective: 'Developer and tester both follow the checkout fix.',
+    acceptance: 'The fix ships with regression coverage.',
+    type: 'bug',
+    reporter_role: 'tester',
+    assignee_roles: ['tester', 'developer', 'auditor'],
+  })
+  assert.equal(created.assignee_role, 'developer')
+  assert.deepEqual(created.assignee_roles, ['developer', 'tester', 'auditor'])
+  assert.deepEqual(created.co_assignee_roles, ['tester', 'auditor'])
+
+  let panel = await store.panelSnapshot({ sessionId: 'pm-session' })
+  assert.deepEqual(panel.tasks[0].assignee_roles, ['developer', 'tester', 'auditor'])
+  assert.equal((await store.ticketList({ assignee_role: 'developer' })).total, 1)
+  assert.equal((await store.ticketList({ assignee_role: 'tester' })).total, 1)
+  assert.equal((await store.ticketList({ assignee_role: 'auditor' })).total, 1)
+  assert.equal((await store.ticketList({ assignee_role: 'planner' })).total, 0)
+  const testerDetail = await store.roleDetail({ role: 'tester' })
+  assert.ok(testerDetail.activity.assigned_tickets.some(ticket => ticket.id === created.task_id))
+  assert.ok(!testerDetail.activity.reported_tickets.some(ticket => ticket.id === created.task_id))
+
+  const updated = await store.taskUpdate({
+    task_id: created.task_id,
+    expected_revision: created.revision,
+    assignee_roles: ['auditor', 'developer'],
+  })
+  assert.equal(updated.updated, true)
+  assert.deepEqual(updated.assignee_roles, ['developer', 'auditor'])
+  assert.deepEqual(updated.co_assignee_roles, ['auditor'])
+
+  const claim = await store.claim({ task_id: created.task_id })
+  await store.complete({
+    task_id: created.task_id,
+    token: claim.token,
+    outcome: 'done',
+    summary: 'Implemented the checkout fix.',
+    evidence: 'Focused regression tests passed.',
+  })
+  panel = await store.panelSnapshot({ sessionId: 'pm-session' })
+  assert.equal(panel.tasks[0].assignee_role, 'tester')
+  assert.deepEqual(panel.tasks[0].assignee_roles, ['tester', 'auditor'])
+
+  await assert.rejects(
+    () => store.taskCreate({
+      title: 'Bad co-assignee',
+      objective: 'Reject unknown roles.',
+      acceptance: 'Rejected.',
+      assignee_roles: ['ghost'],
+    }),
+    (error) => error instanceof TeamError && error.code === 'INVALID_ARGS',
+  )
+  await assert.rejects(
+    () => store.taskCreate({
+      title: 'PM as co-assignee',
+      objective: 'Reject non-assignable roles.',
+      acceptance: 'Rejected.',
+      assignee_roles: ['pm'],
+    }),
+    (error) => error instanceof TeamError && error.code === 'INVALID_ARGS',
+  )
+})
+
 test('ticket type tool exposes project types and saves custom workflows for the primary PM', async (t) => {
   const { store } = await makeStore(t)
   const { apply: applyPreset } = await import('../preset.js')

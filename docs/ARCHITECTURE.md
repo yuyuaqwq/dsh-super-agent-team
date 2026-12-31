@@ -96,7 +96,7 @@ DSH 的定时任务只在 DSH 进程运行时触发；电脑睡眠或 DSH 退出
 
 状态按任务保存在 `.super-team/tasks/<id>/task.json` 和 `history.jsonl`；集成日志在任务 `artifacts/`，索引在 `.super-team/index/`。实现在 [`src/team-store.mjs`](../src/team-store.mjs)，PM 工具绑定在 [`preset.js`](../preset.js)，配置面板 RPC 绑定在 [`index.js`](../index.js)。存储细节见 [STORAGE.md](STORAGE.md)。
 
-任务 schemaVersion 为 3，`revision` 从 1 开始，任何任务元数据或 history 变更都会递增。任务现在是统一工单：需求、缺陷、任务等由项目 `ticket_types` 中的 `type` 区分，并记录 `reporter_role` 与 `assignee_role`（初始为流程第一个岗位，随步骤推进自动更新）。`TeamStore.taskUpdate` 支持修改 pending/needs_human 工单的元数据（标题、目标、验收、上下文、优先级、类型、报告人、写范围、依赖、模型覆盖、预算、记忆过滤），但必须带 `expected_revision`；`steps` 只在尚未开始的全新 pending 工单上可改，依赖必须无环。版本引用的普通工单仍可编辑，仅发版门禁工单被锁定。PM 的 claim / complete / deliver / escalate / resume / worker_control（heartbeat/stop/retry）也要求 `expected_revision`，worker 的 complete 要求 claim 返回的 revision；不匹配统一报 `TASK_STALE_REVISION`。
+任务 schemaVersion 为 3，`revision` 从 1 开始，任何任务元数据或 history 变更都会递增。任务现在是统一工单：需求、缺陷、任务等由项目 `ticket_types` 中的 `type` 区分，并记录 `reporter_role`、`assignee_role`（主负责人，初始为流程第一个岗位，随步骤推进自动更新）与 `co_assignee_roles`（最多 8 位额外共同负责人，需为可执行岗位，独立于流程步骤）；读接口返回合并去重后的 `assignee_roles`，岗位名下工单与 `assignee_role` 筛选包含共同负责人，但当前流程步骤的领取资格仍只由 `assignee_role`/步骤决定。`TeamStore.taskUpdate` 支持修改 pending/needs_human 工单的元数据（标题、目标、验收、上下文、优先级、类型、报告人、`assignee_roles` 共同负责人、写范围、依赖、模型覆盖、预算、记忆过滤），但必须带 `expected_revision`；`steps` 只在尚未开始的全新 pending 工单上可改，依赖必须无环。版本引用的普通工单仍可编辑，仅发版门禁工单被锁定。PM 的 claim / complete / deliver / escalate / resume / worker_control（heartbeat/stop/retry）也要求 `expected_revision`，worker 的 complete 要求 claim 返回的 revision；不匹配统一报 `TASK_STALE_REVISION`。
 
 状态值与含义：
 
