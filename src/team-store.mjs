@@ -4940,6 +4940,28 @@ export class TeamStore {
     })
   }
 
+  async moveTaskView(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const viewId = assertString(args.view_id, 'view_id', { max: 40 })
+      if (!TASK_VIEW_ID_RE.test(viewId)) throw new TeamError('INVALID_ARGS', 'view_id must look like W0001')
+      const direction = args.direction
+      if (!['up', 'down'].includes(direction)) throw new TeamError('INVALID_ARGS', 'direction must be up or down')
+      const views = await this._readTaskViewsUnsafe()
+      const index = views.findIndex(view => view.id === viewId)
+      if (index < 0) throw new TeamError('TASK_VIEW_NOT_FOUND', `no saved view ${viewId}`)
+      const swapWith = direction === 'up' ? index - 1 : index + 1
+      if (swapWith < 0 || swapWith >= views.length) return { moved: false, views }
+      const next = views.slice()
+      const current = next[index]
+      next[index] = next[swapWith]
+      next[swapWith] = current
+      await this._writeJson(this.taskViewsFile, { schemaVersion: 1, views: next })
+      return { moved: true, view: next[swapWith], views: next }
+    })
+  }
+
   async panelSnapshot(args = {}) {
     return this._lock(async () => {
       const sessionId = typeof args.sessionId === 'string' && args.sessionId.trim() ? args.sessionId.trim() : undefined
@@ -5000,6 +5022,9 @@ export class TeamStore {
           current_role: activeRole,
           failures: task.failures,
           question: task.gate?.question ?? null,
+          gate_options: Array.isArray(task.gate?.options) ? [...task.gate.options] : [],
+          gate_resume_status: task.gate?.resumeStatus ?? null,
+          reopen_status: task.closed_gate ? 'needs_human' : 'pending',
           created_at: task.createdAt,
           updated_at: task.updatedAt,
           delivered_at: task.deliveredAt ?? null,

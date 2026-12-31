@@ -460,6 +460,135 @@ test('Host task view RPCs persist saved views for the primary PM and expose them
   assert.deepEqual(after.value.task_views, [])
 })
 
+test('Host moveTaskView reorders saved views for the primary PM only', async (t) => {
+  const host = await makeHost(t)
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const first = await host.call('saveTaskView', {
+    sessionId: 'session-pm-a',
+    name: 'First view',
+    layout: 'list',
+    filters: {},
+  })
+  const second = await host.call('saveTaskView', {
+    sessionId: 'session-pm-a',
+    name: 'Second view',
+    layout: 'board',
+    filters: {},
+  })
+  assert.equal(first.ok, true)
+  assert.equal(second.ok, true)
+
+  const moved = await host.call('moveTaskView', {
+    sessionId: 'session-pm-a',
+    view_id: 'W0002',
+    direction: 'up',
+  })
+  assert.equal(moved.ok, true)
+  assert.deepEqual(moved.value.views.map(view => view.name), ['Second view', 'First view'])
+
+  const denied = await host.call('moveTaskView', {
+    sessionId: 'session-pm-b',
+    view_id: 'W0002',
+    direction: 'down',
+  })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'superteam/not-primary-pm')
+
+  const invalid = await host.call('moveTaskView', {
+    sessionId: 'session-pm-a',
+    view_id: 'W0002',
+    direction: 'left',
+  })
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.error.code, 'superteam/invalid-args')
+})
+
+test('Host ticket transition RPC guards writes and performs escalate, resume, close and reopen', async (t) => {
+  const host = await makeHost(t)
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const created = await host.store.taskCreate({
+    title: 'Board move task',
+    objective: 'Move safely.',
+    acceptance: 'State changes are explicit.',
+    steps: ['developer'],
+  })
+
+  const denied = await host.call('ticketTransition', {
+    sessionId: 'session-pm-b',
+    action: 'close',
+    task_id: created.task_id,
+    expected_revision: created.revision,
+    resolution: 'duplicate',
+  })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'superteam/not-primary-pm')
+
+  const invalid = await host.call('ticketTransition', {
+    sessionId: 'session-pm-a',
+    action: 'teleport',
+    task_id: created.task_id,
+  })
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.error.code, 'superteam/invalid-args')
+
+  const escalated = await host.call('ticketTransition', {
+    sessionId: 'session-pm-a',
+    action: 'escalate',
+    task_id: created.task_id,
+    expected_revision: created.revision,
+    question: 'Which tone?',
+    options: ['Formal', 'Casual'],
+  })
+  assert.equal(escalated.ok, true, JSON.stringify(escalated.error ?? null))
+  assert.equal(escalated.value.status, 'needs_human')
+
+  const panel = await host.call('getPanel', { sessionId: 'session-pm-a' })
+  const waiting = panel.value.tasks.find(item => item.id === created.task_id)
+  assert.equal(waiting.gate_resume_status, 'pending')
+  assert.deepEqual(waiting.gate_options, ['Formal', 'Casual'])
+  assert.equal(waiting.reopen_status, 'pending')
+
+  const resumed = await host.call('ticketTransition', {
+    sessionId: 'session-pm-a',
+    action: 'resume',
+    task_id: created.task_id,
+    expected_revision: escalated.value.revision,
+    answer: 'Casual',
+  })
+  assert.equal(resumed.ok, true)
+  assert.equal(resumed.value.status, 'pending')
+
+  const closed = await host.call('ticketTransition', {
+    sessionId: 'session-pm-a',
+    action: 'close',
+    task_id: created.task_id,
+    expected_revision: resumed.value.revision,
+    resolution: 'wontfix',
+  })
+  assert.equal(closed.ok, true)
+  assert.equal(closed.value.status, 'cancelled')
+  assert.equal(closed.value.resolution, 'wontfix')
+
+  const reopened = await host.call('ticketTransition', {
+    sessionId: 'session-pm-a',
+    action: 'reopen',
+    task_id: created.task_id,
+    expected_revision: closed.value.revision,
+  })
+  assert.equal(reopened.ok, true)
+  assert.equal(reopened.value.status, 'pending')
+
+  const stale = await host.call('ticketTransition', {
+    sessionId: 'session-pm-a',
+    action: 'close',
+    task_id: created.task_id,
+    expected_revision: created.revision,
+    resolution: 'duplicate',
+  })
+  assert.equal(stale.ok, false)
+  assert.equal(stale.error.code, 'superteam/task-stale-revision')
+})
+
 test('Host deleteRole applies existing preset and PM permissions and returns the updated panel', async (t) => {
   const host = await makeHost(t)
   await host.store.status({ sessionId: 'session-pm-a' })

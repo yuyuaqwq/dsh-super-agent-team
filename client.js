@@ -223,6 +223,42 @@ window.__ModuleLoader__.load({
       boardColumnEmpty: '暂无工单',
       viewActionFailed: '视图操作失败：',
       hostRestartRequired: '正在运行的 Host 插件代码尚未更新：标签/严重级等字段、工单详情、评论与保存视图暂不可用。请重启 DSH 后再打开；账本数据不受影响。',
+      ticketMoveLabel: '移动工单',
+      ticketMovePlaceholder: '移动到…',
+      ticketMoveTo: '移动到',
+      ticketMoveHint: '拖动卡片到目标列，或使用下方菜单移动。',
+      ticketMoveCloseTitle: '关闭工单',
+      ticketMoveCloseHint: '关闭后任务会停止推进，并记录关闭原因；前置工单关闭不会解除依赖。',
+      ticketMovePickReason: '选择关闭原因…',
+      ticketMoveReason: '关闭原因',
+      ticketMoveEscalateTitle: '升级为待决定',
+      ticketMoveEscalateHint: '写下需要用户决定的问题；任务会进入「待你决定」。',
+      ticketMoveQuestion: '问题',
+      ticketMoveQuestionPlaceholder: '需要用户决定什么？',
+      ticketMoveQuestionRequired: '请填写问题。',
+      ticketMoveOptions: '选项（每行一个，可选）',
+      ticketMoveOptionsPlaceholder: '例如：正式语气、轻松语气（每行一个）',
+      ticketMoveResumeTitle: '回答并继续',
+      ticketMoveResumeHint: '提交回答后，任务会回到下一步继续推进。',
+      ticketMoveResumeQuestion: '待决定问题',
+      ticketMoveAnswer: '回答',
+      ticketMoveAnswerPlaceholder: '写下你的决定或回答…',
+      ticketMoveAnswerRequired: '请填写回答。',
+      ticketMoveSubmitClose: '关闭工单',
+      ticketMoveSubmitEscalate: '提交问题',
+      ticketMoveSubmitResume: '提交回答',
+      ticketMoveBusy: '处理中…',
+      ticketClosedNotice: '工单已关闭。',
+      ticketEscalatedNotice: '已提交问题，工单进入待你决定。',
+      ticketResumedNotice: '回答已提交，任务继续推进。',
+      ticketResumedDeliveryNotice: '回答已提交，任务进入待交付。',
+      ticketReopenedNotice: '工单已重新打开。',
+      ticketReopenedToHumanNotice: '工单已重新打开，并恢复为待你决定。',
+      ticketMoveInvalid: '该工单不能直接移动到这一列；请使用卡片下方的移动菜单，或按团队流程推进。',
+      ticketMoveFailed: '移动工单失败：',
+      moveViewUp: '上移',
+      moveViewDown: '下移',
+      viewMoved: '视图顺序已更新。',
       records: '工作记录',
       memory: '长期记忆',
       activity: '活动摘要',
@@ -667,6 +703,42 @@ window.__ModuleLoader__.load({
       boardColumnEmpty: 'No tickets',
       viewActionFailed: 'View action failed: ',
       hostRestartRequired: 'The running Host plugin is still on older code: labels/severity, ticket details, comments and saved views are unavailable until DSH restarts. Ledger data is unaffected.',
+      ticketMoveLabel: 'Move ticket',
+      ticketMovePlaceholder: 'Move to…',
+      ticketMoveTo: 'Move to',
+      ticketMoveHint: 'Drag the card to a target column, or use the menu below.',
+      ticketMoveCloseTitle: 'Close ticket',
+      ticketMoveCloseHint: 'Closing stops work on the ticket and records a resolution. Closing a prerequisite does not unblock dependents.',
+      ticketMovePickReason: 'Choose a resolution…',
+      ticketMoveReason: 'Resolution',
+      ticketMoveEscalateTitle: 'Escalate for a decision',
+      ticketMoveEscalateHint: 'Write the question the user needs to decide. The ticket moves to Needs human.',
+      ticketMoveQuestion: 'Question',
+      ticketMoveQuestionPlaceholder: 'What does the user need to decide?',
+      ticketMoveQuestionRequired: 'Enter a question.',
+      ticketMoveOptions: 'Options (one per line, optional)',
+      ticketMoveOptionsPlaceholder: 'e.g. Formal tone / Casual tone (one per line)',
+      ticketMoveResumeTitle: 'Answer and continue',
+      ticketMoveResumeHint: 'Submitting the answer returns the task to the next step.',
+      ticketMoveResumeQuestion: 'Pending question',
+      ticketMoveAnswer: 'Answer',
+      ticketMoveAnswerPlaceholder: 'Write the decision or answer…',
+      ticketMoveAnswerRequired: 'Enter an answer.',
+      ticketMoveSubmitClose: 'Close ticket',
+      ticketMoveSubmitEscalate: 'Send question',
+      ticketMoveSubmitResume: 'Submit answer',
+      ticketMoveBusy: 'Working…',
+      ticketClosedNotice: 'Ticket closed.',
+      ticketEscalatedNotice: 'Question submitted; the ticket is now needs human.',
+      ticketResumedNotice: 'Answer submitted; the task continues.',
+      ticketResumedDeliveryNotice: 'Answer submitted; the task is ready for delivery.',
+      ticketReopenedNotice: 'Ticket reopened.',
+      ticketReopenedToHumanNotice: 'Ticket reopened and restored to needs human.',
+      ticketMoveInvalid: 'This ticket cannot move to that column directly. Use the move menu on the card or let the team workflow advance it.',
+      ticketMoveFailed: 'Could not move the ticket: ',
+      moveViewUp: 'Move up',
+      moveViewDown: 'Move down',
+      viewMoved: 'View order updated.',
       records: 'Work records',
       memory: 'Long-term memory',
       activity: 'Activity summary',
@@ -1258,6 +1330,13 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-board-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--st-text) 8%,transparent);font-size:11px;color:var(--st-sub);font-variant-numeric:tabular-nums}
 .st-board-cards{display:flex;flex-direction:column;gap:8px;min-width:0}
 .st-board-empty{margin:0;padding:10px 4px;font-size:12px;line-height:1.5;color:var(--st-sub);text-align:center}
+.st-board-card{display:flex;flex-direction:column;gap:6px;min-width:0}
+.st-board-card[draggable="true"]:hover .st-task-row{border-color:color-mix(in srgb,var(--st-accent) 35%,var(--st-line))}
+.st-board-move{display:block;min-width:0}
+.st-board-move .st-input{height:30px;padding:0 8px;font-size:12px}
+.st-move-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.st-move-label{display:block;font-size:12px;font-weight:500;line-height:1.5;color:var(--st-text)}
+.st-move-options{display:flex;flex-wrap:wrap;gap:6px}
 
 /* Detail records and memory */
 .st-charter-text{margin-top:10px}
@@ -2288,6 +2367,199 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         )
       }
 
+      function TicketMoveDialog({ t, sessionId, task, action, onClose, onDone }) {
+        const [busy, setBusy] = React.useState(false)
+        const [error, setError] = React.useState('')
+        const [resolution, setResolution] = React.useState('')
+        const [question, setQuestion] = React.useState('')
+        const [optionsText, setOptionsText] = React.useState('')
+        const [answer, setAnswer] = React.useState('')
+        const aliveRef = React.useRef(true)
+        const fieldRef = React.useRef(null)
+
+        React.useEffect(() => {
+          aliveRef.current = true
+          return () => { aliveRef.current = false }
+        }, [])
+
+        React.useEffect(() => {
+          if (fieldRef.current) fieldRef.current.focus()
+        }, [])
+
+        React.useEffect(() => {
+          const onKey = (event) => {
+            if (event.key !== 'Escape') return
+            event.preventDefault()
+            if (!busy) onClose()
+          }
+          document.addEventListener('keydown', onKey)
+          return () => document.removeEventListener('keydown', onKey)
+        }, [busy, onClose])
+
+        async function submit() {
+          if (busy) return
+          if (action === 'close' && !resolution) {
+            setError(t('ticketMovePickReason'))
+            return
+          }
+          if (action === 'escalate' && !question.trim()) {
+            setError(t('ticketMoveQuestionRequired'))
+            return
+          }
+          if (action === 'resume' && !answer.trim()) {
+            setError(t('ticketMoveAnswerRequired'))
+            return
+          }
+          setBusy(true)
+          setError('')
+          try {
+            const payload = {
+              sessionId,
+              action,
+              task_id: task.id,
+              expected_revision: task.revision,
+            }
+            if (action === 'close') payload.resolution = resolution
+            if (action === 'escalate') {
+              payload.question = question.trim()
+              payload.options = optionsText.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+            }
+            if (action === 'resume') payload.answer = answer.trim()
+            const result = await call('ticketTransition', payload)
+            if (!aliveRef.current) return
+            onDone(result)
+          } catch (err) {
+            if (aliveRef.current) {
+              setError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
+            }
+          } finally {
+            if (aliveRef.current) setBusy(false)
+          }
+        }
+
+        const title = action === 'close'
+          ? t('ticketMoveCloseTitle')
+          : action === 'escalate' ? t('ticketMoveEscalateTitle') : t('ticketMoveResumeTitle')
+        const submitLabel = action === 'close'
+          ? t('ticketMoveSubmitClose')
+          : action === 'escalate' ? t('ticketMoveSubmitEscalate') : t('ticketMoveSubmitResume')
+        const options = Array.isArray(task.gate_options) ? task.gate_options : []
+        const bodyNodes = []
+        if (action === 'close') {
+          bodyNodes.push(h('p', { key: 'close-hint', className: 'st-record-field-text' }, t('ticketMoveCloseHint')))
+          bodyNodes.push(h('label', { key: 'reason', className: 'st-move-field' },
+            h('span', { className: 'st-move-label' }, t('ticketMoveReason')),
+            h('select', {
+              ref: fieldRef,
+              className: 'st-input st-select',
+              value: resolution,
+              disabled: busy,
+              onChange: (event) => setResolution(event.target.value),
+            },
+              h('option', { value: '' }, t('ticketMovePickReason')),
+              ...['duplicate', 'wontfix', 'obsolete', 'cancelled'].map(item => h('option', { key: item, value: item }, ticketResolutionText(item, t))))))
+        } else if (action === 'escalate') {
+          bodyNodes.push(h('p', { key: 'escalate-hint', className: 'st-record-field-text' }, t('ticketMoveEscalateHint')))
+          bodyNodes.push(h('label', { key: 'question', className: 'st-move-field' },
+            h('span', { className: 'st-move-label' }, t('ticketMoveQuestion')),
+            h('textarea', {
+              ref: fieldRef,
+              className: 'st-input',
+              rows: 3,
+              value: question,
+              disabled: busy,
+              placeholder: t('ticketMoveQuestionPlaceholder'),
+              onChange: (event) => setQuestion(event.target.value),
+            })))
+          bodyNodes.push(h('label', { key: 'options', className: 'st-move-field' },
+            h('span', { className: 'st-move-label' }, t('ticketMoveOptions')),
+            h('textarea', {
+              className: 'st-input',
+              rows: 3,
+              value: optionsText,
+              disabled: busy,
+              placeholder: t('ticketMoveOptionsPlaceholder'),
+              onChange: (event) => setOptionsText(event.target.value),
+            })))
+        } else {
+          bodyNodes.push(h('p', { key: 'resume-hint', className: 'st-record-field-text' }, t('ticketMoveResumeHint')))
+          if (task.question) {
+            bodyNodes.push(h('div', { key: 'resume-question', className: 'st-form-card' },
+              h('span', { className: 'st-move-label' }, t('ticketMoveResumeQuestion')),
+              h('p', { className: 'st-record-field-text' }, task.question)))
+          }
+          if (options.length > 0) {
+            bodyNodes.push(h('div', { key: 'resume-options', className: 'st-move-options' },
+              ...options.map(option => h('button', {
+                key: option,
+                type: 'button',
+                className: 'st-btn st-btn--ghost st-btn--sm',
+                disabled: busy,
+                onClick: () => setAnswer(option),
+              }, option))))
+          }
+          bodyNodes.push(h('label', { key: 'answer', className: 'st-move-field' },
+            h('span', { className: 'st-move-label' }, t('ticketMoveAnswer')),
+            h('textarea', {
+              ref: fieldRef,
+              className: 'st-input',
+              rows: 3,
+              value: answer,
+              disabled: busy,
+              placeholder: t('ticketMoveAnswerPlaceholder'),
+              onChange: (event) => setAnswer(event.target.value),
+            })))
+        }
+
+        return ReactDOM.createPortal(
+          h('div', {
+            className: 'st-backdrop',
+            style: { zIndex: 10040 },
+            onMouseDown: (event) => {
+              if (event.target === event.currentTarget && !busy) onClose()
+            },
+          }, h('div', {
+            className: 'st-dialog st-dialog--compact st-gate',
+            role: 'dialog',
+            'aria-modal': true,
+            'aria-label': title,
+            tabIndex: -1,
+          },
+            h('div', { className: 'st-gate-head' },
+              h('div', { className: 'st-gate-icon', 'aria-hidden': true }, h(Icon, { name: 'alert', size: 18 })),
+              h('div', { className: 'st-gate-copy' },
+                h('h2', { className: 'st-gate-title' }, title),
+                h('p', { className: 'st-gate-hint' }, `${task.id} · ${task.title}`)),
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--ghost st-btn--icon st-btn--sm',
+                style: { marginLeft: 'auto' },
+                'aria-label': t('close'),
+                title: t('close'),
+                disabled: busy,
+                onClick: onClose,
+              }, h(Icon, { name: 'close', size: 16 }))),
+            h('div', { className: 'st-gate-body', style: { padding: '14px 22px 0', gap: '12px', flex: '1 1 auto' } },
+              error ? h('p', { className: 'st-gate-error', role: 'alert' }, error) : null,
+              ...bodyNodes),
+            h('div', { className: 'st-gate-footer', style: { gap: '8px' } },
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                disabled: busy,
+                onClick: onClose,
+              }, t('cancel')),
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--primary st-btn--sm',
+                disabled: busy,
+                onClick: () => { void submit() },
+              }, busy ? t('ticketMoveBusy') : submitLabel))),
+          ),
+          document.body,
+        )
+      }
+
       function RoleMeetingDialog({ t, sessionId, roles, onClose, onOpenPm }) {
         const candidates = (roles ?? []).filter(role => role.role !== 'pm' && role.assignable)
         const [selected, setSelected] = React.useState([])
@@ -2672,6 +2944,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [taskViewBusy, setTaskViewBusy] = React.useState(false)
         const [taskViewNotice, setTaskViewNotice] = React.useState('')
         const [taskViewError, setTaskViewError] = React.useState('')
+        const [ticketMove, setTicketMove] = React.useState(null)
+        const [ticketMoveNotice, setTicketMoveNotice] = React.useState('')
+        const [ticketMoveError, setTicketMoveError] = React.useState('')
+        const [ticketMoving, setTicketMoving] = React.useState(null)
+        const [dragTicketId, setDragTicketId] = React.useState(null)
         const [templates, setTemplates] = React.useState(null)
         const [templatesLoading, setTemplatesLoading] = React.useState(false)
         const [templatesError, setTemplatesError] = React.useState('')
@@ -2936,6 +3213,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setSelectedViewId(null)
           setTaskViewName('')
           setTaskViewBusy(false)
+          setTicketMove(null)
+          setTicketMoveNotice('')
+          setTicketMoveError('')
+          setTicketMoving(null)
+          setDragTicketId(null)
           setTaskViewNotice('')
           setTaskViewError('')
           lastInitializedRef.current = null
@@ -3121,6 +3403,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setSelectedViewId(null)
           setTaskViewName('')
           setTaskViewBusy(false)
+          setTicketMove(null)
+          setTicketMoveNotice('')
+          setTicketMoveError('')
+          setTicketMoving(null)
+          setDragTicketId(null)
           setTaskViewNotice('')
           setTaskViewError('')
           dragRef.current = null
@@ -3173,6 +3460,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setSelectedViewId(null)
           setTaskViewName('')
           setTaskViewBusy(false)
+          setTicketMove(null)
+          setTicketMoveNotice('')
+          setTicketMoveError('')
+          setTicketMoving(null)
+          setDragTicketId(null)
           setTaskViewNotice('')
           setTaskViewError('')
           dragRef.current = null
@@ -3184,6 +3476,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         function dismissOneLevel() {
           if (busy) return
           if (ticketTaskId) return
+          if (ticketMove) return
           if (roleResetConfirm) {
             setRoleResetConfirm(null)
             return
@@ -3758,9 +4051,89 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           taskSearchRef.current?.focus?.()
         }
 
+        function ticketMovesFor(task) {
+          if (!task) return []
+          const moves = []
+          if (task.status === 'pending') {
+            moves.push({ action: 'escalate', target: 'needs_human' })
+            if (!task.version_id) moves.push({ action: 'close', target: 'cancelled' })
+          } else if (task.status === 'needs_human') {
+            const resumeTarget = task.gate_resume_status === 'ready_delivery' ? 'ready_delivery' : 'pending'
+            moves.push({ action: 'resume', target: resumeTarget })
+            if (!task.version_id && task.gate_resume_status !== 'ready_delivery') {
+              moves.push({ action: 'close', target: 'cancelled' })
+            }
+          } else if (task.status === 'cancelled' && task.closed_by === 'ticket') {
+            moves.push({
+              action: 'reopen',
+              target: task.reopen_status === 'needs_human' ? 'needs_human' : 'pending',
+            })
+          }
+          return moves
+        }
+
+        function beginTicketMove(task, target) {
+          const move = ticketMovesFor(task).find(item => item.target === target)
+          setTaskViewError('')
+          setTaskViewNotice('')
+          if (!move) {
+            setTicketMoveNotice('')
+            setTicketMoveError(t('ticketMoveInvalid'))
+            return
+          }
+          setTicketMoveError('')
+          setTicketMoveNotice('')
+          if (move.action === 'reopen') {
+            void reopenTicketFromBoard(task)
+            return
+          }
+          setTicketMove({ task, action: move.action, target: move.target })
+        }
+
+        async function reopenTicketFromBoard(task) {
+          if (ticketMoving) return
+          const requestSession = sessionId
+          setTicketMoving(task.id)
+          setTicketMoveError('')
+          setTicketMoveNotice('')
+          try {
+            const result = await call('ticketTransition', {
+              sessionId,
+              action: 'reopen',
+              task_id: task.id,
+              expected_revision: task.revision,
+            })
+            if (currentSessionRef.current !== requestSession) return
+            setTicketMoveNotice(t(result?.status === 'needs_human' ? 'ticketReopenedToHumanNotice' : 'ticketReopenedNotice'))
+            await load()
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setTicketMoveError(`${t('ticketMoveFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setTicketMoving(null)
+          }
+        }
+
+        function handleTicketMoveDone(result) {
+          const action = ticketMove?.action
+          setTicketMove(null)
+          setTicketMoveError('')
+          let notice = t('ticketReopenedNotice')
+          if (action === 'close') notice = t('ticketClosedNotice')
+          else if (action === 'escalate') notice = t('ticketEscalatedNotice')
+          else if (action === 'resume') {
+            notice = t(result?.status === 'ready_delivery' ? 'ticketResumedDeliveryNotice' : 'ticketResumedNotice')
+          }
+          setTicketMoveNotice(notice)
+          void load()
+        }
+
         function applyTaskView(viewId) {
           setTaskViewError('')
           setTaskViewNotice('')
+          setTicketMoveError('')
+          setTicketMoveNotice('')
           if (!viewId) {
             setSelectedViewId(null)
             setTaskViewName('')
@@ -3789,6 +4162,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskViewBusy(true)
           setTaskViewError('')
           setTaskViewNotice('')
+          setTicketMoveError('')
+          setTicketMoveNotice('')
           try {
             const result = await call('saveTaskView', {
               sessionId,
@@ -3821,12 +4196,45 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskViewBusy(true)
           setTaskViewError('')
           setTaskViewNotice('')
+          setTicketMoveError('')
+          setTicketMoveNotice('')
           try {
             await call('deleteTaskView', { sessionId, view_id: selectedViewId })
             if (currentSessionRef.current !== requestSession) return
             setSelectedViewId(null)
             setTaskViewName('')
             setTaskViewNotice(t('viewDeleted'))
+            await load()
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setTaskViewError(`${t('viewActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setTaskViewBusy(false)
+          }
+        }
+
+        async function moveSelectedView(direction) {
+          if (taskViewBusy || !selectedViewId) return
+          const views = Array.isArray(data?.task_views) ? data.task_views : []
+          const index = views.findIndex(view => view.id === selectedViewId)
+          if (index < 0) return
+          const swapWith = direction === 'up' ? index - 1 : index + 1
+          if (swapWith < 0 || swapWith >= views.length) return
+          const requestSession = sessionId
+          setTaskViewBusy(true)
+          setTaskViewError('')
+          setTaskViewNotice('')
+          setTicketMoveError('')
+          setTicketMoveNotice('')
+          try {
+            await call('moveTaskView', {
+              sessionId,
+              view_id: selectedViewId,
+              direction,
+            })
+            if (currentSessionRef.current !== requestSession) return
+            setTaskViewNotice(t('viewMoved'))
             await load()
           } catch (err) {
             if (currentSessionRef.current === requestSession) {
@@ -4637,6 +5045,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const hostStale = !Array.isArray(data?.task_views)
           const viewWritable = canWrite && !hostStale
           const selectedView = selectedViewId ? taskViews.find(view => view.id === selectedViewId) ?? null : null
+          const selectedViewIndex = selectedView ? taskViews.findIndex(view => view.id === selectedView.id) : -1
           const viewBar = h('div', { key: 'view-bar', className: 'st-task-views' },
             h('div', { className: 'st-view-switch', role: 'group', 'aria-label': t('taskLayoutLabel') },
               h('button', {
@@ -4684,13 +5093,89 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               ? h('button', {
                   type: 'button',
                   className: 'st-btn st-btn--ghost st-btn--sm',
+                  disabled: taskViewBusy || selectedViewIndex <= 0,
+                  onClick: () => { void moveSelectedView('up') },
+                }, t('moveViewUp'))
+              : null,
+            viewWritable && selectedView
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--ghost st-btn--sm',
+                  disabled: taskViewBusy || selectedViewIndex < 0 || selectedViewIndex >= taskViews.length - 1,
+                  onClick: () => { void moveSelectedView('down') },
+                }, t('moveViewDown'))
+              : null,
+            viewWritable && selectedView
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--ghost st-btn--sm',
                   disabled: taskViewBusy,
                   onClick: () => { void deleteSelectedView() },
                 }, t('deleteView'))
               : null)
-          const viewStatus = taskViewError || taskViewNotice
-            ? h('p', { key: 'view-status', className: taskViewError ? 'st-gate-error' : 'st-muted', role: taskViewError ? 'alert' : 'status' }, taskViewError || taskViewNotice)
+          const statusError = taskViewError || ticketMoveError
+          const statusNotice = ticketMoveNotice || taskViewNotice
+          const viewStatus = statusError || statusNotice
+            ? h('p', { key: 'view-status', className: statusError ? 'st-gate-error' : 'st-muted', role: statusError ? 'alert' : 'status' }, statusError || statusNotice)
             : null
+          const canMoveTickets = canWrite && !hostStale
+          const boardTaskById = new Map(tasks.map(task => [task.id, task]))
+          const renderBoardCard = (task) => {
+            const moves = canMoveTickets ? ticketMovesFor(task) : []
+            const movable = moves.length > 0
+            return h('div', {
+              key: task.id,
+              className: 'st-board-card',
+              title: movable ? t('ticketMoveHint') : undefined,
+              draggable: movable,
+              onDragStart: movable ? (event) => {
+                setDragTicketId(task.id)
+                if (event.dataTransfer) {
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('text/plain', task.id)
+                }
+              } : undefined,
+              onDragEnd: movable ? () => setDragTicketId(null) : undefined,
+            },
+              renderTaskRow(task),
+              movable
+                ? h('label', { className: 'st-board-move' },
+                    h('span', { className: 'st-sr-only' }, t('ticketMoveLabel')),
+                    h('select', {
+                      className: 'st-input st-select',
+                      value: '',
+                      disabled: Boolean(ticketMoving),
+                      'aria-label': t('ticketMoveLabel'),
+                      onChange: (event) => {
+                        const target = event.target.value
+                        if (target) beginTicketMove(task, target)
+                      },
+                    },
+                      h('option', { value: '' }, t('ticketMovePlaceholder')),
+                      ...moves.map(move => h('option', { key: move.target, value: move.target }, `${t('ticketMoveTo')} ${statusLabel(move.target)}`))))
+                : null)
+          }
+          const handleBoardDragOver = (event) => {
+            if (!canMoveTickets || !dragTicketId) return
+            event.preventDefault()
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+          }
+          const handleBoardDrop = (event, target) => {
+            if (!canMoveTickets) return
+            event.preventDefault()
+            const task = boardTaskById.get(dragTicketId)
+            setDragTicketId(null)
+            if (!task || task.status === target) return
+            const move = ticketMovesFor(task).find(item => item.target === target)
+            if (!move) {
+              setTaskViewError('')
+              setTaskViewNotice('')
+              setTicketMoveNotice('')
+              setTicketMoveError(t('ticketMoveInvalid'))
+              return
+            }
+            beginTicketMove(task, target)
+          }
           const boardColumns = taskLayout === 'board'
             ? statusDefs.filter(([key]) => taskStatusFilter === 'all' || key === taskStatusFilter)
             : []
@@ -4698,13 +5183,19 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             ? h('div', { key: 'task-board', className: 'st-task-board' },
                 ...boardColumns.map(([key, label]) => {
                   const columnTasks = visibleTasks.filter(task => task.status === key)
-                  return h('section', { key, className: 'st-board-col', 'aria-label': `${label} · ${columnTasks.length}` },
+                  return h('section', {
+                    key,
+                    className: 'st-board-col',
+                    'aria-label': `${label} · ${columnTasks.length}`,
+                    onDragOver: canMoveTickets ? handleBoardDragOver : undefined,
+                    onDrop: canMoveTickets ? (event) => handleBoardDrop(event, key) : undefined,
+                  },
                     h('div', { className: 'st-board-col-head' },
                       h('h4', { className: 'st-board-col-title' }, label),
                       h('span', { className: 'st-board-count' }, String(columnTasks.length))),
                     columnTasks.length === 0
                       ? h('p', { className: 'st-board-empty' }, t('boardColumnEmpty'))
-                      : h('div', { className: 'st-board-cards' }, ...columnTasks.map(renderTaskRow)))
+                      : h('div', { className: 'st-board-cards' }, ...columnTasks.map(renderBoardCard)))
                 }))
             : null
           const list = visibleTasks.length === 0
@@ -6212,6 +6703,17 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 outcomeLabel,
                 priorityLabel,
                 dateLabel,
+              })
+            : null,
+          ticketMove && data?.initialized
+            ? h(TicketMoveDialog, {
+                key: `superteam-ticket-move-${ticketMove.task.id}-${ticketMove.action}`,
+                t,
+                sessionId,
+                task: ticketMove.task,
+                action: ticketMove.action,
+                onClose: () => setTicketMove(null),
+                onDone: handleTicketMoveDone,
               })
             : null)
       }

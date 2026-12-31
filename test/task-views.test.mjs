@@ -120,6 +120,41 @@ test('saved task views validate filters, limits and primary PM ownership', async
   )
 })
 
+test('saved task views can be reordered by the primary PM', async (t) => {
+  const { store } = await makeStore(t)
+  for (const name of ['Alpha', 'Beta', 'Gamma']) {
+    await store.saveTaskView({ sessionId: 'pm-session', name, layout: 'list', filters: {} })
+  }
+  let panel = await store.panelSnapshot({ sessionId: 'pm-session' })
+  assert.deepEqual(panel.task_views.map(view => view.name), ['Alpha', 'Beta', 'Gamma'])
+
+  let moved = await store.moveTaskView({ sessionId: 'pm-session', view_id: 'W0003', direction: 'up' })
+  assert.equal(moved.moved, true)
+  assert.equal(moved.view.name, 'Gamma')
+  assert.deepEqual(moved.views.map(view => view.id), ['W0001', 'W0003', 'W0002'])
+
+  moved = await store.moveTaskView({ sessionId: 'pm-session', view_id: 'W0001', direction: 'up' })
+  assert.equal(moved.moved, false)
+  moved = await store.moveTaskView({ sessionId: 'pm-session', view_id: 'W0002', direction: 'down' })
+  assert.equal(moved.moved, false)
+
+  await assert.rejects(
+    () => store.moveTaskView({ sessionId: 'pm-session', view_id: 'W0003', direction: 'sideways' }),
+    (error) => error instanceof TeamError && error.code === 'INVALID_ARGS',
+  )
+  await assert.rejects(
+    () => store.moveTaskView({ sessionId: 'pm-session', view_id: 'W0099', direction: 'up' }),
+    (error) => error instanceof TeamError && error.code === 'TASK_VIEW_NOT_FOUND',
+  )
+  await assert.rejects(
+    () => store.moveTaskView({ sessionId: 'other-session', view_id: 'W0003', direction: 'up' }),
+    (error) => error instanceof TeamError && error.code === 'NOT_PRIMARY_PM',
+  )
+
+  panel = await store.panelSnapshot({ sessionId: 'pm-session' })
+  assert.deepEqual(panel.task_views.map(view => view.id), ['W0001', 'W0003', 'W0002'])
+})
+
 test('reading an uninitialized workspace does not create a ledger for task views', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-task-views-empty-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))

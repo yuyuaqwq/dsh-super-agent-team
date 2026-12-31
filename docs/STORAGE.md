@@ -44,7 +44,7 @@
   archive/legacy-v1-<timestamp>/ 迁移前的旧 state.json / events.jsonl
 ```
 
-`task-views.json`（schemaVersion 1）保存主 PM 保存的任务视图：名称、布局（`list` / `board`）以及状态、类型、标签、关键词筛选。读取时会跳过无效条目；文件结构损坏或版本未知会返回 `TASK_VIEWS_INVALID`，不会静默重建。全局页只读展示并应用视图，只有主 PM 可以保存（同名覆盖更新）或删除视图。
+`task-views.json`（schemaVersion 1）保存主 PM 保存的任务视图：名称、布局（`list` / `board`）以及状态、类型、标签、关键词筛选。数组顺序就是下拉顺序，主 PM 可以通过 `moveTaskView` 上移/下移。读取时会跳过无效条目；文件结构损坏或版本未知会返回 `TASK_VIEWS_INVALID`，不会静默重建。全局页只读展示并应用视图，只有主 PM 可以保存（同名覆盖更新）、排序或删除视图。
 
 ## 任务账本
 

@@ -1562,6 +1562,32 @@ export function apply(ctx, options = {}) {
         return success(result)
       }
 
+      if (endpoint === 'ticketTransition') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const action = payload.action
+        const common = {
+          sessionId,
+          task_id: payload.task_id,
+          expected_revision: payload.expected_revision,
+        }
+        if (action === 'close') {
+          return success(await store.ticketClose({ ...common, resolution: payload.resolution }))
+        }
+        if (action === 'reopen') return success(await store.ticketReopen(common))
+        if (action === 'escalate') {
+          return success(await store.escalate({
+            ...common,
+            question: payload.question,
+            options: payload.options,
+          }))
+        }
+        if (action === 'resume') {
+          return success(await store.resume({ ...common, answer: payload.answer }))
+        }
+        return failure('superteam/invalid-args', 'action must be close, reopen, escalate, or resume')
+      }
+
       if (endpoint === 'saveTaskView') {
         const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
         await requireWritable(ctx, store, sessionId, preset)
@@ -1580,6 +1606,17 @@ export function apply(ctx, options = {}) {
         const result = await store.deleteTaskView({
           sessionId,
           view_id: payload.view_id,
+        })
+        return success(result)
+      }
+
+      if (endpoint === 'moveTaskView') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.moveTaskView({
+          sessionId,
+          view_id: payload.view_id,
+          direction: payload.direction,
         })
         return success(result)
       }
