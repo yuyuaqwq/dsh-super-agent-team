@@ -139,6 +139,7 @@ window.__ModuleLoader__.load({
       tabTeam: '岗位',
       tabWatch: '值班',
       tabTasks: '工单',
+      ticketStatusSummary: '工单状态',
       iteration: '自主迭代',
       iterationOff: '未启用',
       iterationActive: '自主推进中',
@@ -703,6 +704,7 @@ window.__ModuleLoader__.load({
       tabTeam: 'Team',
       tabWatch: 'Watch',
       tabTasks: 'Tickets',
+      ticketStatusSummary: 'Ticket status',
       iteration: 'Autonomous iteration',
       iterationOff: 'Off',
       iterationActive: 'Active',
@@ -1462,6 +1464,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-task-stats .st-stat{padding:8px 12px;gap:2px;border-radius:10px}
 .st-task-stats .st-stat-label{font-size:11px}
 .st-task-stats .st-stat-value{font-size:18px;line-height:1.25}
+.st-overview-stats .st-stat{padding:10px 12px;border-color:var(--st-line-soft);background:var(--st-surface)}
 .st-stat{display:flex;flex-direction:column;gap:4px;min-width:0;padding:12px 14px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-card)}
 .st-stat-label{font-size:12px;line-height:1.4;color:var(--st-sub)}
 .st-stat-value{font-size:24px;line-height:1.2;font-weight:600;color:var(--st-text);font-variant-numeric:tabular-nums}
@@ -5342,8 +5345,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             [t('needsHuman'), summary.needs_human ?? 0, 'warn'],
             [t('delivered'), summary.delivered ?? 0, 'success'],
           ]
-          const stats = h('div', { key: 'stats', className: 'st-stat-grid' },
-            ...overviewStats.map(([label, value, tone]) => statTile(label, value, Number(value) > 0 ? tone : '', label)))
+          const stats = h('section', { key: 'stats', className: 'st-card' },
+            h('div', { className: 'st-card-head' },
+              h('h3', { className: 'st-card-title' }, h(Icon, { name: 'list', size: 16 }), t('ticketStatusSummary'))),
+            h('div', { className: 'st-stat-grid st-overview-stats' },
+              ...overviewStats.map(([label, value, tone]) => statTile(label, value, Number(value) > 0 ? tone : '', label))))
           const focusPool = tasks.filter((task) => !['delivered', 'cancelled'].includes(task.status) && task.status !== 'pending')
           const focusSource = focusPool.length > 0 ? focusPool : tasks.filter((task) => task.status === 'pending')
           const focusTasks = focusSource.slice()

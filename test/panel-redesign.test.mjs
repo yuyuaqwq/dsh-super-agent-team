@@ -53,6 +53,8 @@ test('main PM panel orders workflow tabs first and uses the 工单 label', () =>
   const overview = extractFunction('renderOverview')
   assert.match(overview, /return \[hero, hqCard, renderIterationCard\(\), stats, focusCard\]/)
   assert.doesNotMatch(overview, /hero, renderIterationCard\(\), stats, focusCard, hqCard/)
+  assert.match(overview, /h\('section', \{ key: 'stats', className: 'st-card' \},\s*\n\s+h\('div', \{ className: 'st-card-head' \},\s*\n\s+h\('h3', \{ className: 'st-card-title' \}, h\(Icon, \{ name: 'list', size: 16 \}\), t\('ticketStatusSummary'\)\)\)/)
+  assert.match(overview, /st-stat-grid st-overview-stats/)
 })
 
 test('version release tab reads versions and offers approval for pending human gates', () => {
