@@ -6832,18 +6832,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               items.push(h('div', { key: 'versions-empty' },
                 emptyState({ icon: 'activity', title: t('versionsEmpty'), text: t('versionsEmptyHint') })))
             } else {
-              const versionListSection = h('section', { key: 'version-list-section', className: 'st-card' },
-                h('div', { className: 'st-card-head' },
-                  h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('versionsListTitle')),
-                  h('span', { className: 'st-muted' }, String(versionSummaries.length))),
-                h('div', { className: 'st-version-list', role: 'group', 'aria-label': t('versionSelectLabel') },
-                  h('div', { className: 'st-version-table-head', 'aria-hidden': true },
-                    h('span', {}, t('tabVersions')),
-                    h('span', {}, t('versionStatusColumn')),
-                    h('span', {}, t('versionTargetColumn')),
-                    h('span', {}, t('versionProgressColumn')),
-                    h('span', {}, t('versionApprovalColumn'))),
-                  ...versionSummaries.map(version => {
+              const versionRowButtons = versionSummaries.map(version => {
                     const progress = version.progress ?? {}
                     const approvalInfo = versionApprovalInfo(version)
                     return h('button', {
@@ -6876,8 +6865,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                       cell(t('versionTargetColumn'), version.target_at ? dateLabel(version.target_at) : t('versionNoTarget')),
                       cell(t('versionProgressColumn'), `${progress.tickets_delivered ?? 0} / ${progress.tickets_total ?? 0}`),
                       cell(t('versionApprovalColumn'), approvalInfo.text))
-                  })))
-              items.push(versionListSection)
+                  })
+              let versionDetailCard = null
               if (selectedVersion && versionExpanded) {
                 const version = selectedVersion
                 const progress = version.progress ?? {}
@@ -7160,7 +7149,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 if (version.release?.path) {
                   releaseRows.push(h('p', { key: 'release-path', className: 'st-muted' }, `${t('versionReleasePath')}: ${version.release.path}`))
                 }
-                items.push(h('section', { key: 'version-detail', className: 'st-card st-version-detail' },
+                versionDetailCard = h('section', { key: 'version-detail', className: 'st-card st-version-detail' },
                   h('div', { className: 'st-card-head' },
                     h('h3', { className: 'st-card-title' },
                       h(Icon, { name: 'list', size: 16 }),
@@ -7172,8 +7161,26 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   planEditor ?? planCopy,
                   h('p', { className: 'st-help' }, planHint),
                   itemsSection,
-                  ...releaseRows))
+                  ...releaseRows)
               }
+              const versionListSection = h('section', { key: 'version-list-section', className: 'st-card' },
+                h('div', { className: 'st-card-head' },
+                  h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('versionsListTitle')),
+                  h('span', { className: 'st-muted' }, String(versionSummaries.length))),
+                h('div', { className: 'st-version-list', role: 'group', 'aria-label': t('versionSelectLabel') },
+                  h('div', { className: 'st-version-table-head', 'aria-hidden': true },
+                    h('span', {}, t('tabVersions')),
+                    h('span', {}, t('versionStatusColumn')),
+                    h('span', {}, t('versionTargetColumn')),
+                    h('span', {}, t('versionProgressColumn')),
+                    h('span', {}, t('versionApprovalColumn'))),
+                  ...versionSummaries.flatMap((version, index) => {
+                    const row = versionRowButtons[index]
+                    return versionDetailCard && version.id === selectedVersionId && versionExpanded
+                      ? [row, versionDetailCard]
+                      : [row]
+                  })))
+              items.push(versionListSection)
             }
           }
           return items
