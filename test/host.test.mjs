@@ -2033,3 +2033,32 @@ test('Host ticket field RPCs enforce primary PM writes, revision CAS and field l
   assert.deepEqual(global.value.ticket_fields, [])
   assert.deepEqual(global.value.tasks[0].custom_fields, {})
 })
+
+test('Host version RPCs expose release data read-only and approve only for the primary PM', async (t) => {
+  const host = await makeHost(t)
+  await host.store.status({ sessionId: 'session-pm-a' })
+
+  const versions = await host.call('getVersions', { sessionId: 'session-pm-a' })
+  assert.equal(versions.ok, true, JSON.stringify(versions.error ?? null))
+  assert.ok(Array.isArray(versions.value.versions))
+  assert.ok(versions.value.iteration)
+  const empty = await host.call('getVersions', {})
+  assert.equal(empty.ok, false)
+  assert.equal(empty.error.code, 'superteam/invalid-args')
+
+  const denied = await host.call('approveVersionRelease', {
+    sessionId: 'session-pm-b',
+    version_id: 'V0001',
+    expected_revision: 1,
+  })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'superteam/not-primary-pm')
+
+  const missing = await host.call('approveVersionRelease', {
+    sessionId: 'session-pm-a',
+    version_id: 'V0001',
+    expected_revision: 1,
+  })
+  assert.equal(missing.ok, false)
+  assert.equal(missing.error.code, 'superteam/version-not-found')
+})

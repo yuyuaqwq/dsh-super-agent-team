@@ -2531,6 +2531,23 @@ export function apply(ctx, options = {}) {
         return success({ panel, iteration_result: result })
       }
 
+      if (endpoint === 'getVersions') {
+        const { store } = await resolveContext(ctx, payload.sessionId, signal)
+        return success(await store.versionList())
+      }
+
+      if (endpoint === 'approveVersionRelease') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.versionApproveRelease({
+          sessionId,
+          version_id: payload.version_id,
+          expected_revision: payload.expected_revision,
+        })
+        const panel = await panelValue(ctx, store, sessionId, preset)
+        return success({ version_result: result, panel })
+      }
+
       if (endpoint === 'adopt') {
         const { agent, store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
         if (preset !== 'superteam') {

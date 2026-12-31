@@ -1,0 +1,98 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const source = readFileSync(path.resolve(here, '..', 'client.js'), 'utf8')
+
+function extractFunction(name) {
+  const start = source.indexOf(`function ${name}(`)
+  assert.ok(start >= 0, `${name} should exist in client.js`)
+  let paren = source.indexOf('(', start)
+  let parenDepth = 0
+  for (; paren < source.length; paren += 1) {
+    const character = source[paren]
+    if (character === '(') parenDepth += 1
+    else if (character === ')') {
+      parenDepth -= 1
+      if (parenDepth === 0) break
+    }
+  }
+  let index = source.indexOf('{', paren)
+  let depth = 0
+  let end = -1
+  for (; index < source.length; index += 1) {
+    const character = source[index]
+    if (character === '{') depth += 1
+    else if (character === '}') {
+      depth -= 1
+      if (depth === 0) {
+        end = index + 1
+        break
+      }
+    }
+  }
+  assert.ok(end > start, `${name} should have a complete body`)
+  return source.slice(start, end)
+}
+
+test('main PM panel orders workflow tabs first and uses the 工单 label', () => {
+  assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'templates', 'watch'\]/)
+  assert.match(source, /tabTasks: '工单'/)
+  assert.match(source, /tabTasks: 'Tickets'/)
+  assert.match(source, /tabVersions: '版本发布'/)
+  assert.match(source, /tabVersions: 'Releases'/)
+  assert.match(source, /taskQueue: '工单队列'/)
+  assert.match(source, /taskQueue: 'Ticket queue'/)
+  assert.match(source, /noMatchingTasks: '没有匹配的工单'/)
+  assert.match(source, /noMatchingTasks: 'No matching tickets'/)
+  assert.match(source, /if \(tabId === 'versions'\) return renderVersions\(\)/)
+})
+
+test('version release tab reads versions and offers approval for pending human gates', () => {
+  const body = extractFunction('renderVersions')
+  for (const expected of [
+    'versionsTitle',
+    'versionProgressLabel',
+    'versionGate',
+    'versionApprovalText',
+    'versionReleaseReport',
+    'versionReleasePath',
+    'versionApprove',
+    'approveVersion',
+    'loadVersions',
+  ]) assert.ok(body.includes(expected), `renderVersions should include ${expected}`)
+  assert.match(body, /version\.status === 'release_ready' && requiresApproval && approval === 'pending'/)
+  assert.match(source, /call\('getVersions', \{ sessionId \}\)/)
+  assert.match(source, /call\('approveVersionRelease', \{[\s\S]*?version_id: version\.id,[\s\S]*?expected_revision: version\.revision/)
+  assert.match(source, /activeTab !== 'versions'\) return[\s\S]*?void loadVersions\(\)/)
+  const approvalText = vm.runInNewContext(`(${extractFunction('versionApprovalText')})`, {})
+  const t = (key) => key
+  assert.equal(approvalText('pending', t), 'versionApprovalPending')
+  assert.equal(approvalText('approved', t), 'versionApprovalApproved')
+  assert.equal(approvalText('rejected', t), 'versionApprovalRejected')
+  assert.equal(approvalText('not_required', t), 'versionApprovalNotRequired')
+  assert.equal(approvalText('not_requested', t), 'versionApprovalNotRequested')
+  assert.equal(approvalText('anything-else', t), 'versionApprovalNotRequested')
+})
+
+test('global page is a basic project overview that jumps to the PM panel and auto-opens it', () => {
+  const basic = extractFunction('renderBasicTeamView')
+  for (const expected of ['homeBasicInfo', 'homeOpenPm', 'homeOpenPmHint', 'homeOpenPmDisabledHint', 'openPrimaryPm', 'homeUpdatedAt', 'iterationStateText']) {
+    assert.ok(basic.includes(expected), `renderBasicTeamView should include ${expected}`)
+  }
+  for (const forbidden of ['renderMainTabs', 'renderTeamTabContent', 'renderRoleView', 'renderTasksTab', 'TicketDialog']) {
+    assert.equal(basic.includes(forbidden), false, `renderBasicTeamView should not include ${forbidden}`)
+  }
+  assert.doesNotMatch(source, /roleId \? renderRoleView\(\) : renderTeamView\(\)/)
+  assert.match(source, /\.\.\.renderBasicTeamView\(\)/)
+  const open = extractFunction('openPrimaryPm')
+  assert.ok(open.includes('pendingPanelOpen = { sessionId: pmSessionId, at: Date.now() }'))
+  assert.ok(open.includes('pendingPanelOpen = null'))
+  assert.match(source, /if \(pending\.sessionId !== sessionId\) return[\s\S]*?pendingPanelOpen = null[\s\S]*?setOpen\(true\)/)
+  assert.match(source, /homeOpenPm: '打开 PM 面板'/)
+  assert.match(source, /homeOpenPm: 'Open PM panel'/)
+})

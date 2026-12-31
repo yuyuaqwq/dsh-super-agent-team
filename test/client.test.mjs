@@ -282,7 +282,7 @@ test('client role form selects models and reasoning effort from the DSH catalog 
 })
 
 test('client template tab exposes preview, guarded apply and custom template editing', () => {
-  assert.match(source, /const TOP_TAB_IDS = \['overview', 'team', 'templates', 'watch', 'tasks'\]/)
+  assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'templates', 'watch'\]/)
   assert.match(source, /tabTemplates:/)
   assert.match(source, /function renderTemplatesTab\(\)/)
   assert.match(source, /function renderTemplatePreview\(\)/)

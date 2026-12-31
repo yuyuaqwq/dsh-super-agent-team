@@ -103,23 +103,23 @@ window.__ModuleLoader__.load({
       tickUnavailable: 'DSH 定时服务当前不可用。',
       tickHint: '值班只会在 DSH 运行时触发；没有待办时 PM 只做极简收尾。',
       minutesInvalid: '值班间隔必须是 1–10080 的整数。',
-      tasks: '任务队列',
-      taskQueue: '任务队列',
+      tasks: '工单队列',
+      taskQueue: '工单队列',
       pending: '待开始',
       active: '进行中',
       delivering: '正在交付',
       readyDelivery: '待交付',
       needsHuman: '待你决定',
       delivered: '已交付',
-      noTasks: '暂无任务',
-      noTasksHint: '在 PM 会话里派活后，任务会出现在这里。',
-      taskSearchLabel: '搜索任务',
-      taskSearchPlaceholder: '搜索任务标题、ID 或问题…',
+      noTasks: '暂无工单',
+      noTasksHint: '在 PM 会话里派活后，工单会出现在这里。',
+      taskSearchLabel: '搜索工单',
+      taskSearchPlaceholder: '搜索工单标题、ID 或问题…',
       taskStatusFilterLabel: '按状态筛选',
       allStatuses: '全部状态',
       clearFilters: '清除筛选',
       visibleTasks: '显示',
-      noMatchingTasks: '没有匹配的任务',
+      noMatchingTasks: '没有匹配的工单',
       noMatchingTasksHint: '换个关键词或清除筛选条件试试。',
       taskCurrentRole: '当前岗位',
       priorityHigh: '高优先级',
@@ -138,7 +138,7 @@ window.__ModuleLoader__.load({
       tabOverview: '概况',
       tabTeam: '岗位',
       tabWatch: '值班',
-      tabTasks: '任务',
+      tabTasks: '工单',
       iteration: '自主迭代',
       iterationOff: '未启用',
       iterationActive: '自主推进中',
@@ -157,6 +157,34 @@ window.__ModuleLoader__.load({
       iterationNextRelease: '最早发版',
       iterationBudget: '本次授权已用 / 上限',
       iterationPolicy: '策略',
+      tabVersions: '版本发布',
+      versionsTitle: '版本发布',
+      versionsIntro: '查看版本计划、交付进度、发版门禁与发布记录；版本发布报告由 PM 执行发版时写入。',
+      versionsEmpty: '暂无版本计划',
+      versionsEmptyHint: '在 PM 对话里创建版本计划并授权自主迭代后，会显示在这里。',
+      versionsLoading: '正在读取版本计划…',
+      versionsRefresh: '刷新版本',
+      versionsActionFailed: '版本操作失败：',
+      versionApprove: '批准发版',
+      versionApproving: '批准中…',
+      versionApprovedNotice: '已记录发版批准；请回到 PM 对话完成发版报告。',
+      versionTarget: '目标日期',
+      versionNoTarget: '未设置',
+      versionOrigin: '来源',
+      versionOriginUser: '用户',
+      versionItems: '版本项',
+      versionProgressLabel: '交付进度',
+      versionGate: '发版门禁',
+      versionGateTask: '门禁工单',
+      versionApproval: '发版批准',
+      versionReleasedAt: '发版时间',
+      versionReleaseReport: '发版报告',
+      versionReleasePath: '发布记录',
+      versionApprovalNotRequired: '无需批准',
+      versionApprovalNotRequested: '尚未请求',
+      versionApprovalPending: '等待你批准',
+      versionApprovalApproved: '已批准',
+      versionApprovalRejected: '已拒绝',
       iterationStatusPlanned: '已排期',
       iterationStatusActive: '进行中',
       iterationStatusVerifying: '发版验收中',
@@ -317,7 +345,7 @@ window.__ModuleLoader__.load({
       activityWorking: '工作中',
       activityWaiting: '等待中',
       activityIdle: '暂无活动',
-      taskCount: '任务总数',
+      taskCount: '工单总数',
       openTaskCount: '未完成任务',
       currentWork: '当前工作',
       recentWork: '最近任务',
@@ -352,8 +380,8 @@ window.__ModuleLoader__.load({
       roleDeleted: '岗位已删除。记忆与工作历史已保留。',
       navTitle: '超级团队',
       homeTitle: '超级团队',
-      homeSubtitle: '项目指挥台 · 跨项目总览',
-      homeReadOnlyNote: '这里只读展示各项目团队。岗位、模型、值班和指挥台的修改，请回到对应项目的主 PM 会话完成。',
+      homeSubtitle: '项目列表与基本信息 · 详细操作在 PM 面板',
+      homeReadOnlyNote: '这里只展示各项目基本信息。岗位、模型、值班、工单与版本发布等详细操作，请打开对应项目的 PM 面板完成。',
       homeLoading: '正在读取团队项目…',
       homeTeamLoading: '正在读取项目团队数据…',
       homeListFailed: '团队项目列表读取失败，请检查错误并重试。',
@@ -365,8 +393,12 @@ window.__ModuleLoader__.load({
       homeNoTeams: '还没有超级团队项目',
       homeNoTeamsText: '在一个工作区里新建「超级团队」会话，让 PM 建立项目指挥台后，项目就会出现在这里。',
       homeSelected: '当前项目',
-      homeOpenPm: '打开主 PM 会话',
-      homeOpenPmFailed: '无法打开主 PM 会话，请在 DSH 侧边栏中打开该会话。',
+      homeOpenPm: '打开 PM 面板',
+      homeOpenPmFailed: '无法打开 PM 面板；请打开对应项目的 PM 会话后重试。',
+      homeOpenPmHint: '将进入该项目的 PM 会话，并自动展开「超级团队配置」面板。',
+      homeOpenPmDisabledHint: '该项目尚未绑定主 PM 会话，无法打开 PM 面板。',
+      homeUpdatedAt: '最近更新',
+      homeBasicInfo: '项目基本信息',
       homePmLive: '主 PM 在线',
       homePmNotLive: '主 PM 未在线',
       homePmMissing: '尚未绑定主 PM',
@@ -635,23 +667,23 @@ window.__ModuleLoader__.load({
       tickUnavailable: 'The DSH schedule service is currently unavailable.',
       tickHint: 'The watch only fires while DSH is running; with no queued work the PM closes briefly.',
       minutesInvalid: 'The watch interval must be an integer from 1 through 10080.',
-      tasks: 'Task queue',
-      taskQueue: 'Task queue',
+      tasks: 'Ticket queue',
+      taskQueue: 'Ticket queue',
       pending: 'Pending',
       active: 'Active',
       delivering: 'Delivering',
       readyDelivery: 'Ready for delivery',
       needsHuman: 'Needs your decision',
       delivered: 'Delivered',
-      noTasks: 'No tasks yet',
-      noTasksHint: 'Tasks appear here after you assign work in the PM session.',
-      taskSearchLabel: 'Search tasks',
-      taskSearchPlaceholder: 'Search task title, ID, or question…',
+      noTasks: 'No tickets yet',
+      noTasksHint: 'Tickets appear here after you assign work in the PM session.',
+      taskSearchLabel: 'Search tickets',
+      taskSearchPlaceholder: 'Search ticket title, ID, or question…',
       taskStatusFilterLabel: 'Filter by status',
       allStatuses: 'All statuses',
       clearFilters: 'Clear filters',
       visibleTasks: 'Showing',
-      noMatchingTasks: 'No matching tasks',
+      noMatchingTasks: 'No matching tickets',
       noMatchingTasksHint: 'Try another keyword or clear the filters.',
       taskCurrentRole: 'Current role',
       priorityHigh: 'High priority',
@@ -670,7 +702,7 @@ window.__ModuleLoader__.load({
       tabOverview: 'Overview',
       tabTeam: 'Team',
       tabWatch: 'Watch',
-      tabTasks: 'Tasks',
+      tabTasks: 'Tickets',
       iteration: 'Autonomous iteration',
       iterationOff: 'Off',
       iterationActive: 'Active',
@@ -689,6 +721,34 @@ window.__ModuleLoader__.load({
       iterationNextRelease: 'Earliest release',
       iterationBudget: 'Grant used / limit',
       iterationPolicy: 'Policy',
+      tabVersions: 'Releases',
+      versionsTitle: 'Releases',
+      versionsIntro: 'Review version plans, delivery progress, release gates, and release records; the PM writes the release report when releasing.',
+      versionsEmpty: 'No version plans yet',
+      versionsEmptyHint: 'Create a version plan and grant autonomy in the PM conversation, then it will appear here.',
+      versionsLoading: 'Loading version plans…',
+      versionsRefresh: 'Refresh releases',
+      versionsActionFailed: 'Version action failed: ',
+      versionApprove: 'Approve release',
+      versionApproving: 'Approving…',
+      versionApprovedNotice: 'Release approval recorded; return to the PM conversation to complete the release report.',
+      versionTarget: 'Target date',
+      versionNoTarget: 'Not set',
+      versionOrigin: 'Origin',
+      versionOriginUser: 'User',
+      versionItems: 'Items',
+      versionProgressLabel: 'Delivery progress',
+      versionGate: 'Release gate',
+      versionGateTask: 'Gate ticket',
+      versionApproval: 'Release approval',
+      versionReleasedAt: 'Released at',
+      versionReleaseReport: 'Release report',
+      versionReleasePath: 'Release record',
+      versionApprovalNotRequired: 'Not required',
+      versionApprovalNotRequested: 'Not requested',
+      versionApprovalPending: 'Awaiting your approval',
+      versionApprovalApproved: 'Approved',
+      versionApprovalRejected: 'Rejected',
       iterationStatusPlanned: 'Planned',
       iterationStatusActive: 'Active',
       iterationStatusVerifying: 'Verifying release',
@@ -849,7 +909,7 @@ window.__ModuleLoader__.load({
       activityWorking: 'Working',
       activityWaiting: 'Waiting',
       activityIdle: 'No recent activity',
-      taskCount: 'Total tasks',
+      taskCount: 'Total tickets',
       openTaskCount: 'Open tasks',
       currentWork: 'Current work',
       recentWork: 'Recent tasks',
@@ -884,8 +944,8 @@ window.__ModuleLoader__.load({
       roleDeleted: 'Role deleted. Memory and work history were kept.',
       navTitle: 'Superteam',
       homeTitle: 'Superteam',
-      homeSubtitle: 'Project command centers · all projects',
-      homeReadOnlyNote: 'This page is a read-only view of your project teams. Change roles, models, the watch, or the headquarters in the matching project’s primary PM session.',
+      homeSubtitle: 'Projects and basic info · details in the PM panel',
+      homeReadOnlyNote: 'This page shows only basic project information. Open the matching project’s PM panel for roles, models, watch, tickets, and releases.',
       homeLoading: 'Reading team projects…',
       homeTeamLoading: 'Reading project team data…',
       homeListFailed: 'Could not read the team project list. Review the error and try again.',
@@ -897,8 +957,12 @@ window.__ModuleLoader__.load({
       homeNoTeams: 'No Superteam projects yet',
       homeNoTeamsText: 'Create a Superteam session in a workspace and let the PM set up the project command center. The project will then appear here.',
       homeSelected: 'Selected',
-      homeOpenPm: 'Open primary PM session',
-      homeOpenPmFailed: 'Could not open the primary PM session. Open it from the DSH sidebar instead.',
+      homeOpenPm: 'Open PM panel',
+      homeOpenPmFailed: 'Could not open the Superteam panel; open the project’s PM session and try again.',
+      homeOpenPmHint: 'Opens this project’s PM session and automatically expands the Superteam panel.',
+      homeOpenPmDisabledHint: 'No primary PM session is bound to this project yet, so the PM panel cannot be opened.',
+      homeUpdatedAt: 'Last updated',
+      homeBasicInfo: 'Project information',
       homePmLive: 'Primary PM live',
       homePmNotLive: 'Primary PM not live',
       homePmMissing: 'No primary PM bound',
@@ -1795,8 +1859,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
     function apply(ctx) {
       const fallbackText = (key) => zh[key] ?? en[key] ?? key
-      const TOP_TAB_IDS = ['overview', 'team', 'templates', 'watch', 'tasks']
+      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'templates', 'watch']
       const DETAIL_TAB_IDS = ['overview', 'records', 'memory']
+      let pendingPanelOpen = null
 
       async function call(endpoint, payload) {
         const result = await ctx.connection.rpc.call('/superteam', endpoint, payload)
@@ -1838,6 +1903,17 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           case 'released': return t('iterationStatusReleased')
           case 'cancelled': return t('iterationStatusCancelled')
           default: return status || '-'
+        }
+      }
+
+      function versionApprovalText(state, t) {
+        switch (state) {
+          case 'pending': return t('versionApprovalPending')
+          case 'approved': return t('versionApprovalApproved')
+          case 'rejected': return t('versionApprovalRejected')
+          case 'not_required': return t('versionApprovalNotRequired')
+          case 'not_requested':
+          default: return t('versionApprovalNotRequested')
         }
       }
 
@@ -3311,6 +3387,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [usageLoading, setUsageLoading] = React.useState(false)
         const [roleResetConfirm, setRoleResetConfirm] = React.useState(null)
         const [activeTab, setActiveTab] = React.useState('overview')
+        const [versionsData, setVersionsData] = React.useState(null)
+        const [versionsLoading, setVersionsLoading] = React.useState(false)
+        const [versionsError, setVersionsError] = React.useState('')
+        const [versionsNotice, setVersionsNotice] = React.useState('')
+        const [versionsBusy, setVersionsBusy] = React.useState('')
         const [editing, setEditing] = React.useState(false)
         const [editingRole, setEditingRole] = React.useState(null)
       const [form, setForm] = React.useState({ role: '', name: '', codename: '', charter: '', assignable: true, inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30 })
@@ -3668,6 +3749,18 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         React.useEffect(() => {
           if (open) void load()
         }, [open, load])
+
+        React.useEffect(() => {
+          const pending = pendingPanelOpen
+          if (!pending) return
+          if (Date.now() - pending.at > 15000) {
+            pendingPanelOpen = null
+            return
+          }
+          if (pending.sessionId !== sessionId) return
+          pendingPanelOpen = null
+          setOpen(true)
+        }, [sessionId])
 
         React.useEffect(() => {
           if (data) lastInitializedRef.current = Boolean(data.initialized)
@@ -4318,6 +4411,49 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             if (currentSessionRef.current === sessionId) setError(err instanceof Error ? err.message : String(err))
           } finally {
             if (currentSessionRef.current === sessionId) setBusy('')
+          }
+        }
+
+        async function loadVersions() {
+          if (!sessionId || versionsLoading) return
+          const requestSession = sessionId
+          setVersionsLoading(true)
+          setVersionsError('')
+          try {
+            const result = await call('getVersions', { sessionId })
+            if (currentSessionRef.current !== requestSession) return
+            setVersionsData(result)
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setVersionsError(`${t('versionsActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setVersionsLoading(false)
+          }
+        }
+
+        async function approveVersion(version) {
+          if (!version || versionsBusy) return
+          const requestSession = sessionId
+          setVersionsBusy(version.id)
+          setVersionsError('')
+          setVersionsNotice('')
+          try {
+            const result = await call('approveVersionRelease', {
+              sessionId,
+              version_id: version.id,
+              expected_revision: version.revision,
+            })
+            if (currentSessionRef.current !== requestSession) return
+            if (result?.panel) setData(result.panel)
+            setVersionsNotice(t('versionApprovedNotice'))
+            await loadVersions()
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setVersionsError(`${t('versionsActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setVersionsBusy('')
           }
         }
 
@@ -5047,6 +5183,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           void loadTemplates()
         }, [open, activeTab, showTemplateBeforeInit])
 
+        React.useEffect(() => {
+          if (!open || !data?.initialized || activeTab !== 'versions') return
+          void loadVersions()
+        }, [open, activeTab, data?.initialized, sessionId])
+
         function renderHqCard() {
           const badgeLabel = isPrimary ? t('hqBadge') : !hasPrimary ? t('unboundBadge') : t('readOnly')
           const badgeTone = isPrimary ? 'success' : 'neutral'
@@ -5593,6 +5734,111 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost', onClick: () => { void tickAction('disable') }, disabled: Boolean(busy) || !hasTick }, busy === 'tick:disable' ? t('removing') : t('tickDisable'))))
               : null))
           return children
+        }
+
+        function renderVersions() {
+          const iteration = data?.iteration ?? {}
+          const state = iteration.state ?? 'off'
+          const stateTone = state === 'active' ? 'success' : state === 'paused' ? 'warn' : 'neutral'
+          const active = iteration.active ?? null
+          const versionSummaries = Array.isArray(versionsData?.versions) ? versionsData.versions : []
+          const approvalState = active?.release_approval?.state ?? null
+          const statusRows = [
+            metaItem(t('iteration'), iterationStateText(state, t)),
+            metaItem(t('iterationCurrent'), active
+              ? `${active.label || active.id} · ${active.title} · ${iterationVersionStatusText(active.status, t)}`
+              : t('iterationNoPlan')),
+            metaItem(t('versionProgressLabel'), active
+              ? `${active.items_delivered ?? 0} / ${active.items_total ?? 0}`
+              : '-'),
+            metaItem(t('versionGate'), active?.gate_status ? statusLabel(active.gate_status) : t('iterationGateNone')),
+          ]
+          if (active && approvalState) statusRows.push(metaItem(t('versionApproval'), versionApprovalText(approvalState, t)))
+          if (iteration.grant) statusRows.push(metaItem(t('iterationBudget'), `${iteration.grant.versions_started}/${iteration.grant.max_versions}`))
+          const headerActions = []
+          if (isPrimary && ['active', 'paused'].includes(state)) {
+            headerActions.push(h('button', {
+              key: 'iteration-toggle',
+              type: 'button',
+              className: 'st-btn st-btn--secondary st-btn--sm',
+              disabled: Boolean(busy) || Boolean(versionsBusy),
+              onClick: () => { void iterationAction(state === 'active' ? 'pause' : 'resume') },
+            }, state === 'active' ? t('iterationPause') : t('iterationResume')))
+          }
+          headerActions.push(h('button', {
+            key: 'versions-refresh',
+            type: 'button',
+            className: 'st-btn st-btn--ghost st-btn--sm',
+            disabled: versionsLoading,
+            onClick: () => { void loadVersions() },
+          }, h(Icon, { name: 'refresh', size: 14 }), versionsLoading ? t('refreshing') : t('versionsRefresh')))
+          const items = [
+            h('section', { key: 'versions-summary', className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('versionsTitle')),
+                h(Badge, { tone: stateTone, dot: state === 'active' }, iterationStateText(state, t))),
+              h('p', { className: 'st-muted' }, t('versionsIntro')),
+              h('div', { className: 'st-meta-grid' }, ...statusRows),
+              state === 'paused' ? h('p', { className: 'st-muted' }, t('iterationPausedHint')) : null,
+              h('div', { className: 'st-card-actions' }, ...headerActions)),
+          ]
+          if (versionsNotice) items.push(h('p', { key: 'versions-notice', className: 'st-muted', role: 'status' }, versionsNotice))
+          if (versionsError) items.push(banner('warn', 'alert', versionsError, 'versions-error'))
+          if (versionsData === null) {
+            if (!versionsError) {
+              items.push(h('div', { key: 'versions-loading', className: 'st-loader', role: 'status' },
+                h('span', { className: 'st-spinner', 'aria-hidden': true }),
+                h('span', {}, t('versionsLoading'))))
+            }
+          } else if (versionSummaries.length === 0) {
+            items.push(h('div', { key: 'versions-empty' },
+              emptyState({ icon: 'activity', title: t('versionsEmpty'), text: t('versionsEmptyHint') })))
+          } else {
+            items.push(h('div', { key: 'version-list', className: 'st-record-list' },
+              ...versionSummaries.map((version) => {
+                const progress = version.progress ?? {}
+                const requiresApproval = version.policy?.release_approval === 'human'
+                const approval = version.release_approval?.state ?? (requiresApproval ? 'not_requested' : 'not_required')
+                const pendingApproval = isPrimary && version.status === 'release_ready' && requiresApproval && approval === 'pending'
+                const versionTone = version.status === 'released'
+                  ? 'success'
+                  : version.status === 'release_ready'
+                    ? 'warn'
+                    : ['active', 'verifying'].includes(version.status) ? 'accent' : 'neutral'
+                const rows = [
+                  metaItem(t('versionTarget'), version.target_at ? dateLabel(version.target_at) : t('versionNoTarget')),
+                  metaItem(t('versionItems'), String(progress.items_total ?? (Array.isArray(version.items) ? version.items.length : 0))),
+                  metaItem(t('versionProgressLabel'), `${progress.items_delivered ?? 0} / ${progress.items_total ?? 0}`),
+                  metaItem(t('versionGate'), progress.gate_status ? statusLabel(progress.gate_status) : (progress.gate_task_id ? '-' : t('iterationGateNone'))),
+                  metaItem(t('versionApproval'), requiresApproval ? versionApprovalText(approval, t) : t('versionApprovalNotRequired')),
+                ]
+                if (version.released_at) rows.push(metaItem(t('versionReleasedAt'), dateLabel(version.released_at)))
+                if (version.origin) rows.push(metaItem(t('versionOrigin'), version.origin === 'user' ? t('versionOriginUser') : 'PM'))
+                return h('article', { key: version.id, className: 'st-record' },
+                  h('div', { className: 'st-record-head' },
+                    h('div', { className: 'st-record-title' },
+                      h('span', { className: 'st-id' }, version.id),
+                      h('span', {}, `${version.label ? `${version.label} · ` : ''}${version.title}`)),
+                    h(Badge, { tone: versionTone }, iterationVersionStatusText(version.status, t))),
+                  h('div', { className: 'st-meta-grid' }, ...rows),
+                  version.release?.summary
+                    ? h('p', { className: 'st-record-summary' }, `${t('versionReleaseReport')}: ${version.release.summary}`)
+                    : null,
+                  version.release?.path
+                    ? h('p', { className: 'st-muted' }, `${t('versionReleasePath')}: ${version.release.path}`)
+                    : null,
+                  pendingApproval
+                    ? h('div', { className: 'st-card-actions' },
+                        h('button', {
+                          type: 'button',
+                          className: 'st-btn st-btn--secondary st-btn--sm',
+                          disabled: versionsBusy === version.id,
+                          onClick: () => { void approveVersion(version) },
+                        }, versionsBusy === version.id ? t('versionApproving') : t('versionApprove')))
+                    : null)
+              })))
+          }
+          return items
         }
 
         function renderTicketFieldManager() {
@@ -6966,7 +7212,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (tabId === 'team') return renderTeam()
           if (tabId === 'templates') return renderTemplatesTab()
           if (tabId === 'watch') return renderWatch()
-          return renderTasks()
+          if (tabId === 'versions') return renderVersions()
+          if (tabId === 'tasks') return renderTasks()
+          return []
         }
 
         function renderDetailTabContent(tabId) {
@@ -7154,10 +7402,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
         const topTabs = [
           ['overview', t('tabOverview'), null, null],
+          ['tasks', t('tabTasks'), tasks.length, null],
+          ['versions', t('tabVersions'), Array.isArray(versionsData?.versions) ? versionsData.versions.length : null,
+            data?.iteration?.state === 'active' ? 'success' : data?.iteration?.state === 'paused' ? 'warn' : null],
           ['team', t('tabTeam'), roles.length, null],
           ['templates', t('tabTemplates'), templates ? templates.length : null, null],
           ['watch', t('tabWatch'), null, tickDotTone],
-          ['tasks', t('tabTasks'), tasks.length, null],
         ]
         const topTabStrip = data?.initialized
           ? h('div', { className: 'st-tabs', role: 'tablist', 'aria-label': t('panelTitle') },
@@ -8100,8 +8350,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             return
           }
           try {
+            pendingPanelOpen = { sessionId: pmSessionId, at: Date.now() }
             workspaceUi.openSession(pmSessionId)
           } catch {
+            pendingPanelOpen = null
             setActionError(t('homeOpenPmFailed'))
           }
         }
@@ -8661,6 +8913,53 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               count !== null && count !== undefined ? h('span', { className: 'st-tab-count' }, String(count)) : null)))
         }
 
+        function renderBasicTeamView() {
+          const summary = team.summary ?? {}
+          const iteration = team.iteration ?? {}
+          const state = iteration.state ?? 'off'
+          const active = iteration.active ?? null
+          const pmId = team.office?.pm_session_id ?? null
+          const pmTitle = team.office?.title ?? `PM · ${team.project?.name ?? team.workspace_title ?? ''}`
+          const pmLabel = pmId ? (team.pm_live ? t('homePmLive') : t('homePmNotLive')) : t('homePmMissing')
+          const pmTone = pmId ? (team.pm_live ? 'success' : 'neutral') : 'neutral'
+          const latestTaskAt = (team.tasks ?? []).reduce((latest, task) => {
+            const value = String(task.updated_at ?? '')
+            return value > latest ? value : latest
+          }, '')
+          return [
+            h('div', { key: 'basic-head', className: 'st-home-team-head' },
+              h('div', { className: 'st-home-team-top' },
+                h('div', { className: 'st-home-team-copy' },
+                  h('h3', { className: 'st-home-team-title' }, team.project?.name || team.workspace_title || '-'),
+                  h('p', { className: `st-home-team-goal${team.project?.goal ? '' : ' st-home-team-goal--empty'}` }, team.project?.goal || t('noGoal'))),
+                h(Badge, { tone: 'neutral' }, t('readOnly'))),
+              h('div', { className: 'st-home-team-workspace' },
+                h(Icon, { name: 'folder', size: 14 }),
+                h('span', { className: 'st-mono' }, team.workspace ?? '-'))),
+            h('section', { key: 'basic-info', className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'list', size: 16 }), t('homeBasicInfo'))),
+              h('div', { className: 'st-meta-grid' },
+                metaItem(t('primaryPm'), h(React.Fragment, null, pmTitle, ' ', h(Badge, { tone: pmTone, dot: Boolean(pmId) }, pmLabel))),
+                metaItem(t('tabTeam'), String((team.roles ?? []).length)),
+                metaItem(t('taskCount'), String(summary.total ?? (team.tasks ?? []).length)),
+                metaItem(t('needsHuman'), String(summary.needs_human ?? 0)),
+                metaItem(t('iteration'), `${iterationStateText(state, t)}${active ? ` · ${active.label || active.id} · ${active.title}` : ''}`),
+                metaItem(t('homeUpdatedAt'), latestTaskAt ? dateLabel(latestTaskAt) : '-')),
+              h('p', { className: 'st-muted' }, t('homeOpenPmHint')),
+              h('div', { className: 'st-card-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--primary st-btn--sm',
+                  disabled: !pmId,
+                  onClick: openPrimaryPm,
+                }, h(Icon, { name: 'team', size: 14 }), t('homeOpenPm'))),
+              !pmId ? h('p', { className: 'st-muted' }, t('homeOpenPmDisabledHint')) : null,
+              actionError ? h('div', { key: 'basic-action-error', className: 'st-alert', role: 'alert' }, alertNode(actionError, 'basic-action-alert')) : null,
+              teamError ? h('div', { key: 'basic-team-error', className: 'st-home-inline-alert' }, alertNode(teamError, 'basic-team-alert')) : null),
+          ]
+        }
+
         function renderTeamView() {
           const roles = team.roles ?? []
           const tasks = team.tasks ?? []
@@ -9015,7 +9314,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               emptyState({ icon: 'folder', title: t('homeProjects'), text: t('homeReadOnlyNote') })))
           } else if (currentTeam) {
             detail = h('section', { className: 'st-home-detail', 'aria-label': currentTeam.project?.name ?? currentTeam.workspace_title ?? t('homeTitle') },
-              roleId ? renderRoleView() : renderTeamView())
+              ...renderBasicTeamView())
           } else {
             const detailChildren = []
             if (teamError) {
