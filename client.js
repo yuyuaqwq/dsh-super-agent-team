@@ -259,6 +259,43 @@ window.__ModuleLoader__.load({
       moveViewUp: '上移',
       moveViewDown: '下移',
       viewMoved: '视图顺序已更新。',
+      ticketFields: '自定义字段',
+      ticketFieldManagerHint: '字段定义在项目中共享。保存后可在此填写或修改字段值；只有待开始或待你决定的普通任务可编辑，全局页只读。',
+      ticketFieldNone: '尚未定义自定义字段。',
+      ticketFieldKey: '字段键',
+      ticketFieldKeyPlaceholder: '小写字母开头，如 customer_tier',
+      ticketFieldKeyLocked: '字段键创建后不可修改。',
+      ticketFieldLabel: '显示名称',
+      ticketFieldLabelPlaceholder: '例如：客户层级',
+      ticketFieldType: '类型',
+      ticketFieldTypeText: '文本',
+      ticketFieldTypeNumber: '数字',
+      ticketFieldTypeDate: '日期',
+      ticketFieldTypeCheckbox: '勾选',
+      ticketFieldTypeSelect: '单选',
+      ticketFieldOptions: '选项（每行一个）',
+      ticketFieldOptionsPlaceholder: '仅单选字段需要，例如：A 级、B 级',
+      ticketFieldDescription: '说明（可选）',
+      ticketFieldDescriptionPlaceholder: '给 PM 或用户看的填写提示',
+      ticketFieldSave: '保存字段',
+      ticketFieldSaving: '保存中…',
+      ticketFieldEdit: '编辑',
+      ticketFieldDelete: '删除',
+      ticketFieldCancelEdit: '取消编辑',
+      ticketFieldSaved: '字段定义已保存。',
+      ticketFieldDeleted: '字段定义已删除。',
+      ticketFieldActionFailed: '字段操作失败：',
+      ticketFieldKeyRequired: '请填写字段键。',
+      ticketFieldLabelRequired: '请填写显示名称。',
+      ticketFieldOptionsRequired: '单选字段至少需要一个选项。',
+      ticketFieldValuesHint: '只有待开始或待你决定的普通任务可编辑字段值；留空表示不设置该字段。',
+      ticketFieldSelectUnset: '未选择',
+      ticketFieldYes: '是',
+      ticketFieldNo: '否',
+      ticketFieldSaveValues: '保存字段值',
+      ticketFieldSavingValues: '保存中…',
+      ticketFieldValuesSaved: '自定义字段值已保存。',
+      ticketFieldUnset: '未填写',
       records: '工作记录',
       memory: '长期记忆',
       activity: '活动摘要',
@@ -739,6 +776,43 @@ window.__ModuleLoader__.load({
       moveViewUp: 'Move up',
       moveViewDown: 'Move down',
       viewMoved: 'View order updated.',
+      ticketFields: 'Custom fields',
+      ticketFieldManagerHint: 'Field definitions are shared across the project. After saving, edit values here in the primary PM panel; only pending or needs-human ordinary tickets are editable, and the global page stays read-only.',
+      ticketFieldNone: 'No custom fields defined yet.',
+      ticketFieldKey: 'Field key',
+      ticketFieldKeyPlaceholder: 'Start with a lowercase letter, e.g. customer_tier',
+      ticketFieldKeyLocked: 'The field key cannot be changed after creation.',
+      ticketFieldLabel: 'Display label',
+      ticketFieldLabelPlaceholder: 'e.g. Customer tier',
+      ticketFieldType: 'Type',
+      ticketFieldTypeText: 'Text',
+      ticketFieldTypeNumber: 'Number',
+      ticketFieldTypeDate: 'Date',
+      ticketFieldTypeCheckbox: 'Checkbox',
+      ticketFieldTypeSelect: 'Select',
+      ticketFieldOptions: 'Options (one per line)',
+      ticketFieldOptionsPlaceholder: 'Required for select fields, e.g. Tier A, Tier B',
+      ticketFieldDescription: 'Description (optional)',
+      ticketFieldDescriptionPlaceholder: 'Short help shown to the PM or user',
+      ticketFieldSave: 'Save field',
+      ticketFieldSaving: 'Saving…',
+      ticketFieldEdit: 'Edit',
+      ticketFieldDelete: 'Delete',
+      ticketFieldCancelEdit: 'Cancel edit',
+      ticketFieldSaved: 'Field definition saved.',
+      ticketFieldDeleted: 'Field definition deleted.',
+      ticketFieldActionFailed: 'Custom field action failed: ',
+      ticketFieldKeyRequired: 'Enter a field key.',
+      ticketFieldLabelRequired: 'Enter a display label.',
+      ticketFieldOptionsRequired: 'A select field needs at least one option.',
+      ticketFieldValuesHint: 'Only pending or needs-human ordinary tickets can edit field values; leave a field empty to unset it.',
+      ticketFieldSelectUnset: 'Not selected',
+      ticketFieldYes: 'Yes',
+      ticketFieldNo: 'No',
+      ticketFieldSaveValues: 'Save field values',
+      ticketFieldSavingValues: 'Saving…',
+      ticketFieldValuesSaved: 'Custom field values saved.',
+      ticketFieldUnset: 'Not set',
       records: 'Work records',
       memory: 'Long-term memory',
       activity: 'Activity summary',
@@ -1323,6 +1397,12 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-view-switch-btn.is-active{background:color-mix(in srgb,var(--st-accent) 14%,var(--st-surface));color:var(--st-text)}
 .st-view-switch-btn:focus-visible{outline:2px solid var(--st-accent);outline-offset:1px}
 .st-view-name,.st-view-select{flex:0 1 220px;min-width:160px}
+.st-field-manager{display:flex;flex-direction:column;gap:10px}
+.st-field-manager-summary{cursor:pointer;font-size:12px;font-weight:600;line-height:1.5;color:var(--st-text)}
+.st-field-list{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-field-row{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 12px;border:1px solid var(--st-line-soft);border-radius:10px}
+.st-field-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 12px;align-items:end;min-width:0}
+.st-field-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .st-task-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(232px,1fr);gap:10px;align-items:start;overflow-x:auto;padding-bottom:4px;min-width:0}
 .st-board-col{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-surface)}
 .st-board-col-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -1761,7 +1841,28 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }
       }
 
-      function ticketMetaItems(task, t) {
+      function emptyTicketFieldForm() {
+        return { key: '', label: '', type: 'text', options: '', description: '' }
+      }
+
+      function ticketFieldTypeText(type, t) {
+        switch (type) {
+          case 'number': return t('ticketFieldTypeNumber')
+          case 'date': return t('ticketFieldTypeDate')
+          case 'checkbox': return t('ticketFieldTypeCheckbox')
+          case 'select': return t('ticketFieldTypeSelect')
+          case 'text':
+          default: return t('ticketFieldTypeText')
+        }
+      }
+
+      function ticketFieldValueText(field, value, t) {
+        if (value === undefined || value === null) return ''
+        if (field?.type === 'checkbox') return value ? t('ticketFieldYes') : t('ticketFieldNo')
+        return String(value)
+      }
+
+      function ticketMetaItems(task, t, ticketFieldDefs = []) {
         const items = [
           h('span', { key: 'ticket-type' }, `${t('ticketType')} · ${ticketTypeText(task.type, t)}`),
         ]
@@ -1771,6 +1872,22 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }
         if (task.resolution) {
           items.push(h('span', { key: 'ticket-resolution' }, `${t('ticketResolution')} · ${ticketResolutionText(task.resolution, t)}`))
+        }
+        const fields = Array.isArray(ticketFieldDefs) ? ticketFieldDefs : []
+        const customValues = task.custom_fields && typeof task.custom_fields === 'object' && !Array.isArray(task.custom_fields)
+          ? task.custom_fields
+          : {}
+        for (const field of fields) {
+          if (!Object.prototype.hasOwnProperty.call(customValues, field.key)) continue
+          const value = customValues[field.key]
+          if (value === undefined || value === null) continue
+          const text = ticketFieldValueText(field, value, t)
+          const shown = text.length > 60 ? `${text.slice(0, 60)}…` : text
+          items.push(h('span', { key: `ticket-field-${field.key}` }, `${field.label} · ${shown}`))
+        }
+        for (const [key, value] of Object.entries(customValues)) {
+          if (value === undefined || value === null || fields.some(field => field.key === key)) continue
+          items.push(h('span', { key: `ticket-field-orphan-${key}` }, `${key} · ${typeof value === 'boolean' ? (value ? t('ticketFieldYes') : t('ticketFieldNo')) : String(value)}`))
         }
         return items
       }
@@ -2171,13 +2288,16 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             : null)
       }
 
-      function TicketDialog({ t, taskId, sessionId, workspaceId, readOnly, onClose, displayName, statusLabel, outcomeLabel, priorityLabel, dateLabel }) {
+      function TicketDialog({ t, taskId, sessionId, workspaceId, readOnly, onClose, displayName, statusLabel, outcomeLabel, priorityLabel, dateLabel, onFieldValuesSaved }) {
         const [detail, setDetail] = React.useState(null)
         const [loading, setLoading] = React.useState(true)
         const [error, setError] = React.useState('')
         const [notice, setNotice] = React.useState('')
         const [draft, setDraft] = React.useState('')
         const [posting, setPosting] = React.useState(false)
+        const [fieldDraft, setFieldDraft] = React.useState({})
+        const [fieldPosting, setFieldPosting] = React.useState(false)
+        const [fieldNotice, setFieldNotice] = React.useState('')
         const aliveRef = React.useRef(true)
         const loadSeqRef = React.useRef(0)
 
@@ -2195,6 +2315,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             const result = await call('getTicketDetail', payload)
             if (!aliveRef.current || seq !== loadSeqRef.current) return
             setDetail(result)
+            const nextFields = {}
+            for (const field of Array.isArray(result.ticket_fields) ? result.ticket_fields : []) {
+              const value = result.ticket?.custom_fields?.[field.key]
+              nextFields[field.key] = value === undefined || value === null ? '' : String(value)
+            }
+            setFieldDraft(nextFields)
           } catch (err) {
             if (aliveRef.current && seq === loadSeqRef.current) {
               setError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
@@ -2209,6 +2335,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setDraft('')
           setNotice('')
           setError('')
+          setFieldDraft({})
+          setFieldPosting(false)
+          setFieldNotice('')
           void load()
         }, [taskId, load])
 
@@ -2242,7 +2371,46 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
         }
 
+        async function saveFieldValues() {
+          if (fieldPosting || readOnly) return
+          const currentTicket = detail?.ticket
+          const fieldDefs = Array.isArray(detail?.ticket_fields) ? detail.ticket_fields : []
+          if (!currentTicket || fieldDefs.length === 0) return
+          const values = {}
+          for (const field of fieldDefs) {
+            const raw = fieldDraft[field.key] ?? ''
+            if (raw === '') values[field.key] = null
+            else if (field.type === 'number') values[field.key] = Number(raw)
+            else if (field.type === 'checkbox') values[field.key] = raw === 'true'
+            else values[field.key] = raw
+          }
+          setFieldPosting(true)
+          setError('')
+          setFieldNotice('')
+          try {
+            await call('updateTicketFields', {
+              sessionId,
+              task_id: taskId,
+              expected_revision: currentTicket.revision,
+              custom_fields: values,
+            })
+            if (!aliveRef.current) return
+            setFieldNotice(t('ticketFieldValuesSaved'))
+            await load()
+            if (typeof onFieldValuesSaved === 'function') onFieldValuesSaved()
+          } catch (err) {
+            if (aliveRef.current) setError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
+          } finally {
+            if (aliveRef.current) setFieldPosting(false)
+          }
+        }
+
         const ticket = detail?.ticket ?? null
+        const ticketFieldDefs = Array.isArray(detail?.ticket_fields) ? detail.ticket_fields : []
+        const ticketFieldsEditable = Boolean(ticket) && !readOnly
+          && ticketFieldDefs.length > 0
+          && ['pending', 'needs_human'].includes(ticket.status)
+          && !ticket.version_id
         const body = []
         if (!ticket) {
           if (!error) body.push(h('p', { key: 'loading', className: 'st-muted' }, loading ? t('ticketLoading') : t('ticketNoActivity')))
@@ -2258,7 +2426,57 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (ticket.resolution) meta.push(metaItem('resolution', t('ticketResolution'), ticketResolutionText(ticket.resolution, t)))
           if (ticket.version) meta.push(metaItem('version', t('ticketVersion'), `${ticket.version.label || ticket.version.id} · ${ticket.version.title}`))
           if (ticket.priority) meta.push(metaItem('priority', t('ticketPriority'), typeof priorityLabel === 'function' ? priorityLabel(ticket.priority) : ticket.priority))
+          if (!ticketFieldsEditable) {
+            for (const field of ticketFieldDefs) {
+              const value = ticket.custom_fields?.[field.key]
+              if (value === undefined || value === null) continue
+              meta.push(metaItem(`field-${field.key}`, field.label, ticketFieldValueText(field, value, t)))
+            }
+          }
           body.push(h('div', { key: 'meta', className: 'st-meta-grid' }, ...meta))
+          if (ticketFieldsEditable) {
+            body.push(h('div', { key: 'custom-fields', className: 'st-form-card' },
+              h('div', { className: 'st-form-head' }, h('h3', { className: 'st-form-title' }, t('ticketFields'))),
+              h('p', { className: 'st-muted' }, t('ticketFieldValuesHint')),
+              h('div', { className: 'st-field-form' },
+                ...ticketFieldDefs.map(field => {
+                  const updateValue = (value) => setFieldDraft(prev => ({ ...prev, [field.key]: value }))
+                  const value = fieldDraft[field.key] ?? ''
+                  let control
+                  if (field.type === 'select') {
+                    control = h('select', { className: 'st-input st-select', value, onChange: (event) => updateValue(event.target.value) },
+                      h('option', { value: '' }, t('ticketFieldSelectUnset')),
+                      ...field.options.map(option => h('option', { key: option, value: option }, option)))
+                  } else if (field.type === 'checkbox') {
+                    control = h('select', { className: 'st-input st-select', value, onChange: (event) => updateValue(event.target.value) },
+                      h('option', { value: '' }, t('ticketFieldUnset')),
+                      h('option', { value: 'true' }, t('ticketFieldYes')),
+                      h('option', { value: 'false' }, t('ticketFieldNo')))
+                  } else {
+                    control = h('input', {
+                      className: 'st-input',
+                      type: field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text',
+                      ...(field.type === 'number' ? { step: 'any' } : {}),
+                      ...(field.type === 'text' ? { maxLength: 2000 } : {}),
+                      value,
+                      placeholder: field.type === 'text' ? t('ticketFieldUnset') : undefined,
+                      onChange: (event) => updateValue(event.target.value),
+                    })
+                  }
+                  return h('label', { key: field.key, className: 'st-move-field' },
+                    h('span', { className: 'st-move-label' }, field.label),
+                    control,
+                    field.description ? h('span', { className: 'st-mini-label' }, field.description) : null)
+                })),
+              h('div', { className: 'st-field-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'st-btn st-btn--secondary st-btn--sm',
+                  disabled: fieldPosting,
+                  onClick: () => { void saveFieldValues() },
+                }, fieldPosting ? t('ticketFieldSavingValues') : t('ticketFieldSaveValues')),
+                fieldNotice ? h('span', { className: 'st-muted', role: 'status' }, fieldNotice) : null)))
+          }
           body.push(h('div', { key: 'objective', className: 'st-form-card' },
             h('div', { className: 'st-form-head' }, h('h3', { className: 'st-form-title' }, t('ticketObjective'))),
             h('p', { className: 'st-record-field-text' }, ticket.objective || '-')))
@@ -2904,6 +3122,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const t = typeof props.t === 'function' ? props.t : fallbackText
         const [open, setOpen] = React.useState(false)
         const [data, setData] = React.useState(null)
+        const ticketFieldDefinitions = Array.isArray(data?.ticket_fields) ? data.ticket_fields : []
         const [loading, setLoading] = React.useState(false)
         const [error, setError] = React.useState('')
         const [refreshFailed, setRefreshFailed] = React.useState(false)
@@ -2949,6 +3168,18 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [ticketMoveError, setTicketMoveError] = React.useState('')
         const [ticketMoving, setTicketMoving] = React.useState(null)
         const [dragTicketId, setDragTicketId] = React.useState(null)
+        const [ticketFieldForm, setTicketFieldForm] = React.useState(emptyTicketFieldForm)
+        const [ticketFieldEditingKey, setTicketFieldEditingKey] = React.useState('')
+        const [ticketFieldBusy, setTicketFieldBusy] = React.useState(false)
+        const [ticketFieldNotice, setTicketFieldNotice] = React.useState('')
+        const [ticketFieldError, setTicketFieldError] = React.useState('')
+        React.useEffect(() => {
+          setTicketFieldEditingKey('')
+          setTicketFieldForm(emptyTicketFieldForm())
+          setTicketFieldBusy(false)
+          setTicketFieldNotice('')
+          setTicketFieldError('')
+        }, [sessionId])
         const [templates, setTemplates] = React.useState(null)
         const [templatesLoading, setTemplatesLoading] = React.useState(false)
         const [templatesError, setTemplatesError] = React.useState('')
@@ -4245,8 +4476,102 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
         }
 
-        function taskMatchesQuery(task, query) {
+        async function saveTicketFieldDefinition() {
+          if (ticketFieldBusy) return
+          const key = ticketFieldForm.key.trim()
+          const label = ticketFieldForm.label.trim()
+          setTicketFieldError('')
+          setTicketFieldNotice('')
+          if (!key) {
+            setTicketFieldError(t('ticketFieldKeyRequired'))
+            return
+          }
+          if (!label) {
+            setTicketFieldError(t('ticketFieldLabelRequired'))
+            return
+          }
+          const options = ticketFieldForm.type === 'select'
+            ? ticketFieldForm.options.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+            : []
+          if (ticketFieldForm.type === 'select' && options.length === 0) {
+            setTicketFieldError(t('ticketFieldOptionsRequired'))
+            return
+          }
+          const requestSession = sessionId
+          setTicketFieldBusy(true)
+          try {
+            await call('saveTicketField', {
+              sessionId,
+              key,
+              label,
+              type: ticketFieldForm.type,
+              options,
+              description: ticketFieldForm.description.trim(),
+            })
+            if (currentSessionRef.current !== requestSession) return
+            setTicketFieldEditingKey('')
+            setTicketFieldForm(emptyTicketFieldForm())
+            setTicketFieldNotice(t('ticketFieldSaved'))
+            await load()
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setTicketFieldError(`${t('ticketFieldActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setTicketFieldBusy(false)
+          }
+        }
+
+        function editTicketFieldDefinition(field) {
+          setTicketFieldError('')
+          setTicketFieldNotice('')
+          setTicketFieldEditingKey(field.key)
+          setTicketFieldForm({
+            key: field.key,
+            label: field.label,
+            type: field.type,
+            options: (field.options ?? []).join('\n'),
+            description: field.description ?? '',
+          })
+        }
+
+        function cancelTicketFieldEdit() {
+          setTicketFieldEditingKey('')
+          setTicketFieldForm(emptyTicketFieldForm())
+          setTicketFieldError('')
+          setTicketFieldNotice('')
+        }
+
+        async function deleteTicketFieldDefinition(field) {
+          if (ticketFieldBusy) return
+          const requestSession = sessionId
+          setTicketFieldBusy(true)
+          setTicketFieldError('')
+          setTicketFieldNotice('')
+          try {
+            await call('deleteTicketField', { sessionId, key: field.key })
+            if (currentSessionRef.current !== requestSession) return
+            if (ticketFieldEditingKey === field.key) {
+              setTicketFieldEditingKey('')
+              setTicketFieldForm(emptyTicketFieldForm())
+            }
+            setTicketFieldNotice(t('ticketFieldDeleted'))
+            await load()
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setTicketFieldError(`${t('ticketFieldActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setTicketFieldBusy(false)
+          }
+        }
+
+        function taskMatchesQuery(task, query, ticketFieldDefs = []) {
           if (!query) return true
+          const fieldDefs = Array.isArray(ticketFieldDefs) ? ticketFieldDefs : []
+          const customValues = task.custom_fields && typeof task.custom_fields === 'object' && !Array.isArray(task.custom_fields)
+            ? task.custom_fields
+            : {}
           const haystack = [
             task.id,
             task.title,
@@ -4258,6 +4583,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             task.severity ? ticketSeverityText(task.severity, t) : '',
             ...(Array.isArray(task.labels) ? task.labels : []),
             task.resolution ? ticketResolutionText(task.resolution, t) : '',
+            ...fieldDefs.map(field => field.label),
+            ...Object.entries(customValues).flatMap(([key, value]) => [key, value === true ? 'true' : value === false ? 'false' : String(value ?? '')]),
           ].map((value) => String(value ?? '')).join(' ').toLowerCase()
           return haystack.includes(query)
         }
@@ -4311,7 +4638,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             h('div', { className: 'st-item-meta' },
               task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
               task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
-              ...ticketMetaItems(task, t),
+              ...ticketMetaItems(task, t, ticketFieldDefinitions),
               h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen')),
               task.priority && task.priority !== 'normal' ? h('span', {}, priorityLabel(task.priority)) : null),
             task.question ? h('div', { className: 'st-task-question' },
@@ -4335,7 +4662,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 ? h('span', {}, `${t('delivered')} · ${dateLabel(task.delivered_at ?? task.updated_at)}`)
                 : h('span', {}, dateLabel(task.updated_at)),
               task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
-              ...ticketMetaItems(task, t),
+              ...ticketMetaItems(task, t, ticketFieldDefinitions),
               h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen'))),
             task.question ? h('div', { className: 'st-task-question' },
               h(Icon, { name: 'alert', size: 14 }),
@@ -4992,9 +5319,96 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           return children
         }
 
+        function renderTicketFieldManager() {
+          const fields = Array.isArray(data?.ticket_fields) ? data.ticket_fields : []
+          if (!canWrite || !Array.isArray(data?.ticket_fields)) return null
+          return h('details', { key: 'ticket-field-manager', className: 'st-form-card st-field-manager' },
+            h('summary', { className: 'st-field-manager-summary' }, `${t('ticketFields')} · ${fields.length}`),
+            h('p', { className: 'st-muted' }, t('ticketFieldManagerHint')),
+            fields.length === 0
+              ? h('p', { className: 'st-muted' }, t('ticketFieldNone'))
+              : h('div', { className: 'st-field-list' },
+                  ...fields.map(field => h('div', { key: field.key, className: 'st-field-row' },
+                    h('div', { className: 'st-item-title' },
+                      h('span', { className: 'st-id' }, field.key),
+                      h('span', {}, field.label),
+                      h('span', { className: 'st-muted' }, ticketFieldTypeText(field.type, t))),
+                    field.description ? h('span', { className: 'st-muted' }, field.description) : null,
+                    field.options.length > 0 ? h('span', { className: 'st-muted' }, field.options.join(' / ')) : null,
+                    h('div', { className: 'st-field-actions' },
+                      h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: ticketFieldBusy, onClick: () => editTicketFieldDefinition(field) }, t('ticketFieldEdit')),
+                      h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: ticketFieldBusy, onClick: () => { void deleteTicketFieldDefinition(field) } }, t('ticketFieldDelete')))))),
+            h('div', { className: 'st-field-form' },
+              h('label', { className: 'st-move-field' },
+                h('span', { className: 'st-move-label' }, t('ticketFieldKey')),
+                h('input', {
+                  className: 'st-input',
+                  type: 'text',
+                  value: ticketFieldForm.key,
+                  maxLength: 32,
+                  disabled: Boolean(ticketFieldEditingKey),
+                  placeholder: t('ticketFieldKeyPlaceholder'),
+                  onChange: (event) => setTicketFieldForm(prev => ({ ...prev, key: event.target.value })),
+                }),
+                ticketFieldEditingKey ? h('span', { className: 'st-mini-label' }, t('ticketFieldKeyLocked')) : null),
+              h('label', { className: 'st-move-field' },
+                h('span', { className: 'st-move-label' }, t('ticketFieldLabel')),
+                h('input', {
+                  className: 'st-input',
+                  type: 'text',
+                  value: ticketFieldForm.label,
+                  maxLength: 60,
+                  placeholder: t('ticketFieldLabelPlaceholder'),
+                  onChange: (event) => setTicketFieldForm(prev => ({ ...prev, label: event.target.value })),
+                })),
+              h('label', { className: 'st-move-field' },
+                h('span', { className: 'st-move-label' }, t('ticketFieldType')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: ticketFieldForm.type,
+                  onChange: (event) => setTicketFieldForm(prev => ({ ...prev, type: event.target.value })),
+                }, ...['text', 'number', 'date', 'checkbox', 'select'].map(type => h('option', { key: type, value: type }, ticketFieldTypeText(type, t))))),
+              ticketFieldForm.type === 'select'
+                ? h('label', { className: 'st-move-field' },
+                    h('span', { className: 'st-move-label' }, t('ticketFieldOptions')),
+                    h('textarea', {
+                      className: 'st-input',
+                      rows: 3,
+                      value: ticketFieldForm.options,
+                      placeholder: t('ticketFieldOptionsPlaceholder'),
+                      onChange: (event) => setTicketFieldForm(prev => ({ ...prev, options: event.target.value })),
+                    }))
+                : null,
+              h('label', { className: 'st-move-field' },
+                h('span', { className: 'st-move-label' }, t('ticketFieldDescription')),
+                h('input', {
+                  className: 'st-input',
+                  type: 'text',
+                  value: ticketFieldForm.description,
+                  maxLength: 200,
+                  placeholder: t('ticketFieldDescriptionPlaceholder'),
+                  onChange: (event) => setTicketFieldForm(prev => ({ ...prev, description: event.target.value })),
+                }))),
+            h('div', { className: 'st-field-actions' },
+              h('button', {
+                type: 'button',
+                className: 'st-btn st-btn--secondary st-btn--sm',
+                disabled: ticketFieldBusy,
+                onClick: () => { void saveTicketFieldDefinition() },
+              }, ticketFieldBusy ? t('ticketFieldSaving') : t('ticketFieldSave')),
+              ticketFieldEditingKey
+                ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: ticketFieldBusy, onClick: cancelTicketFieldEdit }, t('ticketFieldCancelEdit'))
+                : null),
+            ticketFieldError ? h('p', { className: 'st-gate-error', role: 'alert' }, ticketFieldError) : null,
+            ticketFieldNotice ? h('p', { className: 'st-muted', role: 'status' }, ticketFieldNotice) : null)
+        }
+
         function renderTasks() {
           if (tasks.length === 0) {
-            return [h('div', { key: 'empty-tasks' }, emptyState({ icon: 'list', title: t('noTasks'), text: t('noTasksHint') }))]
+            return [
+              h('div', { key: 'empty-tasks' }, emptyState({ icon: 'list', title: t('noTasks'), text: t('noTasksHint') })),
+              renderTicketFieldManager(),
+            ]
           }
           const statusDefs = [
             ['pending', t('pending'), ''],
@@ -5015,7 +5429,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             .filter((task) => (taskStatusFilter === 'all' || task.status === taskStatusFilter)
               && (taskTypeFilter === 'all' || (task.type ?? 'task') === taskTypeFilter)
               && (taskLabelFilter === 'all' || (Array.isArray(task.labels) && task.labels.includes(taskLabelFilter)))
-              && taskMatchesQuery(task, query))
+              && taskMatchesQuery(task, query, data?.ticket_fields ?? []))
           const countLabel = filterActive
             ? `${t('visibleTasks')} ${visibleTasks.length} / ${tasks.length}`
             : `${t('taskCount')}: ${tasks.length}`
@@ -5228,6 +5642,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             toolbar,
             viewBar,
             viewStatus,
+            renderTicketFieldManager(),
             list,
           ]
         }
@@ -6703,6 +7118,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 taskId: ticketTaskId,
                 sessionId,
                 readOnly: !isPrimary,
+                onFieldValuesSaved: () => { void load() },
                 onClose: () => setTicketTaskId(null),
                 displayName,
                 statusLabel,
@@ -6739,6 +7155,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [refreshFailed, setRefreshFailed] = React.useState(false)
         const [selectedId, setSelectedId] = React.useState(null)
         const [team, setTeam] = React.useState(null)
+        const ticketFieldDefinitions = Array.isArray(team?.ticket_fields) ? team.ticket_fields : []
         const [teamLoading, setTeamLoading] = React.useState(false)
         const [teamError, setTeamError] = React.useState('')
         const [actionError, setActionError] = React.useState('')
@@ -6931,6 +7348,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
         function taskMatchesQuery(task, query) {
           if (!query) return true
+          const customValues = task.custom_fields && typeof task.custom_fields === 'object' && !Array.isArray(task.custom_fields)
+            ? task.custom_fields
+            : {}
           const haystack = [
             task.id,
             task.title,
@@ -6942,6 +7362,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             task.severity ? ticketSeverityText(task.severity, t) : '',
             ...(Array.isArray(task.labels) ? task.labels : []),
             task.resolution ? ticketResolutionText(task.resolution, t) : '',
+            ...ticketFieldDefinitions.map(field => field.label),
+            ...Object.entries(customValues).flatMap(([key, value]) => [key, value === true ? 'true' : value === false ? 'false' : String(value ?? '')]),
           ].map((value) => String(value ?? '')).join(' ').toLowerCase()
           return haystack.includes(query)
         }
@@ -6981,7 +7403,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             h('div', { className: 'st-item-meta' },
               task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
               task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
-              ...ticketMetaItems(task, t),
+              ...ticketMetaItems(task, t, ticketFieldDefinitions),
               h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen')),
               task.priority && task.priority !== 'normal' ? h('span', {}, priorityLabel(task.priority)) : null),
             task.question ? h('div', { className: 'st-task-question' },
@@ -7005,7 +7427,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 ? h('span', {}, `${t('delivered')} · ${dateLabel(task.delivered_at ?? task.updated_at)}`)
                 : h('span', {}, dateLabel(task.updated_at)),
               task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
-              ...ticketMetaItems(task, t),
+              ...ticketMetaItems(task, t, ticketFieldDefinitions),
               h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen'))),
             task.question ? h('div', { className: 'st-task-question' },
               h(Icon, { name: 'alert', size: 14 }),

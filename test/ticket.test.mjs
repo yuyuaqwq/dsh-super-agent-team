@@ -413,3 +413,61 @@ test('PM task and ticket tools expose ticket metadata, comments and close/reopen
   }, exec)
   assert.equal(reopened.reopened, true)
 })
+
+test('PM ticket field tools define fields and task tools read/write custom values', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-ticket-field-tools-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const tools = new Map()
+  const ctx = {
+    workingDirectory: { ensure: async () => root },
+    tools: { register: (tool) => tools.set(tool.name, tool) },
+    effect: (effect) => effect(),
+    inject: () => {},
+  }
+  applyPreset(ctx, { templateFile: path.join(root, 'templates.json') })
+  const fieldTool = tools.get('superteam_ticket_fields')
+  assert.ok(fieldTool)
+  const createTool = tools.get('superteam_task_create')
+  const updateTool = tools.get('superteam_task_update')
+  assert.ok(createTool.parameters.properties.custom_fields)
+  assert.ok(updateTool.parameters.properties.custom_fields)
+  const exec = { agent: { session: { id: 'pm-session' } } }
+
+  const saved = await fieldTool.execute({
+    action: 'save',
+    key: 'tier',
+    label: '客户层级',
+    type: 'select',
+    options: ['A', 'B'],
+    description: '续约等级',
+  }, exec)
+  assert.equal(saved.created, true)
+  assert.deepEqual(saved.field.options, ['A', 'B'])
+  const listed = await fieldTool.execute({ action: 'list' }, exec)
+  assert.deepEqual(listed.fields.map(field => field.key), ['tier'])
+
+  const created = await createTool.execute(taskInput({
+    title: 'Tool custom fields',
+    custom_fields: { tier: 'A' },
+  }), exec)
+  assert.deepEqual(created.custom_fields, { tier: 'A' })
+  const updated = await updateTool.execute({
+    task_id: created.task_id,
+    expected_revision: created.revision,
+    custom_fields: { tier: 'B' },
+  }, exec)
+  assert.deepEqual(updated.fields, ['custom_fields'])
+  assert.deepEqual(updated.custom_fields, { tier: 'B' })
+  const cleared = await updateTool.execute({
+    task_id: created.task_id,
+    expected_revision: updated.revision,
+    custom_fields: { tier: null },
+  }, exec)
+  assert.deepEqual(cleared.custom_fields, {})
+  const removed = await fieldTool.execute({ action: 'delete', key: 'tier' }, exec)
+  assert.deepEqual(removed.fields, [])
+  await assert.rejects(
+    () => fieldTool.execute({ action: 'save', key: 'Bad', label: 'Bad', type: 'text' }, exec),
+    /field key must start with a lowercase letter/,
+  )
+})

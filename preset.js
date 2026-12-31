@@ -112,6 +112,12 @@ const ticketRelationsParam = {
   },
 }
 
+const ticketCustomFieldsParam = {
+  type: 'object',
+  additionalProperties: true,
+  description: 'Custom field values keyed by field key, using the definitions managed by superteam_ticket_fields. text = non-empty string; number = finite number; date = YYYY-MM-DD; checkbox = true/false; select = one of the field options. On task update this is a partial patch: omitted keys stay unchanged and null clears a key. Undefined field keys are rejected.',
+}
+
 function applySessionTitle(ctx, agent, target) {
   if (!target || !agent?.session) return
   const titleService = typeof ctx.get === 'function' ? ctx.get('sessionTitle') : undefined
@@ -552,8 +558,26 @@ export function apply(ctx, options = {}) {
       },
     }),
     makeTool(ctx, {
+      name: 'superteam_ticket_fields',
+      description: 'Manage reusable custom-field definitions for this project tickets. Fields live in .super-team/ticket-fields.json and are shared by the primary PM panel, the read-only global page and the PM tools. list returns definitions in display order. save creates a field or updates its label/type/options/description by key (the key is immutable and must match ^[a-z][a-z0-9_]{0,31}$); at most 30 fields are supported. Types are text, number, date, checkbox and select; select requires 1-50 unique options. Changing a type or narrowing options is rejected while any task value would become invalid; clear the affected task values first. delete is rejected while any task still stores a value for the field. Field values are written through superteam_task_create or superteam_task_update custom_fields, not through this tool. Ask the user before changing fields that existing tickets rely on.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['list', 'save', 'delete'], description: 'list = read definitions; save = create or update one definition by key; delete = remove an unused definition.' },
+        key: { type: 'string', description: 'For save/delete: stable field key (lowercase letter start, lowercase letters/digits/underscore, at most 32 characters).' },
+        label: { type: 'string', description: 'For save: display label, 1-60 characters.' },
+        type: { type: 'string', enum: ['text', 'number', 'date', 'checkbox', 'select'], description: 'For save: value type.' },
+        options: { type: 'array', items: { type: 'string' }, description: 'For save with type=select: 1-50 unique non-empty option labels.' },
+        description: { type: 'string', description: 'For save: optional short help text, at most 200 characters.' },
+      }, ['action']),
+      run: async (store, args) => {
+        if (args.action === 'list') return store.listTicketFields()
+        if (args.action === 'save') return store.saveTicketField(args)
+        if (args.action === 'delete') return store.deleteTicketField(args)
+        throw new TeamError('INVALID_ARGS', 'action must be list, save, or delete')
+      },
+    }),
+    makeTool(ctx, {
       name: 'superteam_task_create',
-      description: 'Add a task to the project team queue. In the same long-lived PM session the user may keep assigning new requests; each request becomes a task in the ledger with title, objective, concrete acceptance criteria, and optional ordered assignable role ids in steps. The default flow is planner -> developer -> tester -> auditor unless the project config overrides it. A goal argument, when supplied, updates the project goal. Ticket metadata can be supplied as type (feature/bug/task/research/chore/epic), severity, labels, parent_id, and informational relations; execution blocking remains depends_on. For parallel mode, write_scopes are required to be meaningful and become hard locks; include them when the user wants parallel work. depends_on can declare existing task ids that must be delivered first; model_overrides can select a faster model or lower reasoning for a role or a specific step of this task. The PM should delegate the work instead of implementing it itself.',
+      description: 'Add a task to the project team queue. In the same long-lived PM session the user may keep assigning new requests; each request becomes a task in the ledger with title, objective, concrete acceptance criteria, and optional ordered assignable role ids in steps. The default flow is planner -> developer -> tester -> auditor unless the project config overrides it. A goal argument, when supplied, updates the project goal. Ticket metadata can be supplied as type (feature/bug/task/research/chore/epic), severity, labels, parent_id, and informational relations; execution blocking remains depends_on. Custom field values can be supplied through custom_fields according to the definitions managed by superteam_ticket_fields. For parallel mode, write_scopes are required to be meaningful and become hard locks; include them when the user wants parallel work. depends_on can declare existing task ids that must be delivered first; model_overrides can select a faster model or lower reasoning for a role or a specific step of this task. The PM should delegate the work instead of implementing it itself.',
       parameters: objectSchema({
         title: stringParam('Short task title.'),
         objective: stringParam('What should be achieved and why.'),
@@ -569,6 +593,7 @@ export function apply(ctx, options = {}) {
         labels: ticketLabelsParam,
         parent_id: ticketParentParam,
         relations: ticketRelationsParam,
+        custom_fields: ticketCustomFieldsParam,
         context: stringParam('Additional constraints, relevant paths, or background.'),
         write_scopes: {
           type: 'array',
@@ -615,7 +640,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_task_update',
-      description: 'Edit one pending or needs_human ordinary task with compare-and-set protection. Version-linked tasks (task.version_id present) are frozen by the version plan and reject with VERSION_TASK_LOCKED. expected_revision is required; read it from superteam_status or the previous task tool. Only changed fields are applied. steps can change only while the task is fresh (pending, no history, currentIndex=0); dependencies must exist, cannot reference the task itself, and must stay acyclic. Status transitions, claims, completions, delivery and worker control stay on their dedicated tools.',
+      description: 'Edit one pending or needs_human ordinary task with compare-and-set protection. Version-linked tasks (task.version_id present) are frozen by the version plan and reject with VERSION_TASK_LOCKED. expected_revision is required; read it from superteam_status or the previous task tool. Only changed fields are applied. custom_fields is a partial patch keyed by field key: only supplied keys change and null clears a value, validated against the definitions managed by superteam_ticket_fields. steps can change only while the task is fresh (pending, no history, currentIndex=0); dependencies must exist, cannot reference the task itself, and must stay acyclic. Status transitions, claims, completions, delivery and worker control stay on their dedicated tools.',
       parameters: objectSchema({
         task_id: stringParam('Task id to edit.'),
         expected_revision: revisionParam(),
@@ -633,6 +658,7 @@ export function apply(ctx, options = {}) {
         labels: ticketLabelsParam,
         parent_id: ticketParentParam,
         relations: ticketRelationsParam,
+        custom_fields: ticketCustomFieldsParam,
         context: stringParam('New additional constraints or background.'),
         write_scopes: {
           type: 'array',

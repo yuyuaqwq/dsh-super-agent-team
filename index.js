@@ -1621,6 +1621,42 @@ export function apply(ctx, options = {}) {
         return success(result)
       }
 
+      if (endpoint === 'updateTicketFields') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.taskUpdate({
+          sessionId,
+          task_id: payload.task_id,
+          expected_revision: payload.expected_revision,
+          custom_fields: payload.custom_fields,
+        })
+        return success(result)
+      }
+
+      if (endpoint === 'saveTicketField') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.saveTicketField({
+          sessionId,
+          key: payload.key,
+          label: payload.label,
+          type: payload.type,
+          options: payload.options,
+          description: payload.description,
+        })
+        return success(result)
+      }
+
+      if (endpoint === 'deleteTicketField') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.deleteTicketField({
+          sessionId,
+          key: payload.key,
+        })
+        return success(result)
+      }
+
       if (endpoint === 'listTeams') {
         return success(await listTeamCards(ctx))
       }

@@ -1,6 +1,6 @@
 # 后续方向：从任务列表升级到成熟工单系统
 
-> 状态：第一至四批已落地（2026-12-31）：工单元数据、父子/关联关系、评论持久化、关闭/重开；任务详情（元数据/关系/评论/活动时间线）、主 PM 评论写入、类型/标签筛选；列表/看板切换与保存视图；看板安全状态流转与视图排序。自定义字段、模板/工作流差异与旧账本迁移仍待后续。
+> 状态：第一至五批已落地（2026-12-31）：工单元数据、父子/关联关系、评论持久化、关闭/重开；任务详情（元数据/关系/评论/活动时间线）、主 PM 评论写入、类型/标签筛选；列表/看板切换与保存视图；看板安全状态流转与视图排序；工单自定义字段定义与任务值校验、展示。模板/工作流差异、跨项目视图共享与旧账本迁移仍待后续。
 > 记录日期：2026-12-31。
 > 来源：鱼鱼提出：任务系统要优化，加入版本等概念，参考成熟工单系统，而不是简单任务列表。
 
@@ -54,6 +54,15 @@
 - 权限与一致性：新增 Host RPC `ticketTransition`（`close` / `reopen` / `escalate` / `resume`），要求主 PM 写权限并沿用任务 revision CAS；面板中这些操作只在可写会话且 Host 版本匹配时显示。
 - 视图排序：保存视图支持在主 PM 面板上移/下移调整下拉顺序，持久化在 `.super-team/task-views.json` 的数组顺序；新增 Host RPC `moveTaskView`（主 PM 写入，边界下移返回 `moved: false`）。
 - 仍待后续：自定义字段、模板/工作流差异、跨项目视图共享、旧账本迁移。
+
+## 2.5 已实现的第五批：工单自定义字段（2026-12-31）
+
+- 字段定义：新增 `.super-team/ticket-fields.json`（schemaVersion 1，数组即展示顺序），字段含 `key` / `label` / `type` / `options` / `description`。支持 `text` / `number` / `date` / `checkbox` / `select`，最多 30 个字段；键不可变，单选 1–50 个唯一选项。只有主 PM 可通过 `saveTicketField` / `deleteTicketField` RPC 或 `superteam_ticket_fields` 工具（`list` / `save` / `delete`）修改定义；面板的「自定义字段」区提供新增、编辑、删除。
+- 任务值：`superteam_task_create` / `superteam_task_update` 接受 `custom_fields`，值按键校验类型；更新是局部 patch，`null` 清空。`panelSnapshot` 返回 `ticket_fields`，任务与 `ticketDetail` / `ticketList` 返回 `custom_fields`。值保存在 `task.json` 的 `custom_fields`，变化会推进任务 revision。
+- 界面：主 PM 面板在工单详情弹窗中按字段类型编辑值（走 `updateTicketFields` RPC，`requireWritable` + revision CAS），仅待开始/待你决定的普通任务可编辑；只读视图、版本任务和其他状态只展示。任务行与看板卡片显示字段徽标，关键词搜索同时匹配字段显示名与字段值；全局页保持只读。
+- 安全边界：修改字段类型或收窄选项时，会检查所有任务已有值，若会使任一值失效则拒绝（`TICKET_FIELD_INCOMPATIBLE`）；字段仍被任何任务存储时拒绝删除（`TICKET_FIELD_IN_USE`）。文件结构损坏、版本未知、字段非法或键重复一律返回 `TICKET_FIELDS_INVALID`，不静默重建。自定义字段的定义/值与任务更新沿用主 PM 权限和 revision CAS。
+- 测试与生效：新增自定义字段存储、Host RPC 权限/CAS、PM 工具与客户端渲染/接线测试；`npm run check` 全量 182 项通过。该批新增 Host RPC 与工具需完全重启 DSH 后加载，真机界面验收待重启后补记。
+- 仍待后续：自定义字段参与保存视图筛选、跨项目共享视图、模板/工作流差异、旧账本迁移。
 
 共同点：**稳定的工单标识 + 明确状态机 + 关系图 + 活动/评论 + 视图与筛选 + 权限与审计**。不是“字段越多越成熟”。
 

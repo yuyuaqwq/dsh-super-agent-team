@@ -49,6 +49,12 @@ const TASK_VIEW_LAYOUTS = ['list', 'board']
 const TASK_VIEW_STATUSES = ['all', 'pending', 'active', 'delivering', 'ready_delivery', 'needs_human', 'delivered', 'cancelled']
 const TASK_VIEW_ID_RE = /^W\d{4,}$/
 const MAX_TASK_VIEWS = 50
+const TICKET_FIELD_TYPES = ['text', 'number', 'date', 'checkbox', 'select']
+const TICKET_FIELD_KEY_RE = /^[a-z][a-z0-9_]{0,31}$/
+const TICKET_FIELD_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+const MAX_TICKET_FIELDS = 30
+const MAX_TICKET_FIELD_OPTIONS = 50
+const MAX_TICKET_FIELD_TEXT = 2000
 const MAX_STEPS = 16
 const MAX_MEMORY_NOTE_CHARS = 6000
 const MAX_MEMORY_REPLACE_CHARS = 60000
@@ -375,6 +381,111 @@ function normalizeTaskRelations(value) {
   }
   if (relations.length > 64) throw new TeamError('INVALID_ARGS', 'a task can have at most 64 relations')
   return relations
+}
+
+function normalizeTicketFieldInput(raw, errorCode = 'TICKET_FIELDS_INVALID') {
+  const fail = (message) => { throw new TeamError(errorCode, message) }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('ticket field definition must be an object')
+  const key = typeof raw.key === 'string' ? raw.key.trim() : ''
+  if (!TICKET_FIELD_KEY_RE.test(key)) {
+    fail('field key must start with a lowercase letter and contain only lowercase letters, digits, or "_" (at most 32 characters)')
+  }
+  const label = typeof raw.label === 'string' ? raw.label.trim() : ''
+  if (!label || label.length > 60) fail(`label for field "${key}" must be 1-60 characters`)
+  const type = raw.type
+  if (!TICKET_FIELD_TYPES.includes(type)) {
+    fail(`type for field "${key}" must be one of ${TICKET_FIELD_TYPES.join(', ')}`)
+  }
+  let options = []
+  if (type === 'select') {
+    if (!Array.isArray(raw.options)) fail(`select field "${key}" requires an options array`)
+    for (const option of raw.options) {
+      if (typeof option !== 'string' || !option.trim()) fail(`options for field "${key}" must be non-empty strings`)
+      const clean = option.trim()
+      if (clean.length > 80) fail(`each option for field "${key}" must be at most 80 characters`)
+      if (options.includes(clean)) fail(`field "${key}" has duplicate option ${JSON.stringify(clean)}`)
+      options.push(clean)
+    }
+    if (options.length === 0) fail(`select field "${key}" requires at least one option`)
+    if (options.length > MAX_TICKET_FIELD_OPTIONS) {
+      fail(`select field "${key}" allows at most ${MAX_TICKET_FIELD_OPTIONS} options`)
+    }
+  }
+  let description = ''
+  if (raw.description !== undefined && raw.description !== null) {
+    if (typeof raw.description !== 'string') fail(`description for field "${key}" must be a string`)
+    description = raw.description.trim()
+    if (description.length > 200) fail(`description for field "${key}" must be at most 200 characters`)
+  }
+  return { key, label, type, options, description }
+}
+
+function isValidTicketFieldDate(value) {
+  const match = TICKET_FIELD_DATE_RE.exec(value)
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (year < 1900 || month < 1 || month > 12 || day < 1) return false
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  return day <= daysInMonth
+}
+
+function normalizeTicketFieldValue(field, value) {
+  const invalid = (expected) => {
+    throw new TeamError('TICKET_FIELD_VALUE_INVALID', `field "${field.key}" expects ${expected}`)
+  }
+  switch (field.type) {
+    case 'text': {
+      if (typeof value !== 'string' || !value.trim()) invalid('non-empty text')
+      const text = value.trim()
+      if (text.length > MAX_TICKET_FIELD_TEXT) invalid(`text of at most ${MAX_TICKET_FIELD_TEXT} characters`)
+      return text
+    }
+    case 'select':
+      if (typeof value !== 'string' || !field.options.includes(value)) {
+        invalid(`one of: ${field.options.join(', ')}`)
+      }
+      return value
+    case 'number':
+      if (typeof value !== 'number' || !Number.isFinite(value)) invalid('a finite number')
+      return value
+    case 'date':
+      if (typeof value !== 'string' || !isValidTicketFieldDate(value)) invalid('a valid date in YYYY-MM-DD form')
+      return value
+    case 'checkbox':
+      if (typeof value !== 'boolean') invalid('true or false')
+      return value
+    default:
+      invalid(`a value for supported field type ${field.type}`)
+  }
+}
+
+function normalizeCustomFieldPatch(raw, fields) {
+  if (raw === undefined) return {}
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new TeamError('TICKET_FIELD_VALUE_INVALID', 'custom_fields must be an object keyed by field key; use null values to clear individual fields')
+  }
+  const byKey = new Map(fields.map(field => [field.key, field]))
+  const patch = {}
+  for (const [key, value] of Object.entries(raw)) {
+    const field = byKey.get(key)
+    if (!field) {
+      throw new TeamError('TICKET_FIELD_UNKNOWN', `custom_fields references undefined field "${key}"; define it with superteam_ticket_fields first`)
+    }
+    patch[key] = value === null ? null : normalizeTicketFieldValue(field, value)
+  }
+  return patch
+}
+
+function applyTaskCustomFieldPatch(current, raw, fields) {
+  const patch = normalizeCustomFieldPatch(raw, fields)
+  const next = { ...(current && typeof current === 'object' && !Array.isArray(current) ? current : {}) }
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete next[key]
+    else next[key] = value
+  }
+  return next
 }
 
 function validateTaskParent(parentId, taskId, tasks) {
@@ -1059,6 +1170,7 @@ export class TeamStore {
     this.roleSessionsFile = path.join(this.indexDir, 'role-sessions.json')
     this.memoryOrganizedFile = path.join(this.indexDir, 'memory-organized.json')
     this.taskViewsFile = path.join(this.dir, 'task-views.json')
+    this.ticketFieldsFile = path.join(this.dir, 'ticket-fields.json')
   }
 
   async _lock(fn) {
@@ -1888,6 +2000,11 @@ export class TeamStore {
       const labels = normalizeTaskLabels(args.labels)
       const parentId = validateTaskParent(args.parent_id ?? null, null, state.tasks)
       const relations = validateTaskRelations(normalizeTaskRelations(args.relations), null, state.tasks)
+      const fieldDefinitions = await this._readTicketFieldsUnsafe()
+      const customFields = {}
+      for (const [key, value] of Object.entries(normalizeCustomFieldPatch(args.custom_fields, fieldDefinitions))) {
+        if (value !== null) customFields[key] = value
+      }
       const writeScopes = assertStringArray(args.write_scopes, 'write_scopes', { maxItems: 50 })
       const dependsOn = assertStringArray(args.depends_on, 'depends_on', { maxItems: 32 })
       for (const dependencyId of dependsOn) {
@@ -1956,6 +2073,7 @@ export class TeamStore {
         resolution: null,
         closed_by: null,
         closed_gate: null,
+        custom_fields: customFields,
       }
       state.tasks.push(task)
       await this._writeJson(this.configFile, config)
@@ -1974,6 +2092,7 @@ export class TeamStore {
         labels,
         parent_id: parentId,
         relations,
+        custom_fields: { ...customFields },
         total_steps: steps.length,
         depends_on: [...new Set(dependsOn)],
         model_overrides: modelOverrides,
@@ -2093,6 +2212,14 @@ export class TeamStore {
           fields.push('budget')
         }
       }
+      if (args.custom_fields !== undefined) {
+        const fieldDefinitions = await this._readTicketFieldsUnsafe()
+        const value = applyTaskCustomFieldPatch(task.custom_fields, args.custom_fields, fieldDefinitions)
+        if (JSON.stringify(value) !== JSON.stringify(task.custom_fields ?? {})) {
+          next.custom_fields = value
+          fields.push('custom_fields')
+        }
+      }
       if (args.steps !== undefined) {
         if ((task.history ?? []).length > 0 || task.currentIndex !== 0 || task.status !== 'pending') {
           throw new TeamError('TASK_STEPS_LOCKED', `steps for ${taskId} are locked after work has started; only a fresh pending task can change its workflow`)
@@ -2119,7 +2246,13 @@ export class TeamStore {
       }
 
       if (fields.length === 0) {
-        return { task_id: task.id, updated: false, revision: task.revision, fields: [] }
+        return {
+          task_id: task.id,
+          updated: false,
+          revision: task.revision,
+          fields: [],
+          custom_fields: { ...(task.custom_fields ?? {}) },
+        }
       }
       Object.assign(task, next)
       task.updatedAt = nowIso()
@@ -2144,6 +2277,7 @@ export class TeamStore {
         labels: [...(task.labels ?? [])],
         parent_id: task.parent_id ?? null,
         relations: (task.relations ?? []).map(relation => ({ ...relation })),
+        custom_fields: { ...(task.custom_fields ?? {}) },
         steps: [...task.steps],
         depends_on: [...(task.depends_on ?? [])],
         write_scopes: [...(task.write_scopes ?? [])],
@@ -4962,6 +5096,104 @@ export class TeamStore {
     })
   }
 
+  async _readTicketFieldsUnsafe() {
+    let raw
+    try {
+      raw = await this._readJson(this.ticketFieldsFile, () => ({ schemaVersion: 1, fields: [] }))
+    } catch (error) {
+      if (error instanceof TeamError && error.code === 'JSON_INVALID') {
+        throw new TeamError('TICKET_FIELDS_INVALID', '.super-team/ticket-fields.json is not valid JSON')
+      }
+      throw error
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)
+      || (raw.schemaVersion !== undefined && raw.schemaVersion !== 1)
+      || (raw.fields !== undefined && !Array.isArray(raw.fields))) {
+      throw new TeamError('TICKET_FIELDS_INVALID', '.super-team/ticket-fields.json is malformed or has an unsupported schemaVersion')
+    }
+    if ((raw.fields ?? []).length > MAX_TICKET_FIELDS) {
+      throw new TeamError('TICKET_FIELDS_INVALID', `.super-team/ticket-fields.json exceeds the limit of ${MAX_TICKET_FIELDS} fields`)
+    }
+    const fields = []
+    const seen = new Set()
+    for (const entry of raw.fields ?? []) {
+      const field = normalizeTicketFieldInput(entry)
+      if (seen.has(field.key)) {
+        throw new TeamError('TICKET_FIELDS_INVALID', `.super-team/ticket-fields.json has duplicate field key "${field.key}"`)
+      }
+      seen.add(field.key)
+      fields.push(field)
+    }
+    return fields
+  }
+
+  async listTicketFields() {
+    return this._lock(async () => {
+      await this._initUnsafe()
+      return { fields: await this._readTicketFieldsUnsafe() }
+    })
+  }
+
+  async saveTicketField(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const field = normalizeTicketFieldInput({
+        key: args.key,
+        label: args.label,
+        type: args.type,
+        options: args.options,
+        description: args.description,
+      }, 'INVALID_ARGS')
+      const fields = await this._readTicketFieldsUnsafe()
+      const index = fields.findIndex(item => item.key === field.key)
+      if (index >= 0) {
+        for (const task of state.tasks) {
+          const values = task.custom_fields && typeof task.custom_fields === 'object' && !Array.isArray(task.custom_fields)
+            ? task.custom_fields
+            : {}
+          if (!Object.prototype.hasOwnProperty.call(values, field.key)) continue
+          try {
+            normalizeTicketFieldValue(field, values[field.key])
+          } catch (error) {
+            if (!(error instanceof TeamError)) throw error
+            throw new TeamError('TICKET_FIELD_INCOMPATIBLE', `existing value of field "${field.key}" on ${task.id} no longer fits the updated definition; clear it before changing the type or options`)
+          }
+        }
+        fields[index] = field
+      } else {
+        if (fields.length >= MAX_TICKET_FIELDS) {
+          throw new TeamError('TICKET_FIELD_LIMIT', `at most ${MAX_TICKET_FIELDS} custom fields are supported`)
+        }
+        fields.push(field)
+      }
+      await this._writeJson(this.ticketFieldsFile, { schemaVersion: 1, fields })
+      return { field, created: index < 0, fields }
+    })
+  }
+
+  async deleteTicketField(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const key = typeof args.key === 'string' ? args.key.trim() : ''
+      if (!TICKET_FIELD_KEY_RE.test(key)) throw new TeamError('INVALID_ARGS', 'key must be an existing custom field key')
+      const fields = await this._readTicketFieldsUnsafe()
+      if (!fields.some(field => field.key === key)) {
+        throw new TeamError('TICKET_FIELD_NOT_FOUND', `no custom field "${key}"`)
+      }
+      const inUse = state.tasks.filter(task => task.custom_fields
+        && typeof task.custom_fields === 'object'
+        && Object.prototype.hasOwnProperty.call(task.custom_fields, key))
+      if (inUse.length > 0) {
+        throw new TeamError('TICKET_FIELD_IN_USE', `custom field "${key}" is set on ${inUse.map(task => task.id).join(', ')}; clear those values before deleting it`)
+      }
+      const remaining = fields.filter(field => field.key !== key)
+      await this._writeJson(this.ticketFieldsFile, { schemaVersion: 1, fields: remaining })
+      return { deleted: key, fields: remaining }
+    })
+  }
+
   async panelSnapshot(args = {}) {
     return this._lock(async () => {
       const sessionId = typeof args.sessionId === 'string' && args.sessionId.trim() ? args.sessionId.trim() : undefined
@@ -4980,6 +5212,7 @@ export class TeamStore {
       const panelIteration = await this._readIterationStateUnsafe(config)
       const panelVersions = await this._listVersionsUnsafe()
       const panelTaskViews = await this._readTaskViewsUnsafe()
+      const panelTicketFields = await this._readTicketFieldsUnsafe()
       const iterationSummary = buildIterationSummary({
         policy: config.iteration,
         iteration: panelIteration,
@@ -5040,6 +5273,7 @@ export class TeamStore {
           relations: (task.relations ?? []).map(relation => ({ ...relation })),
           resolution: task.resolution ?? null,
           closed_by: task.closed_by ?? null,
+          custom_fields: { ...(task.custom_fields ?? {}) },
           worktree: task.worktree ? { ...task.worktree } : null,
           integration: task.integration ? { ...task.integration } : null,
           integration_failures: (task.integrationFailures ?? []).slice(-3),
@@ -5092,6 +5326,7 @@ export class TeamStore {
         },
         tasks,
         task_views: panelTaskViews,
+        ticket_fields: panelTicketFields,
         summary,
         iteration: iterationSummary,
         memory,
@@ -6337,6 +6572,7 @@ export class TeamStore {
       relations: (task.relations ?? []).map(relation => ({ ...relation })),
       resolution: task.resolution ?? null,
       closed_by: task.closed_by ?? null,
+      custom_fields: { ...(task.custom_fields ?? {}) },
       priority: task.priority,
       depends_on: [...(task.depends_on ?? [])],
       version_id: task.version_id ?? null,
@@ -6381,6 +6617,7 @@ export class TeamStore {
       const comments = await this._readTaskCommentsUnsafe(taskId)
       const taskById = new Map(state.tasks.map(item => [item.id, item]))
       const versions = await this._listVersionsUnsafe()
+      const ticketFields = await this._readTicketFieldsUnsafe()
       const parentTask = task.parent_id ? taskById.get(task.parent_id) : null
       const dependencyDetails = (task.depends_on ?? []).map(id => {
         const target = taskById.get(id)
@@ -6421,6 +6658,7 @@ export class TeamStore {
         comments,
         comments_count: comments.length,
         history,
+        ticket_fields: ticketFields,
         project: config.project.name,
       }
     })

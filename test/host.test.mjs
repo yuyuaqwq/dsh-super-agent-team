@@ -1809,3 +1809,108 @@ test('Host forced meeting interrupts a PM-dispatched worker through the subagent
   assert.equal((await host.store.panelSnapshot({})).tasks[0].status, 'needs_human')
   await fs.access(path.join(host.root, '.super-team', 'tasks', 'T0001', 'task.json'))
 })
+
+test('Host ticket field RPCs enforce primary PM writes, revision CAS and field lifecycle', async (t) => {
+  const host = await makeHost(t)
+  host.addWorkspace('ws-a', host.root)
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const task = await host.store.taskCreate({
+    title: 'Custom fields through Host',
+    objective: 'Verify Host RPC wiring.',
+    acceptance: 'Values persist and permissions hold.',
+    steps: ['developer'],
+  })
+
+  const deniedSave = await host.call('saveTicketField', {
+    sessionId: 'session-pm-b',
+    key: 'tier',
+    label: 'Customer tier',
+    type: 'select',
+    options: ['Gold', 'Silver'],
+  })
+  assert.equal(deniedSave.ok, false)
+  assert.equal(deniedSave.error.code, 'superteam/not-primary-pm')
+
+  const saved = await host.call('saveTicketField', {
+    sessionId: 'session-pm-a',
+    key: 'tier',
+    label: 'Customer tier',
+    type: 'select',
+    options: ['Gold', 'Silver'],
+    description: 'Service level',
+  })
+  assert.equal(saved.ok, true, JSON.stringify(saved.error ?? null))
+  assert.equal(saved.value.created, true)
+  assert.equal(saved.value.field.type, 'select')
+  assert.deepEqual(saved.value.field.options, ['Gold', 'Silver'])
+
+  const panel = await host.call('getPanel', { sessionId: 'session-pm-a' })
+  assert.equal(panel.ok, true)
+  assert.deepEqual(panel.value.ticket_fields.map(field => field.key), ['tier'])
+  assert.equal(panel.value.ticket_fields[0].description, 'Service level')
+
+  const deniedUpdate = await host.call('updateTicketFields', {
+    sessionId: 'session-pm-b',
+    task_id: task.task_id,
+    expected_revision: task.revision,
+    custom_fields: { tier: 'Gold' },
+  })
+  assert.equal(deniedUpdate.ok, false)
+  assert.equal(deniedUpdate.error.code, 'superteam/not-primary-pm')
+
+  const invalid = await host.call('updateTicketFields', {
+    sessionId: 'session-pm-a',
+    task_id: task.task_id,
+    expected_revision: task.revision,
+    custom_fields: { tier: 'Bronze' },
+  })
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.error.code, 'superteam/ticket-field-value-invalid')
+
+  const updated = await host.call('updateTicketFields', {
+    sessionId: 'session-pm-a',
+    task_id: task.task_id,
+    expected_revision: task.revision,
+    custom_fields: { tier: 'Gold' },
+  })
+  assert.equal(updated.ok, true, JSON.stringify(updated.error ?? null))
+  assert.deepEqual(updated.value.fields, ['custom_fields'])
+  assert.deepEqual(updated.value.custom_fields, { tier: 'Gold' })
+  assert.ok(updated.value.revision > task.revision)
+
+  const detail = await host.call('getTicketDetail', { sessionId: 'session-pm-a', task_id: task.task_id })
+  assert.equal(detail.ok, true)
+  assert.equal(detail.value.ticket.custom_fields.tier, 'Gold')
+  assert.deepEqual(detail.value.ticket_fields.map(field => field.key), ['tier'])
+
+  const stale = await host.call('updateTicketFields', {
+    sessionId: 'session-pm-a',
+    task_id: task.task_id,
+    expected_revision: task.revision,
+    custom_fields: { tier: 'Silver' },
+  })
+  assert.equal(stale.ok, false)
+  assert.equal(stale.error.code, 'superteam/task-stale-revision')
+
+  const inUse = await host.call('deleteTicketField', { sessionId: 'session-pm-a', key: 'tier' })
+  assert.equal(inUse.ok, false)
+  assert.equal(inUse.error.code, 'superteam/ticket-field-in-use')
+
+  const cleared = await host.call('updateTicketFields', {
+    sessionId: 'session-pm-a',
+    task_id: task.task_id,
+    expected_revision: updated.value.revision,
+    custom_fields: { tier: null },
+  })
+  assert.equal(cleared.ok, true, JSON.stringify(cleared.error ?? null))
+  assert.deepEqual(cleared.value.custom_fields, {})
+
+  const deleted = await host.call('deleteTicketField', { sessionId: 'session-pm-a', key: 'tier' })
+  assert.equal(deleted.ok, true, JSON.stringify(deleted.error ?? null))
+  assert.deepEqual(deleted.value.fields, [])
+
+  const global = await host.call('getTeam', { workspace_id: 'ws-a' })
+  assert.equal(global.ok, true, JSON.stringify(global.error ?? null))
+  assert.deepEqual(global.value.ticket_fields, [])
+  assert.deepEqual(global.value.tasks[0].custom_fields, {})
+})

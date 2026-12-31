@@ -19,6 +19,7 @@
   office.json                    PM 指挥台绑定和 tick 镜像
   BOARD.md                       从任务文件生成的只读看板
   task-views.json                已保存的任务筛选视图（名称、布局与筛选条件）
+  ticket-fields.json             工单自定义字段定义（项目内共享）
   tasks/
     T0001/
       task.json                  任务定义、当前状态、反馈、worktree、交付信息
@@ -46,13 +47,32 @@
 
 `task-views.json`（schemaVersion 1）保存主 PM 保存的任务视图：名称、布局（`list` / `board`）以及状态、类型、标签、关键词筛选。数组顺序就是下拉顺序，主 PM 可以通过 `moveTaskView` 上移/下移。读取时会跳过无效条目；文件结构损坏或版本未知会返回 `TASK_VIEWS_INVALID`，不会静默重建。全局页只读展示并应用视图，只有主 PM 可以保存（同名覆盖更新）、排序或删除视图。
 
+`ticket-fields.json`（schemaVersion 1）保存项目共享的工单自定义字段定义，数组顺序就是面板和工具中的展示顺序：
+
+```json
+{
+  "schemaVersion": 1,
+  "fields": [
+    { "key": "customer_tier", "label": "客户层级", "type": "select", "options": ["A", "B"], "description": "" },
+    { "key": "due", "label": "截止日期", "type": "date", "options": [], "description": "" }
+  ]
+}
+```
+
+- 字段键 `key` 必须匹配 `^[a-z][a-z0-9_]{0,31}$`，创建后不可修改；`label` 为 1–60 字符，`description` 可为空、最多 200 字符。
+- `type` 取 `text` / `number` / `date` / `checkbox` / `select`。`select` 必须有 1–50 个唯一、非空的 `options`；其他类型的 `options` 归一化为空数组。最多 30 个字段。
+- 只有主 PM 可以通过 `saveTicketField` / `deleteTicketField` RPC 或 `superteam_ticket_fields` 工具修改定义。更新类型或收窄选项时，会检查所有任务已有值，若会使任一值失效则拒绝（`TICKET_FIELD_INCOMPATIBLE`）；字段仍被任何任务存储时拒绝删除（`TICKET_FIELD_IN_USE`）。
+- 读取是 fail-closed 的：文件结构损坏、版本未知、字段不合法或键重复都会返回 `TICKET_FIELDS_INVALID`，不会静默跳过或重建。
+- 任务值保存在各自 `task.json` 的 `custom_fields` 对象中，键必须在定义中存在；缺省或空值不存储。写入时按类型校验：`text` 非空字符串最多 2000 字符（去首尾空白）、`number` 有限数字、`date` 合法的 `YYYY-MM-DD`（年份 ≥ 1900）、`checkbox` 布尔值、`select` 必须在选项内。非法值返回 `TICKET_FIELD_VALUE_INVALID`，未定义键返回 `TICKET_FIELD_UNKNOWN`。
+- `superteam_task_update` 对 `custom_fields` 做按键局部更新，`null` 清除该键；`superteam_task_create` 只保留非空值。字段值变化会通过 `_saveState` 让任务 `revision` 递增；界面编辑使用 `updateTicketFields`（`requireWritable` + 任务 revision CAS，仅待开始/待你决定的普通任务可写），版本任务保持原锁定规则。
+
 ## 任务账本
 
 ### `task.json`
 
 每个任务一个文件，`schemaVersion` 为 3。`revision` 必填（正整数），每次任务元数据或 history 变化由 `_saveState` 自动递增。保存：
 
-- 任务定义：`title / objective / acceptance / context / priority / write_scopes / steps / depends_on / model_overrides / budget / memory_filter`
+- 任务定义：`title / objective / acceptance / context / priority / write_scopes / steps / depends_on / model_overrides / budget / memory_filter / custom_fields`
 - 当前流程：`currentIndex / status / active / failures / gate / worktree / integration / integrationFailures / interruptions`
 - 交互记录：`feedback / decisions`
 - 交付信息：`deliveredAt / deliveryPath / createdAt / updatedAt / createdBy`
