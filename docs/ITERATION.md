@@ -388,7 +388,7 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **员工工具。** `superteam_documents` 在 PM 与 worker preset 注册，action 为 `list` / `read` / `create` / `update` / `delete` / `share` / `folder_create` / `folder_update` / `folder_delete`。直聊/自主席位按绑定员工、任务 worker 按 `claim_token` 识别调用者；`list` 默认浏览自己的当前文件夹（根为空串）或 `scope="shared"` 列出共享给我的文档。`read` 返回元数据和正文分页（`offset` / `max_chars`，默认 12000、最大 40000，按 Unicode 码点计）。非所有者读取私有文档得到 `DOCUMENT_NOT_FOUND`；共享接收者尝试修改/删除/共享得到 `DOCUMENT_READ_ONLY`；PM 工具同样只管理主 PM 自己名下的文档。
 - **只读分享。** `share` 整体替换共享列表，只允许文档所有者调用；分享对象不能是所有者本人。接收者只能 list/read，不能修改、删除或再共享，也不会在自己的文件夹里得到副本。移出共享列表后立即失去读取权限。
 - **信箱通知。** 新增共享对象投递 `doc_shared`，共享文档实际更新投递 `doc_updated`；两者均为 `source=system`、`resource_type=document`、`resource_id=document_id`、`resource_version=version`、`digest`、`requires_ack=false`。摘要和 payload 只含标题、所有者、版本、文件夹路径和资源引用，不含正文；`doc_updated` 按 `doc_updated:<document_id>:v<version>:<uid>` 去重。文档通知不单独唤醒，只进入下一次工作唤醒的信箱摘要；更新同一内容不重复发通知。
-- **面板与 Host。** 主 PM 面板新增「文档」页签：按员工和文件夹浏览、查看正文与共享对象；主 PM 可代任意员工创建/编辑/删除文档、管理文件夹并设置只读共享，其他会话和副 PM 只读。Host 新增 `getDocumentLibrary` / `getDocumentDetail` 只读、`saveDocument` / `deleteDocument` / `setDocumentShares` / `saveDocumentFolder` / `deleteDocumentFolder` 写入（写入仍要求 `requireWritable` 主 PM）。全局页不新增文档写入入口。
+- **面板与 Host。** 主 PM 面板新增「文档」页签：所属员工是过滤项，默认全部员工并列出所有文档（显示所有者和文件夹路径），选定员工后再按文件夹导航；主 PM 可代任意员工创建/编辑/删除文档、管理文件夹并设置只读共享，新建表单内选择归属员工，既有归属不可更改，其他会话和副 PM 只读。Host 新增 `getDocumentLibrary` / `getDocumentDetail` 只读、`saveDocument` / `deleteDocument` / `setDocumentShares` / `saveDocumentFolder` / `deleteDocumentFolder` 写入（写入仍要求 `requireWritable` 主 PM）。全局页不新增文档写入入口。
 - **测试与迁移。** 新增 `test/documents.test.mjs` 3 项（归属与文件夹/CRUD/分页、只读共享与信箱通知/不单独唤醒、主 PM 面板代管）、Host 文档 RPC 1 项、客户端文档页断言 1 项；`npm run check` 全量 **240 项**通过。当前项目账本先备份到 `Desktop\superteam-backups\20270101-140241-before-documents`（134 个文件、`ledger.sqlite` 哈希一致、迁移前 schema=6），再用新代码打开：schema=7、三张文档表已建且为空；6 名员工 / 6 工具 / 14 授权 / 3 运行 / 14 工单 / 182 事件 / 0 邮件保留。旧 Host 可能临时重建旧表或写回 schema_version=6，新代码再次打开会恢复；需完整重启 DSH 后使用文档和信箱。
 
 ## 15. 新员工入职信与记忆边界（2027-01-01）
@@ -407,3 +407,10 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **Host `getTabCounts`**：只读；`tools` 用 SQL `COUNT(DISTINCT tool_id)` 只统计当前 `published`/`disabled` 工具（草稿不算当前工具），`documents` 统计 `employee_documents` 行数，`versions` 统计 `versions` 行数；`templates` 为内置模板数（6）加自定义模板库条目数，`TemplateLibrary.countCustom()` 只读取并计数、不克隆/整理模板正文。模板文件读取失败时仍返回内置数量。
 - **客户端**：面板 `load()` 与 `getPanel` 并行请求 `getTabCounts`，等两个结果都回来后一起渲染，因此首屏页签和数量同时出现；计数失败时回退到进入页签后加载的数据。工具库、文档、版本、模板页签优先用已加载的完整数据中的数量，未加载时用 `tabCounts`；详细列表、源码、正文和模板内容仍然只在进入对应页签时加载。
 - **测试**：扩展现有 Host 工具/版本/模板/文档测试验证初始 0/6、草稿不计入、发布后工具数 1、版本数 1、自定义模板 7、文档 1→0；现有客户端测试断言 `getTabCounts`、`tabCounts` 和四类页签回退计数。全量 `npm run check` 仍为 **241 项**通过。无 schema 变更、无需数据迁移。
+
+## 17. 文档页按员工过滤浏览（2027-01-01）
+
+**所属员工是过滤器，不是先选归属才能看。** 文档页默认显示「全部员工」，列出所有员工的文档并在每篇上显示所有者和文件夹路径；只有选定某位员工后，才显示该员工的文件夹选择器和文件夹管理按钮。新建文档/文件夹改为在表单内选择归属员工；既有文档的归属不可更改，编辑时归属字段禁用。从「全部员工」视图新建或编辑文档后保持全部视图（新文档直接在列表中可见），建立新文件夹后则进入对应员工/文件夹便于确认。
+
+- **验证**：扩展客户端源码测试断言默认全部员工选项、`updateDocumentFormOwner`、过滤条件 `!ownerUid || (...)`、表单归属禁用逻辑；全量 `npm run check` 仍为 **241 项**通过。无 schema 变更，无需迁移。
+- **示例数据**：当前项目已创建 6 个文件夹、6 篇示例文档，归属 E0001/E0002/E0004/E0005，包含 2 层文件夹、6 条只读共享和 6 封 `doc_shared` 摘要邮件；备份为 `Desktop\superteam-backups\20270101-144347-before-sample-documents`。需要完整重启 DSH 才能看到新的筛选界面。

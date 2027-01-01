@@ -637,7 +637,8 @@ window.__ModuleLoader__.load({
       documentsLoading: '正在读取文档…',
       documentsActionFailed: '文档操作失败：',
       documentsOwner: '所属员工',
-      documentsOwnerHint: '文档和文件夹归属该员工；员工只能管理自己名下的内容。',
+      documentsAllOwners: '全部员工',
+      documentsOwnerHint: '用作浏览过滤；文档和文件夹必须归属某位员工，新建时可选择归属，创建后归属不可更改。',
       documentsFolder: '当前文件夹',
       documentsRoot: '根目录',
       documentsNewFolder: '新建文件夹',
@@ -1551,7 +1552,8 @@ window.__ModuleLoader__.load({
       documentsLoading: 'Loading documents…',
       documentsActionFailed: 'Document action failed: ',
       documentsOwner: 'Owner',
-      documentsOwnerHint: 'Documents and folders belong to this employee; employees manage only their own content.',
+      documentsAllOwners: 'All employees',
+      documentsOwnerHint: 'Used as a view filter; documents and folders must belong to one employee. Choose the owner when creating; ownership cannot be changed later.',
       documentsFolder: 'Current folder',
       documentsRoot: 'Root',
       documentsNewFolder: 'New folder',
@@ -7013,23 +7015,18 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         React.useEffect(() => {
           if (!documentLibrary) return
           const employees = documentLibrary.employees ?? []
-          if (employees.length === 0) {
-            if (documentOwnerUid) setDocumentOwnerUid('')
-            return
-          }
-          if (!employees.some(employee => employee.uid === documentOwnerUid)) {
-            const preferred = (data?.employees ?? []).find(employee => employee.is_primary_pm)?.uid ?? employees[0].uid
-            setDocumentOwnerUid(preferred)
+          if (documentOwnerUid && !employees.some(employee => employee.uid === documentOwnerUid)) {
+            setDocumentOwnerUid('')
             setDocumentFolderId('')
             setDocumentDetail(null)
             return
           }
           const folders = documentLibrary.folders ?? []
-          if (documentFolderId && !folders.some(folder => folder.id === documentFolderId && folder.owner_uid === documentOwnerUid)) {
+          if (documentFolderId && (!documentOwnerUid || !folders.some(folder => folder.id === documentFolderId && folder.owner_uid === documentOwnerUid))) {
             setDocumentFolderId('')
             setDocumentDetail(null)
           }
-        }, [documentLibrary, documentOwnerUid, documentFolderId, data])
+        }, [documentLibrary, documentOwnerUid, documentFolderId])
 
 
         React.useEffect(() => {
@@ -9280,6 +9277,27 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setDocumentForm(previous => previous ? { ...previous, [field]: value } : previous)
         }
 
+        function updateDocumentFormOwner(ownerUid) {
+          setDocumentForm(previous => {
+            if (!previous) return previous
+            if (previous.type === 'document') {
+              return {
+                ...previous,
+                owner_uid: ownerUid,
+                ...(previous.mode === 'create' ? { folder_id: '' } : {}),
+              }
+            }
+            if (previous.type === 'folder') {
+              return {
+                ...previous,
+                owner_uid: ownerUid,
+                ...(previous.mode === 'create' ? { parent_folder_id: '' } : {}),
+              }
+            }
+            return previous
+          })
+        }
+
         function toggleDocumentShare(employeeUid, checked) {
           setDocumentForm(previous => {
             if (!previous || previous.type !== 'share') return previous
@@ -9309,8 +9327,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             const result = await call('saveDocument', payload)
             if (currentSessionRef.current !== requestSession) return
             if (result.document_library) setDocumentLibrary(result.document_library)
-            setDocumentOwnerUid(form.owner_uid)
-            setDocumentFolderId(form.folder_id ?? '')
+            if (documentOwnerUid) {
+              setDocumentOwnerUid(form.owner_uid)
+              setDocumentFolderId(form.folder_id ?? '')
+            }
             setDocumentForm(null)
             setDocumentNotice(t('documentsSavedNotice'))
             if (result.document?.id) void loadDocumentDetail(result.document.id)
@@ -10780,6 +10800,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             title = form.mode === 'edit' ? t('documentsFormTitleEdit') : t('documentsFormTitleNew')
             const folders = documentFoldersFor(form.owner_uid)
             fields = [
+              h('label', { key: 'document-owner', className: 'st-field' },
+                h('span', { className: 'st-label' }, t('documentsOwner')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: form.owner_uid,
+                  disabled: form.mode === 'edit' || Boolean(documentBusy),
+                  onChange: (event) => updateDocumentFormOwner(event.target.value),
+                }, ...(documentLibrary?.employees ?? []).map(employee => h('option', { key: `doc-form-owner-${employee.uid}`, value: employee.uid }, `${employee.name} (${employee.uid})`))),
+                h('span', { className: 'st-help' }, t('documentsOwnerHint'))),
               h('label', { key: 'document-title', className: 'st-field st-field--full' },
                 h('span', { className: 'st-label' }, t('documentsTitle')),
                 h('input', {
@@ -10814,6 +10843,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             const folders = documentFoldersFor(form.owner_uid)
             const parents = folders.filter(folder => !form.folder_id || !documentFolderWithinLocal(folders, folder.id, form.folder_id))
             fields = [
+              h('label', { key: 'folder-owner', className: 'st-field' },
+                h('span', { className: 'st-label' }, t('documentsOwner')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: form.owner_uid,
+                  disabled: form.mode === 'edit' || Boolean(documentBusy),
+                  onChange: (event) => updateDocumentFormOwner(event.target.value),
+                }, ...(documentLibrary?.employees ?? []).map(employee => h('option', { key: `folder-form-owner-${employee.uid}`, value: employee.uid }, `${employee.name} (${employee.uid})`))),
+                h('span', { className: 'st-help' }, t('documentsOwnerHint'))),
               h('label', { key: 'folder-name', className: 'st-field' },
                 h('span', { className: 'st-label' }, t('documentsFolderName')),
                 h('input', {
@@ -10888,12 +10926,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         function renderDocuments() {
           const lib = documentLibrary
           const employees = lib?.employees ?? []
-          const fallbackOwner = (data?.employees ?? []).find(employee => employee.is_primary_pm)?.uid ?? employees[0]?.uid ?? ''
-          const ownerUid = employees.some(employee => employee.uid === documentOwnerUid) ? documentOwnerUid : fallbackOwner
-          const folders = documentFoldersFor(ownerUid)
-          const effectiveFolderId = documentFolderId && folders.some(folder => folder.id === documentFolderId) ? documentFolderId : ''
-          const currentFolder = folders.find(folder => folder.id === effectiveFolderId) ?? null
-          const documents = (lib?.documents ?? []).filter(document => document.owner_uid === ownerUid && document.folder_id === effectiveFolderId)
+          const defaultOwnerUid = (data?.employees ?? []).find(employee => employee.is_primary_pm)?.uid ?? employees[0]?.uid ?? ''
+          const ownerUid = employees.some(employee => employee.uid === documentOwnerUid) ? documentOwnerUid : ''
+          const folders = ownerUid ? documentFoldersFor(ownerUid) : []
+          const effectiveFolderId = ownerUid && documentFolderId && folders.some(folder => folder.id === documentFolderId) ? documentFolderId : ''
+          const currentFolder = ownerUid ? folders.find(folder => folder.id === effectiveFolderId) ?? null : null
+          const documents = (lib?.documents ?? []).filter(document => !ownerUid
+            || (document.owner_uid === ownerUid && document.folder_id === effectiveFolderId))
           const children = [
             ...(!canWrite
               ? [banner('neutral', 'shield', h(React.Fragment, null,
@@ -10907,7 +10946,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => { void loadDocumentLibrary(true) }, disabled: Boolean(documentBusy) || documentLibraryLoading },
                   h(Icon, { name: 'refresh', size: 14 }), documentLibraryLoading ? t('refreshing') : t('documentsRefresh')),
                 canWrite
-                  ? h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: () => newDocumentForm(ownerUid, effectiveFolderId), disabled: Boolean(documentBusy) || Boolean(documentForm) || !ownerUid },
+                  ? h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: () => newDocumentForm(ownerUid || defaultOwnerUid, ownerUid ? effectiveFolderId : ''), disabled: Boolean(documentBusy) || Boolean(documentForm) || !defaultOwnerUid },
                       h(Icon, { name: 'plus', size: 14 }), t('documentsNewDocument'))
                   : null)),
           ]
@@ -10928,21 +10967,25 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   value: ownerUid,
                   disabled: Boolean(documentBusy) || Boolean(documentForm) || Boolean(documentConfirm),
                   onChange: (event) => selectDocumentOwner(event.target.value),
-                }, ...employees.map(employee => h('option', { key: `doc-owner-${employee.uid}`, value: employee.uid }, `${employee.name} (${employee.uid})`))),
-                h('span', { className: 'st-help' }, t('documentsOwnerHint'))),
-              h('label', { className: 'st-field' },
-                h('span', { className: 'st-label' }, t('documentsFolder')),
-                h('select', {
-                  className: 'st-input st-select',
-                  value: effectiveFolderId,
-                  disabled: Boolean(documentBusy) || Boolean(documentForm) || Boolean(documentConfirm),
-                  onChange: (event) => selectDocumentFolder(event.target.value),
                 },
-                  h('option', { value: '' }, t('documentsRoot')),
-                  ...folders.map(folder => h('option', { key: `doc-folder-${folder.id}`, value: folder.id }, folder.folder_path_text || folder.name))))),
+                  h('option', { value: '' }, t('documentsAllOwners')),
+                  ...employees.map(employee => h('option', { key: `doc-owner-${employee.uid}`, value: employee.uid }, `${employee.name} (${employee.uid})`))),
+                h('span', { className: 'st-help' }, t('documentsOwnerHint'))),
+              ownerUid
+                ? h('label', { className: 'st-field' },
+                    h('span', { className: 'st-label' }, t('documentsFolder')),
+                    h('select', {
+                      className: 'st-input st-select',
+                      value: effectiveFolderId,
+                      disabled: Boolean(documentBusy) || Boolean(documentForm) || Boolean(documentConfirm),
+                      onChange: (event) => selectDocumentFolder(event.target.value),
+                    },
+                      h('option', { value: '' }, t('documentsRoot')),
+                      ...folders.map(folder => h('option', { key: `doc-folder-${folder.id}`, value: folder.id }, folder.folder_path_text || folder.name))))
+                : null),
             h('div', { className: 'st-tool-meta' },
               canWrite
-                ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => newFolderForm(ownerUid, effectiveFolderId), disabled: Boolean(documentBusy) || Boolean(documentForm) || !ownerUid },
+                ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => newFolderForm(ownerUid || defaultOwnerUid, ownerUid ? effectiveFolderId : ''), disabled: Boolean(documentBusy) || Boolean(documentForm) || !defaultOwnerUid },
                     h(Icon, { name: 'plus', size: 14 }), t('documentsNewFolder'))
                 : null,
               canWrite && currentFolder
@@ -10970,6 +11013,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     h('div', { className: 'st-tool-meta' },
                       h('span', { className: 'st-muted' }, `${document.content_chars ?? 0} ${t('documentsChars')}`),
                       h('span', { className: 'st-muted' }, `${t('documentsOwner')}: ${document.owner_name} (${document.owner_uid})`),
+                      !ownerUid ? h('span', { className: 'st-muted' }, `${t('documentsFolder')}: ${document.folder_path_text || t('documentsRoot')}`) : null,
                       h('span', { className: 'st-muted' }, `${t('documentsSharedWith')}: ${sharedNames.length > 0 ? sharedNames.join('、') : t('documentsSharedNone')}`)))
                 })))
 

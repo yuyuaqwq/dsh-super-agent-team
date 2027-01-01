@@ -92,7 +92,7 @@
 - **文件夹。** 支持多层文件夹，根用空字符串表示，文件夹 id 为 `F0001` 形式；同一员工同级文件夹名称唯一（NFKC + 忽略大小写），最多 5 层，禁止移动到自身或后代，只有空文件夹可删除。文档为 `D0001` 形式，同一员工同一文件夹内标题唯一；`update` 可改标题、正文和所属文件夹，每次实际变更递增 `version`。正文上限 120000 字符；模型工具 `read` 按 `offset` / `max_chars` 分页返回（默认 12000、最大 40000 字符，按 Unicode 码点计）。
 - **只读分享。** `employee_document_shares` 以 `(document_id, employee_uid)` 记录共享对象；只有所有者可用 `share` 整体替换共享列表。接收者 `list(scope="shared")` 可看到摘要与所有者/文件夹路径，`read` 可读正文，但不能修改、删除或再共享。分享与文档正文分离，不复制文档到接收者名下，避免归属混乱。
 - **信箱通知。** 新增共享对象时投递 `doc_shared`，共享文档实际更新时投递 `doc_updated`；两者均为 `source=system`、`resource_type=document`、`digest`、`requires_ack=false`，摘要和 payload 只有标题、所有者、版本、文件夹路径和资源引用，不含正文。`doc_updated` 按 `doc_updated:<document_id>:v<version>:<uid>` 去重；只有新增共享对象收到 `doc_shared`，移除共享不通知。文档通知不单独唤醒员工，只进入下一次工作唤醒的信箱摘要。
-- **工具与面板。** `superteam_documents` 在 PM 与 worker preset 均注册；任务 worker 通过工作包末尾的 `claim_token` 识别身份。主 PM 面板新增「文档」页签：按员工选择归属、按文件夹浏览，查看文档详情，主 PM 可新建/编辑/删除文档与文件夹并设置只读共享，其他会话只读查看；全局页不新增写入入口。
+- **工具与面板。** `superteam_documents` 在 PM 与 worker preset 均注册；任务 worker 通过工作包末尾的 `claim_token` 识别身份。主 PM 面板新增「文档」页签：所属员工是过滤项，默认全部员工并列出所有文档（每篇显示所有者与文件夹路径），选定员工后才显示其文件夹导航；主 PM 可新建/编辑/删除文档与文件夹并设置只读共享，新建时在表单内选择归属员工，既有文档归属不可更改，其他会话只读查看；全局页不新增写入入口。
 
 ## 5. 工作包与提示词
 
@@ -132,7 +132,7 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 - **子代理**：PM 预设不挂内置 `subagent`；插件注册同名工具有限入口，按 claim 和员工模型配置创建 worker，并记录 dispatchedAt、worker session 与员工会话归属。
 - **完成通知**：DSH 子代理运行时通知 PM；PM 解析后 complete，不轮询 worker。
 - **Session/标题**：`office.pmSessionId` 绑定主 PM；员工直聊在 `superteam-worker` preset 下运行，并由 Host 注入【员工直聊绑定】。员工直聊会话标题来自员工姓名 + 岗位 + 项目名。
-- **Web 面板**：`client.js` 注册 composer dock、sidebar 入口和全局 `main` 页面。面板包含无障碍键盘操作、移动端适配、主题 token，包含概况/工单/版本/员工/岗位/工具库/文档/模板/值班；员工页是平铺名册（不按岗位分组），岗位页只维护岗位能力和默认流程；工具库页统一管理脚本与流水线（kind=script/pipeline），支持上传/编辑草稿、查看源码或步骤、输入 schema、发布前二次确认、启用/禁用、按员工勾选授权、查看最近 50 条运行记录；文档页按员工和文件夹浏览，主 PM 可管理文档、文件夹和只读共享，其他会话只读。面板打开时通过 Host `getTabCounts` 轻量统计工具当前版本、文档、版本和模板数量（不读取工具源码/步骤、文档正文、版本详情或模板正文），页签数量直接显示，详情仍在进入页签时加载；全局页按 workspace 只读展示项目、岗位分组员工、工单、版本和模板；工具库和文档对任何已打开面板的会话只读可见（Host `getToolLibrary` / `getDocumentLibrary`、`getDocumentDetail`），写入仍只允许主 PM 会话。员工管理在项目会话面板中完成。
+- **Web 面板**：`client.js` 注册 composer dock、sidebar 入口和全局 `main` 页面。面板包含无障碍键盘操作、移动端适配、主题 token，包含概况/工单/版本/员工/岗位/工具库/文档/模板/值班；员工页是平铺名册（不按岗位分组），岗位页只维护岗位能力和默认流程；工具库页统一管理脚本与流水线（kind=script/pipeline），支持上传/编辑草稿、查看源码或步骤、输入 schema、发布前二次确认、启用/禁用、按员工勾选授权、查看最近 50 条运行记录；文档页默认全部员工过滤视图（显示所有者与文件夹路径），按所有者过滤后按文件夹导航，主 PM 可管理文档、文件夹和只读共享，新建表单内选择归属员工，其他会话只读。面板打开时通过 Host `getTabCounts` 轻量统计工具当前版本、文档、版本和模板数量（不读取工具源码/步骤、文档正文、版本详情或模板正文），页签数量直接显示，详情仍在进入页签时加载；全局页按 workspace 只读展示项目、岗位分组员工、工单、版本和模板；工具库和文档对任何已打开面板的会话只读可见（Host `getToolLibrary` / `getDocumentLibrary`、`getDocumentDetail`），写入仍只允许主 PM 会话。员工管理在项目会话面板中完成。
 - **会议**：`startEmployeeMeeting` 接受员工 UID 列表（2–5 名），为每名员工创建临时代表，使用其职责、记忆和模型；可选中强制中断在岗工作（单独确认）。记录写入 `.super-team/meetings/`。
 - **定时**：`superteam_tick` 管理主 PM 的唯一长期调度；员工自主 wake 是 Host 侧对空闲员工直聊席位的条件唤醒，不用 DSH schedule 创建重复任务。
 
