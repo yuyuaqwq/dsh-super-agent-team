@@ -328,3 +328,26 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **并发与唤醒。** 保留全局 `maxParallelWorkers` 和岗位级 `roleConcurrency`；新增员工级并发上限。`wake` 移到员工级（岗位配置可作为新员工的默认值），自主领取只领取属于该员工或未指定员工的本岗位步骤；直聊工具按员工会话绑定识别员工，不再按岗位唯一绑定。
 - **迁移边界。** 不重写 task / version schema，也不改 `ticket_ids` 或版本状态机；只新增员工注册表、可选任务指派字段和员工文件目录。旧项目无需一次性迁移，读取时派生默认员工即可；若要把岗位记忆拆分给默认员工，单独做带备份的可选补全。
 - **待拍板。** 员工是否允许跨岗位、岗位共享记忆与员工私有记忆的初始归属、员工改名/停用/删除规则、同名员工的代号分配，以及 UI 里负责人按员工展示后是否仍保留岗位筛选。
+
+## 11. 存储规模评估（2027-01-01，只读代码核对）
+
+**结论：当前目录式 JSON/JSONL 账本只适合小团队；未来工单很多、团队很大时不够用，应换成事务型数据库账本。**
+
+当前实现的规模瓶颈：
+
+- 每次操作都经过 `_readStateUnsafe()`：扫描 `tasks/` 目录并逐个读取每个 `task.json` 和完整 `history.jsonl`，再在内存里过滤/排序/派生；工单数 N 和历史条数 H 增长时，单次 claim、comment、ticketList、status、panelSnapshot 的成本约为 O(N·H)，没有按状态、负责人、版本、类型的索引。
+- `_lock` 只在 Host 进程内按项目串行化，没有跨进程事务锁；大团队并发领取、编辑、版本对账会全部排在同一条队上，不能利用多核/多进程。
+- 每次保存都会重新生成 `BOARD.md` 并扫描全部工单；事件按月追加 `events/*.jsonl`，历史和事件都没有归档/保留策略；`history.jsonl`、`comments.jsonl` 总是整文件读入。
+- 列表分页只发生在“全部任务已载入内存”之后；版本对账、角色统计、全局面板也会遍历全量任务；角色/员工会话、记忆和收件箱仍是按岗位目录读取的独立小文件。
+- 当前 `role` 同时是岗位和员工身份，一岗多员工需要额外的 employee 层（见 §10）；这个扩展可以在新数据库里一次设计好。
+
+**推荐目标：SQLite（WAL）事务账本 + 文件系统存大对象。**
+
+- 核心表：`tasks`、`task_steps`、`task_step_assignees`、`task_dependencies`、`task_relations`、`task_labels`、`task_history`、`task_comments`、`task_custom_fields`、`versions`、`version_tickets`、`roles`、`employees`、`employee_memory`、`role_memory`、`role_chats`、`role_inbox`、`ticket_types`、`ticket_fields`、`task_views`、`events`。
+- `tasks` 保留 `revision` 做 CAS，所有状态迁移、claim、完成、版本对账放进单个 `BEGIN IMMEDIATE` 事务；为 `status`、`assignee_employee_id`、`assignee_role`、`version_id`、`type`、`updated_at` 建索引，列表/看板按条件查询并分页，不再全量扫描。
+- 历史、评论、事件是 append-only 行，按 `task_id`/时间索引；归档和保留策略独立于主表。`BOARD.md` 改为按需生成或防抖物化，不再每次写操作全量重写。
+- 交付报告、handoff、worktree、附件等大对象继续放文件系统，数据库只存路径和摘要；避免把大文本塞进主表影响 WAL 和备份。
+- 一岗多员工用 `employees` 表 + `tasks.assignee_employee_id`/步骤员工指派；`task.steps` 仍存岗位 id，角色共享记忆与员工私有记忆分表/分文件，直聊、收件箱、wake 和并发上限按员工维度建索引。
+- 数据库文件仍放在 `.super-team/` 下（例如 `.super-team/ledger.sqlite`），用 WAL + 定期 checkpoint；备份/迁移可以走 `VACUUM INTO` 或只读导出。旧目录账本不保留兼容读取，后续一次性迁移到新 schema 即可。
+
+**不推荐**继续给现有 JSON 目录加缓存或单文件大 JSON 来硬撑：缓存会引入跨进程失效和写回一致性问题，单文件 JSON 在每次写入时重写全量数据，规模上限更低。SQLite 能把“按条件读少量行、事务写一行、分页、索引、并发读”一次解决。
