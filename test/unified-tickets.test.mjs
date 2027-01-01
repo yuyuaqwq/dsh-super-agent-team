@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { TeamError, TeamStore } from '../src/team-store.mjs'
+import { TeamError, TeamStore } from './versioned-store.mjs'
 import { builtinTemplate } from '../src/team-templates.mjs'
 import { apply as applyWorker } from '../worker.js'
 import { initGitRepo } from './git-fixture.mjs'
@@ -124,6 +124,7 @@ test('ticket assignee follows the workflow while reporter stays fixed and role i
     outcome: 'done',
     summary: 'Fixed checkout.',
     evidence: 'Test passed.',
+    memory_note: 'none',
   })
   panel = await store.panelSnapshot({ sessionId: 'pm-session' })
   assert.equal(panel.tasks[0].status, 'pending')
@@ -222,6 +223,7 @@ test('tickets can attach multiple co-assignees without changing workflow ownersh
     outcome: 'done',
     summary: 'Implemented the checkout fix.',
     evidence: 'Focused regression tests passed.',
+    memory_note: 'none',
   })
   panel = await store.panelSnapshot({ sessionId: 'pm-session' })
   assert.equal(panel.tasks[0].assignee_role, 'tester')

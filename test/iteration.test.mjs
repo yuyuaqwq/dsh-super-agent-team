@@ -46,6 +46,7 @@ async function finishTask(store, taskId) {
         outcome: 'done',
         summary: `Completed ${taskId}`,
         evidence: 'iteration test evidence',
+        memory_note: 'none',
       })
       continue
     }
@@ -230,8 +231,12 @@ test('pause blocks version ticket claims, active work can finish, and cancel det
   assert.equal(detached.status, 'pending')
   assert.equal(detached.version_id, null)
   assert.equal(final.iteration.state, 'paused')
-  const ordinaryClaim = await store.claim({ task_id: 'T0001' })
-  assert.equal(ordinaryClaim.kind, 'work')
+  assert.equal(final.iteration.backlog.tickets_total, 1)
+  assert.equal(final.iteration.backlog.ticket_ids.includes('T0001'), true)
+  await assert.rejects(
+    () => store.claim({ task_id: 'T0001' }),
+    (error) => error instanceof TeamError && error.code === 'TICKET_NOT_VERSIONED',
+  )
 })
 
 test('milestone_gate requires a human approval before release', async (t) => {
@@ -587,4 +592,46 @@ test('the standalone tick cannot be paused or disabled while autonomy is active'
     () => manageTick({ schedule, store, sessionId: 'pm-session', args: { action: 'disable' } }),
     /AUTONOMY_TICK_REQUIRED/,
   )
+})
+
+test('unversioned tickets stay in the backlog and cannot be claimed until a version is active', async (t) => {
+  const { store } = await makeStore(t)
+  const created = await store.taskCreate({
+    title: 'Backlog idea',
+    objective: 'Keep it unplanned for now.',
+    acceptance: 'It can be planned and delivered later.',
+    steps: ['developer'],
+  })
+  const ticketId = created.task_id
+  let status = await store.status()
+  assert.equal(status.iteration.backlog.tickets_total, 1)
+  assert.deepEqual(status.iteration.backlog.ticket_ids, [ticketId])
+  assert.equal(status.ready.find(item => item.task_id === ticketId)?.can_claim, false)
+  assert.equal(status.ready.filter(item => item.can_claim).length, 0)
+  await assert.rejects(
+    () => store.claim({ task_id: ticketId }),
+    (error) => error instanceof TeamError && error.code === 'TICKET_NOT_VERSIONED',
+  )
+  assert.equal(
+    (await store.employeeWorkStatus({ employee_uid: 'E0004' })).actionable,
+    false,
+    'an unversioned ticket must not wake or be offered to an employee',
+  )
+
+  const version = await store.versionCreate({
+    title: 'Plan the backlog ticket',
+    objective: 'Deliver it.',
+    release_criteria: 'Ticket delivered.',
+    ticket_ids: [ticketId],
+  })
+  await assert.rejects(
+    () => store.claim({ task_id: ticketId }),
+    (error) => error instanceof TeamError && error.code === 'VERSION_NOT_ACTIVE',
+  )
+  await store.versionActivate({ version_id: version.version_id, expected_revision: version.revision })
+  status = await store.status()
+  assert.equal(status.iteration.backlog.tickets_total, 0)
+  const claim = await store.claim({ task_id: ticketId })
+  assert.equal(claim.kind, 'work')
+  assert.equal(claim.task_id, ticketId)
 })

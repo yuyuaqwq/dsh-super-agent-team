@@ -50,9 +50,9 @@
 - **员工身份**：`reporter_employee_uid`、`assignee_employee_uid`、`step_assignees`（与 steps 等长，员工 UID 或 null）。
 - **执行状态**：`currentIndex`、`status`（`pending / active / ready_delivery / delivering / needs_human / delivered / cancelled`）、`active`、`failures`、`gate`、`results`（由 history 重放）。
 - **交付/协作**：`feedback`、`decisions`、`createdBy`（员工 UID）、`deliveredAt`、`deliveryPath`、`worktree`、`integration`。
-- **历史**：`task_history` 按 seq 追加，每条记录 `role`、`employee_uid`、`employee_name`、outcome、summary、evidence、risks、worker/seat 会话、模型与指标。worker 的 MEMORY 通过 memory_note 写给领取该步骤的员工。
+- **历史**：`task_history` 按 seq 追加，每条记录 `role`、`employee_uid`、`employee_name`、outcome、summary、evidence、risks、worker/seat 会话、模型与指标。worker 的 MEMORY 通过 memory_note 写给领取该步骤的员工；complete 必须给出 memory_note（可传 `none`），返回 `memory_recorded` / `memory_decision`，并追加 `employee_memory_decision` 事件（`saved` / `none`）留痕。
 
-正常推进：claim 当前步骤 → worker/员工席位完成 → done 前进；changes 退回评审目标；retry 同步骤重试；blocked 进入 needs_human；最后一步 done 后做 worktree 集成，再进入 ready_delivery；PM 领取交付包并 deliver。所有工作步骤（串行、并行、自主员工领取）都先在 git 仓库的任务 worktree/分支中执行，同一任务后续步骤与返工复用该 worktree；`maxParallelWorkers` 只控制同时 active/delivering 的任务数，不改隔离。串行/并行沿用单活/多活、写范围锁、serial roles 和集成回归规则；`integrationCommand` 在单活时可选，`maxParallelWorkers > 1` 时必填。`state.roleConcurrency` 仍按岗位限制当前 active 步骤数。主 PM 可通过 `superteam_worktrees` 查看任务 worktree 的目录/脏改动/集成/清理状态，并按任务 revision 回收目录；清理拒绝 active/delivering，脏工作树必须显式归档到任务分支或丢弃，分支与提交始终保留，非终态任务下次 claim 会从分支恢复 worktree。
+正常推进：claim 当前步骤 → worker/员工席位完成 → done 前进；changes 退回评审目标；retry 同步骤重试；blocked 进入 needs_human；最后一步 done 后做 worktree 集成，再进入 ready_delivery；PM 领取交付包并 deliver。所有工作步骤（串行、并行、自主员工领取）都先在 git 仓库的任务 worktree/分支中执行，同一任务后续步骤与返工复用该 worktree；`maxParallelWorkers` 只控制同时 active/delivering 的任务数，不改隔离。串行/并行沿用单活/多活、写范围锁、serial roles 和集成回归规则；`integrationCommand` 在单活时可选，`maxParallelWorkers > 1` 时必填。`state.roleConcurrency` 仍按岗位限制当前 active 步骤数。版本是唯一可执行范围：未挂版本的工单只留在需求池（`iteration.backlog` 返回数量和前 50 个 id），不进 `ready[].can_claim`、员工候选或 wake 扫描；`claim` / `employeeClaim` 对未挂版本工单报 `TICKET_NOT_VERSIONED`。工单必须先由 `versionCreate` / `versionUpdatePlan` 挂进 `planned` 版本并 `versionActivate` 才能领取；取消版本会把普通工单退回需求池。主 PM 可通过 `superteam_worktrees` 查看任务 worktree 的目录/脏改动/集成/清理状态，并按任务 revision 回收目录；清理拒绝 active/delivering，脏工作树必须显式归档到任务分支或丢弃，分支与提交始终保留，非终态任务下次 claim 会从分支恢复 worktree。
 
 ## 4. 员工层
 
@@ -73,9 +73,9 @@
 
 ### 4.3 长期记忆、直聊和统一信箱
 
-- 员工记忆在 SQLite `employee_memory`，每名员工只有一条逻辑记录，不是可自由读写的文件或目录；`replace` 前把旧版本写入 `employee_memory_history`（最多 5 版），`append` / `remember` 不写历史。员工只能通过 `superteam_employee_chat`、`superteam_memory`、`superteam_complete` 等工具更新；提示词、入职信和工作包禁止创建/读取/修改 `memory.md` 或记忆目录，较长、分类或可分享的内容写入文档。
+- 员工记忆在 SQLite `employee_memory`，每名员工只有一条逻辑记录，不是可自由读写的文件或目录；`replace` 前把旧版本写入 `employee_memory_history`（最多 5 版），`append` / `remember` 不写历史。员工只能通过 `superteam_employee_chat`、`superteam_memory`、`superteam_complete` 等工具更新；提示词、入职信和工作包禁止创建/读取/修改 `memory.md` 或记忆目录，较长、分类或可分享的内容写入文档。`superteam_complete` 与 `superteam_employee_work(action="complete")` 的 `memory_note` 必传（允许 `none`），缺省报 `MEMORY_DECISION_REQUIRED`；信箱 ack 的 `memory_note` 仍可选。
 - 员工直聊绑定在 `employee_chats`，一个员工最多一条当前直聊、一个会话只绑定一个员工；绑定/读取/重置都按员工 UID，不再按岗位。
-- `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。邮件有 `source`（`user` / `system`）、`type`（`user_message` / `employee_joined` / `tool_granted` / `tool_updated` / `tool_revoked` / `doc_shared` / `doc_updated`）、`resource_type` / `resource_id` / `resource_version`、标题、摘要、可选小 payload、`wake_policy`（`immediate` / `digest` / `silent`）、`requires_ack`、可选去重键和 `read_at` / `acked_at`。信箱只放摘要和引用，不放工具源码、文档正文或完整 payload。
+- `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。邮件有 `source`（`user` / `system`）、`type`（`user_message` / `employee_joined` / `tool_granted` / `tool_updated` / `tool_revoked` / `doc_shared` / `doc_updated` / `memory_candidate`）、`resource_type` / `resource_id` / `resource_version`、标题、摘要、可选小 payload、`wake_policy`（`immediate` / `digest` / `silent`）、`requires_ack`、可选去重键和 `read_at` / `acked_at`。信箱只放摘要和引用，不放工具源码、文档正文或完整 payload。
 - 用户留言是 `source=user`、`type=user_message`、`wake_policy=immediate`、`requires_ack=true` 的邮件；成员工具授权、更新、撤销是 `source=system` 的工具邮件。`tool_granted` / `tool_revoked` 为 `digest` 且需要 ack；`tool_updated` 为 `digest`、无需 ack，并用 `(uid, dedupe_key)` 唯一索引防止同一版本的发布通知重复投递。授权只通知获得或被撤销的人，不群发全员。
 - 直聊 `read` 通过 `consumeEmployeeChatMessages` 消费 `source=user` 的未读邮件并同时标记已读、已确认；自主工作读取时传 `include_messages=false`，用户留言留在统一信箱。员工用 `superteam_mailbox` 逐封 `read` / `ack`；只有 `ack` 带 `memory_note` 才追加到员工长期记忆，不带就不写。`silent` 不主动打扰，只出现在信箱列表。
 - 主 PM 面板的「信箱」页签通过 `getMailboxView` 只读读取全部员工邮件，并返回每名员工的 `total` / `unread` / `read` / `pending_ack` / `acked` 计数；前端按员工和状态筛选。列表收起时只显示摘要预览，展开单封邮件后展示完整 `summary` 正文、来源、类型、唤醒策略、资源引用、创建/已读/确认时间以及 `payload` 附加数据；payload 和 summary 均来自同一只读返回值，不在前端二次截断。该页签不提供改状态动作，不改变员工的已读、待确认或已处理状态。
@@ -87,6 +87,7 @@
 - `wake` 属于员工，不属于岗位；`superteam_employee_work` 只接受绑定员工自己的席位。开启 wake 前必须有该员工直聊绑定，否则 `EMPLOYEE_CHAT_REQUIRED`。
 - Host 每 15 秒由工作区注册表扫描，先在本地检查信箱，不额外调用模型。只有“有可领取工作”或“有未处理的 `immediate` 邮件”才触发 `followup`；`digest` 邮件不单独唤醒，只在员工因工作唤醒时优先展示，`silent` 永不触发唤醒。员工缺席会话、正在运行或冷却未到时不唤醒；关闭 wake 用 `wake.enabled=false`。
 - `employeeClaim` 的闸门：存在非 `silent` 且需要确认（`requires_ack`）的未 ack 邮件，或存在未读的 `immediate` 邮件时，抛 `MAILBOX_PENDING`。只有 `read` 不算处理完；`digest` 且 `requires_ack=false` 的更新摘要不阻止领取工作。处理并 ack 后才能继续 claim。
+- 中断记忆候选：worker 在正常收尾前被中断时（`superteam_worker_control` 的 stop/retry、会议或界面强制拉会、`expireActiveLeases` 租约过期），Host 在销毁 worker 前读取其会话事件，取最后一条 `MEMORY:` 行（`none` / 空则不投递），由 `stageMemoryCandidate` 写入一封 `type=memory_candidate`、`digest`、`requires_ack=true`、`resource_type=task` 的邮件（payload 存完整 MEMORY 行、task_id、role、step_index、worker_session_id、reason；同 worker 会话用去重键只投一次）。它不直接写记忆、不单独唤醒；员工 read 后在 ack 时填确认后的 `memory_note`（≤1000 字）才写入本人记忆并带上 `[taskId]`，不带则丢弃。
 - 员工直聊会话在 `superteam-worker` preset 下运行；直聊本身不领活，只有【员工自主唤醒】后台消息才 claim/complete 一步。
 
 ### 4.5 员工文档系统

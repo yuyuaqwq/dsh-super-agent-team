@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { apply } from '../preset.js'
-import { TeamStore } from '../src/team-store.mjs'
+import { TeamStore } from './versioned-store.mjs'
 import { git, initGitRepo } from './git-fixture.mjs'
 
 test('normal subagent entry dispatches the saved complete claim packet', async (t) => {
@@ -86,7 +86,7 @@ test('handoff snapshots preserve every decision and only the assigned role memor
   for (let index = 0; index < 5; index++) assert.ok(handoff.includes(`Answer ${index} ${'完整决定'.repeat(1000)}`))
   assert.match(handoff, /Developer private lesson/)
   assert.doesNotMatch(handoff, /Tester private lesson/)
-  await store.complete({ task_id: 'T0001', token: first.token, outcome: 'blocked', summary: 'Need another decision.', evidence: 'Blocked evidence must survive.', risks: 'Blocked risk must survive.' })
+  await store.complete({ task_id: 'T0001', token: first.token, outcome: 'blocked', summary: 'Need another decision.', evidence: 'Blocked evidence must survive.', risks: 'Blocked risk must survive.', memory_note: 'none' })
   await store.resume({ task_id: 'T0001', answer: 'Continue with this new decision.' })
   const next = await store.claim({ task_id: 'T0001' })
   assert.notEqual(first.handoff_path, next.handoff_path)

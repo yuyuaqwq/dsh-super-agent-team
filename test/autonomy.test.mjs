@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { TeamStore } from '../src/team-store.mjs'
+import { TeamStore } from './versioned-store.mjs'
 import { apply as applyWorker } from '../worker.js'
 import { collectSessionMetrics, runEmployeeWakeScan } from '../index.js'
 import { initGitRepo } from './git-fixture.mjs'
@@ -125,6 +125,7 @@ test('working employees block direct chat creation while messages are stored unt
     outcome: 'done',
     summary: 'Buttons are fixed.',
     evidence: 'Local tests pass.',
+    memory_note: 'none',
   })
   const bound = await store.bindEmployeeChat({ employee_uid: 'E0004', sessionId: 'seat-dev' })
   assert.equal(bound.created, true)
@@ -183,6 +184,7 @@ test('an autonomous role seat claims only its own next step and the PM cannot di
       outcome: 'done',
       summary: 'The PM must not complete the seat step.',
       evidence: 'none',
+      memory_note: 'none',
     }),
     (error) => error.code === 'EMPLOYEE_SEAT_ACTIVE',
   )
@@ -197,6 +199,18 @@ test('an autonomous role seat claims only its own next step and the PM cannot di
       evidence: 'none',
     }),
     (error) => error.code === 'NOT_EMPLOYEE_CHAT',
+  )
+  await assert.rejects(
+    () => store.employeeComplete({
+      employee_uid: 'E0005',
+      sessionId: 'seat-tester',
+      task_id: 'T0001',
+      token: claim.token,
+      outcome: 'done',
+      summary: 'No memory decision.',
+      evidence: 'none',
+    }),
+    (error) => error.code === 'MEMORY_DECISION_REQUIRED',
   )
   const completed = await store.employeeComplete({
     employee_uid: 'E0005',
@@ -264,6 +278,18 @@ test('worker role-work tool claims and completes only for its bound seat', async
   const autonomousRead = await roleChat.execute({ action: 'read', include_messages: false }, exec)
   assert.equal(autonomousRead.pending_messages.length, 0)
   assert.equal((await store.getEmployeeChat({ employee_uid: 'E0005' })).pending_message_count, 1)
+  await assert.rejects(
+    () => work.execute({
+      action: 'complete',
+      task_id: claim.task_id,
+      token: claim.token,
+      outcome: 'done',
+      summary: 'Missing memory decision.',
+      evidence: 'Tool output verified.',
+      expected_revision: claim.revision,
+    }, exec),
+    /MEMORY_DECISION_REQUIRED/,
+  )
   const result = await work.execute({
     action: 'complete',
     task_id: claim.task_id,
@@ -271,6 +297,7 @@ test('worker role-work tool claims and completes only for its bound seat', async
     outcome: 'done',
     summary: 'Tool path completed.',
     evidence: 'Tool output and state transition verified.',
+    memory_note: 'none',
     expected_revision: claim.revision,
   }, exec)
   assert.equal(result.status, 'ready_delivery')

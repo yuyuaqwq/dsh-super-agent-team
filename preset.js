@@ -8,6 +8,7 @@ import {
   templateRolesFromSnapshot,
 } from './src/team-templates.mjs'
 import { createEmployeeGuard } from './src/employee-guard.mjs'
+import { stageInterruptedWorkerMemory } from './src/memory-candidate.mjs'
 
 export const name = 'superteam'
 export const inject = ['tools', 'workingDirectory']
@@ -349,8 +350,16 @@ function makeWorkerControlTool(ctx, subagentCtx) {
         } else {
           result = await store.requeueActiveWork({ sessionId: args.sessionId, task_id: args.task_id, reason: reason || 'PM 重试卡住/超时的 worker，保留当前工作区现场', expected_revision: args.expected_revision })
         }
+        const memoryCandidate = await stageInterruptedWorkerMemory(ctx, store, {
+          taskId: info.task_id,
+          employeeUid: info.employee_uid,
+          role: info.role,
+          stepIndex: info.step_index,
+          workerSessionId: info.worker_session_id,
+          reason: reason || (args.action === 'stop' ? 'PM 停止了卡住/超时的 worker' : 'PM 重试卡住/超时的 worker'),
+        })
         const cancellation = await cancelActiveTarget(ctx, subagentCtx, info)
-        return { ...result, cancellation }
+        return { ...result, cancellation, memory_candidate: memoryCandidate }
       }
       throw new TeamError('INVALID_ARGS', 'action must be status, steer, stop, or retry')
     },
@@ -490,7 +499,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_version',
-      description: 'Manage planned versions above the single ticket ledger. A version references real existing tickets through ticket_ids; create those requirement/bug/task tickets first with superteam_task_create (or a role submits them), then reference their T ids here. Activating a version does not create or copy tickets; it starts the referenced tickets under the version policy. When every referenced ticket is delivered the Host auto-creates one release-gate ticket; its delivery makes the version release_ready. release records the final report and marks the version released (this is NOT push/deploy). Cancelling a version only detaches its referenced tickets and cancels an unfinished gate; it does not cancel ordinary tickets. Actions: list/get are read-only; create/update_plan/activate/approve_release/cancel are user-requested writes; release and activation may also be invoked by the PM tick only when iteration.next_action explicitly asks for it and the grant is active. approve_release requires the user to have explicitly approved. Keep changes to referenced tickets out of an active version unless the user asks; new scope goes to a planned next version.',
+      description: 'Manage planned versions above the single ticket ledger. A version references real existing tickets through ticket_ids; create those requirement/bug/task tickets first with superteam_task_create (or a role submits them), then reference their T ids here. Unversioned tickets are backlog only: they cannot be claimed, dispatched or woken; attach them to a planned version and activate that version to start work. iteration.backlog reports how many tickets are waiting outside versions. Activating a version does not create or copy tickets; it starts the referenced tickets under the version policy. When every referenced ticket is delivered the Host auto-creates one release-gate ticket; its delivery makes the version release_ready. release records the final report and marks the version released (this is NOT push/deploy). Cancelling a version only detaches its referenced tickets and cancels an unfinished gate; it does not cancel ordinary tickets. Actions: list/get are read-only; create/update_plan/activate/approve_release/cancel are user-requested writes; release and activation may also be invoked by the PM tick only when iteration.next_action explicitly asks for it and the grant is active. approve_release requires the user to have explicitly approved. Keep changes to referenced tickets out of an active version unless the user asks; new scope goes to a planned next version.',
       parameters: objectSchema({
         action: { type: 'string', enum: ['list', 'get', 'create', 'update_plan', 'activate', 'release', 'approve_release', 'cancel'], description: 'list/get = inspect; create/update_plan = edit a planned version and its ticket references; activate = start a planned version using its referenced tickets; release = finish a release_ready version (or request human approval); approve_release = record explicit user approval; cancel = cancel an unreleased version and detach its tickets.' },
         version_id: { type: 'string', description: 'Version id such as V0001.' },
@@ -743,7 +752,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_claim',
-      description: 'Claim the next ready work step of a task before dispatching exactly one worker. Requires expected_revision from the task status entry. The claim resolves one concrete employee: pass employee_uid, or the step employee assignment is used, or the first enabled non-autonomous employee holding that role is chosen. The worker receives that employee identity, charter, model and private memory; an autonomous employee is refused and must claim through its own seat. Every work claim requires the workspace to be a clean git repository root (tracked files outside .super-team) and creates or reuses this task\'s isolated worktree and branch; maxParallelWorkers=1 still isolates tasks but allows only one active task. Parallel mode (>1) additionally requires integration_command. For a ready-delivery task the primary PM employee delivers; do not spawn a worker for that kind.',
+      description: 'Claim the next ready work step of a task before dispatching exactly one worker. Requires expected_revision from the task status entry. Only tickets linked to an active (or verifying) version can be claimed; unversioned tickets stay in the backlog and fail with TICKET_NOT_VERSIONED until attached to a planned version and activated. The claim resolves one concrete employee: pass employee_uid, or the step employee assignment is used, or the first enabled non-autonomous employee holding that role is chosen. The worker receives that employee identity, charter, model and private memory; an autonomous employee is refused and must claim through its own seat. Every work claim requires the workspace to be a clean git repository root (tracked files outside .super-team) and creates or reuses this task\'s isolated worktree and branch; maxParallelWorkers=1 still isolates tasks but allows only one active task. Parallel mode (>1) additionally requires integration_command. For a ready-delivery task the primary PM employee delivers; do not spawn a worker for that kind.',
       parameters: objectSchema({
         task_id: stringParam('Task id returned by superteam_status or superteam_task_create.'),
         employee_uid: employeeUidParam,
@@ -753,7 +762,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_complete',
-      description: 'Record the result of the currently claimed work step. Requires the claim token and expected_revision returned by claim. outcome=done advances the flow; changes sends review feedback back to the most recent developer step (or the previous step); retry retries the same step; blocked turns the step into a user decision. On the final done step, the Host commits the task worktree, merges it serially into the main line, runs integration_command when configured, and only then makes the task ready for delivery; if another serial tester/auditor step is active, complete returns RESOURCE_LOCKED and must be retried after it finishes without discarding the worker result. An integration failure returns status pending (automatic rework on the same branch) or needs_human for conflicts/environment failures. The history entry records both the employee UID and the role. Pass MEMORY as memory_note to append to the claiming employee\'s private memory. Call superteam_status afterwards when queue details or new ready work are needed.',
+      description: 'Record the result of the currently claimed work step. Requires the claim token and expected_revision returned by claim. outcome=done advances the flow; changes sends review feedback back to the most recent developer step (or the previous step); retry retries the same step; blocked turns the step into a user decision. On the final done step, the Host commits the task worktree, merges it serially into the main line, runs integration_command when configured, and only then makes the task ready for delivery; if another serial tester/auditor step is active, complete returns RESOURCE_LOCKED and must be retried after it finishes without discarding the worker result. An integration failure returns status pending (automatic rework on the same branch) or needs_human for conflicts/environment failures. The history entry records both the employee UID and the role. memory_note is REQUIRED: pass the worker\'s MEMORY line verbatim to append to the claiming employee\'s private memory, or pass "none" when there is no durable lesson. Omitting memory_note is rejected with MEMORY_DECISION_REQUIRED; the result reports memory_recorded and memory_decision. Call superteam_status afterwards when queue details or new ready work are needed.',
       parameters: objectSchema({
         task_id: stringParam('Task id.'),
         token: stringParam('Claim token returned by superteam_claim.'),
@@ -761,9 +770,9 @@ export function apply(ctx, options = {}) {
         summary: stringParam('Worker summary, or why the step could not complete.'),
         evidence: stringParam('Real files, commands, test results, or review findings.'),
         risks: stringParam('Remaining risks or follow-ups.'),
-        memory_note: stringParam('At most 1-2 durable non-sensitive lessons to append to the claiming employee\'s private memory. Omit or pass "none" if nothing is worth remembering.'),
+        memory_note: stringParam('REQUIRED. Pass the worker\'s final MEMORY line verbatim: at most 1-2 durable non-sensitive lessons for the claiming employee\'s private memory. Pass "none" when the worker reported none or no lesson is worth remembering; omitting it is rejected.'),
         expected_revision: revisionParam(),
-      }, ['task_id', 'token', 'outcome', 'summary', 'expected_revision']),
+      }, ['task_id', 'token', 'outcome', 'summary', 'memory_note', 'expected_revision']),
       run: (store, args) => store.complete(args),
     }),
     makeTool(ctx, {
@@ -878,7 +887,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_mailbox',
-      description: 'Check and process this employee\'s shared mailbox. Use it at wake/start before claiming work when unread mail exists. action="list" returns unread and recent mail (source user/system, type, resource reference, summary, wake policy, ack requirement); action="read" marks one message read and returns its details; action="ack" marks it processed and optionally appends a short memory_note ONLY when you judge the information is worth remembering for future work. Ignore or ack irrelevant notifications without writing memory. Use it for tool grant/update/revocation notifications, future document-share notifications and user messages. Do not include secrets or raw private data in memory_note.',
+      description: 'Check and process this employee\'s shared mailbox. Use it at wake/start before claiming work when unread mail exists. action="list" returns unread and recent mail (source user/system, type, resource reference, summary, wake policy, ack requirement); action="read" marks one message read and returns its details; action="ack" marks it processed and optionally appends a short memory_note ONLY when you judge the information is worth remembering for future work. A memory_candidate mail carries a MEMORY line left by an interrupted worker; read its payload, and if you agree ack with your confirmed concise memory_note (at most 1000 chars) — ack without memory_note discards it. Ignore or ack irrelevant notifications without writing memory. Use it for tool grant/update/revocation notifications, document-share notifications and user messages. Do not include secrets or raw private data in memory_note.',
       parameters: objectSchema({
         action: { type: 'string', enum: ['list', 'read', 'ack'], description: 'list = unread/recent mail; read = inspect one mail (marks read); ack = mark processed, optionally remember a note.' },
         mail_id: { type: 'string', description: 'For action=read or ack: mail id from list.' },

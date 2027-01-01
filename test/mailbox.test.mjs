@@ -180,12 +180,24 @@ test('Host wake scan gates work on acked mail and digest updates become work-pac
   const noWork = await runEmployeeWakeScan(ctx, wakeState, 1000)
   assert.equal(noWork.woke.length, 0, 'digest mail alone must not spend a model wake')
 
-  await store.taskCreate({
+  const gatedTask = await store.taskCreate({
     sessionId: 'pm-session',
     title: 'Mail-gated task',
     objective: 'Run after the employee clears mail.',
     acceptance: 'Work is claimed after ack.',
     steps: ['tester'],
+  })
+  const gatedVersion = await store.versionCreate({
+    sessionId: 'pm-session',
+    title: 'Mail-gated version',
+    objective: 'Run the mail-gated task.',
+    release_criteria: 'Ticket delivered.',
+    ticket_ids: [gatedTask.task_id],
+  })
+  await store.versionActivate({
+    sessionId: 'pm-session',
+    version_id: gatedVersion.version_id,
+    expected_revision: gatedVersion.revision,
   })
   const first = await runEmployeeWakeScan(ctx, wakeState, 2000)
   assert.equal(first.woke.length, 1)

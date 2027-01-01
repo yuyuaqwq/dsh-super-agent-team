@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
-import { TeamStore } from '../src/team-store.mjs'
+import { TeamStore } from './versioned-store.mjs'
 import { apply as applyPreset } from '../preset.js'
 import { initGitRepo } from './git-fixture.mjs'
 
@@ -108,6 +108,7 @@ test('parallel mode creates isolated worktrees, enforces capacity and merges fin
     outcome: 'done',
     summary: 'A implemented.',
     evidence: 'A file exists in its worktree.',
+    memory_note: 'none',
   })
   assert.equal(completeA.status, 'ready_delivery')
   assert.equal(completeA.integration.merged, true)
@@ -133,6 +134,7 @@ test('parallel mode creates isolated worktrees, enforces capacity and merges fin
     outcome: 'done',
     summary: 'B implemented.',
     evidence: 'B file exists in its worktree.',
+    memory_note: 'none',
   })
   assert.equal(completeB.integration.merged, true)
   assert.equal(await readText(path.join(root, 'src', 'b.txt')), 'from B\n')
@@ -173,6 +175,7 @@ test('parallel claims enforce write scopes and serial tester resources', async (
     outcome: 'done',
     summary: 'Scope one integrated.',
     evidence: 'Merged.',
+    memory_note: 'none',
   })
   const second = await store.claim({ sessionId: 'pm-session', task_id: 'T0002' })
   assert.equal(second.kind, 'work')
@@ -219,6 +222,7 @@ test('per-role concurrency quotas and task dependencies gate parallel claims', a
     outcome: 'done',
     summary: 'First task done.',
     evidence: 'A file.',
+    memory_note: 'none',
   })
   await assert.rejects(
     () => store.claim({ sessionId: 'pm-session', task_id: 'T0003' }),
@@ -260,6 +264,7 @@ test('a failed integration regression returns the task to its branch for rework 
     outcome: 'done',
     summary: 'Implemented feature.',
     evidence: 'Worktree file created.',
+    memory_note: 'none',
   })
   assert.equal(failed.status, 'pending')
   assert.equal(failed.current_step_index, 0)
@@ -283,6 +288,7 @@ test('a failed integration regression returns the task to its branch for rework 
     outcome: 'done',
     summary: 'Fixed regression.',
     evidence: 'Second integration passed.',
+    memory_note: 'none',
   })
   assert.equal(passed.status, 'ready_delivery')
   assert.equal(passed.integration.merged, true)
@@ -308,6 +314,7 @@ test('integration regression waits while another serial tester/auditor step is a
       outcome: 'done',
       summary: 'Feature done.',
       evidence: 'Feature file.',
+      memory_note: 'none',
     }),
     (error) => error.code === 'RESOURCE_LOCKED',
   )
@@ -320,6 +327,7 @@ test('integration regression waits while another serial tester/auditor step is a
     outcome: 'done',
     summary: 'Independent check done.',
     evidence: 'Check result file.',
+    memory_note: 'none',
   })
   assert.equal(checkDone.status, 'ready_delivery')
   const featureDone = await store.complete({
@@ -329,6 +337,7 @@ test('integration regression waits while another serial tester/auditor step is a
     outcome: 'done',
     summary: 'Feature done after serial resource released.',
     evidence: 'Feature file.',
+    memory_note: 'none',
   })
   assert.equal(featureDone.status, 'ready_delivery')
   assert.equal(featureDone.integration.merged, true)
@@ -369,6 +378,7 @@ test('two autonomous role seats can work in parallel worktrees and complete thei
     outcome: 'done',
     summary: 'Autonomous QA step done.',
     evidence: 'Report written in worktree.',
+    memory_note: 'none',
   })
   assert.equal(qaDone.status, 'ready_delivery')
   const devDone = await store.employeeComplete({
@@ -379,6 +389,7 @@ test('two autonomous role seats can work in parallel worktrees and complete thei
     outcome: 'done',
     summary: 'Autonomous dev step done.',
     evidence: 'File written in worktree.',
+    memory_note: 'none',
   })
   assert.equal(devDone.status, 'ready_delivery')
   assert.equal(await readText(path.join(root, 'src', 'dev.txt')), 'autonomous dev\n')
@@ -425,6 +436,7 @@ test('serial tasks use the same isolated worktree and merge without an integrati
     outcome: 'done',
     summary: 'Serial work done.',
     evidence: 'File written in the task worktree.',
+    memory_note: 'none',
   })
   assert.equal(done.status, 'ready_delivery')
   assert.equal(done.integration.merged, true)
@@ -464,6 +476,7 @@ test('untracked files do not block worktree isolation and stay out of the task w
     outcome: 'done',
     summary: 'Tracked change done.',
     evidence: 'Only tracked task changes were merged.',
+    memory_note: 'none',
   })
   assert.equal(done.integration.merged, true)
   assert.equal(await readText(path.join(root, 'local-notes.txt')), 'keep me\n')
@@ -511,6 +524,7 @@ test('autonomous employee claims isolate work even when maxParallelWorkers is 1'
     outcome: 'done',
     summary: 'Autonomous single task done.',
     evidence: 'File written in the task worktree.',
+    memory_note: 'none',
   })
   assert.equal(done.status, 'ready_delivery')
   assert.equal(done.integration.merged, true)
@@ -542,6 +556,7 @@ test('parallel settings require an integration command and merge conflicts stop 
     outcome: 'done',
     summary: 'Left done.',
     evidence: 'Left file.',
+    memory_note: 'none',
   })
   assert.equal(leftDone.integration.merged, true)
   assert.equal(await readText(path.join(root, 'src', 'shared.txt')), 'left version\n')
@@ -552,6 +567,7 @@ test('parallel settings require an integration command and merge conflicts stop 
     outcome: 'done',
     summary: 'Right done.',
     evidence: 'Right file.',
+    memory_note: 'none',
   })
   assert.equal(rightDone.status, 'needs_human')
   assert.equal(rightDone.integration_failure.code, 'INTEGRATION_CONFLICT')
@@ -656,6 +672,7 @@ test('task and step model overrides are resolved into claims, dispatch and histo
     outcome: 'done',
     summary: 'Developer step done.',
     evidence: 'Local check.',
+    memory_note: 'none',
   })
   const testerClaim = await store.claim({ sessionId: 'pm-session', task_id: 'T0001' })
   assert.equal(testerClaim.role, 'tester')
@@ -834,6 +851,7 @@ test('worktree list reports task worktrees and cleanup lets delivery skip an alr
     outcome: 'done',
     summary: 'Worktree admin test done.',
     evidence: 'File written in the task worktree.',
+    memory_note: 'none',
   })
   assert.equal(done.integration.merged, true)
   list = await store.worktreeList({ sessionId: 'pm-session' })

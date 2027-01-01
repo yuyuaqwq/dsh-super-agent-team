@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { TeamStore, TeamError, TEAM_DIR } from './src/team-store.mjs'
+import { stageInterruptedWorkerMemory } from './src/memory-candidate.mjs'
 import { manageTick } from './src/tick.mjs'
 import {
   TemplateLibrary,
@@ -800,13 +801,13 @@ function employeeWakeMessage(projectName, assignment) {
       '1. 上线先检查信箱：你有未处理的邮件（摘要如下）。先调用 superteam_mailbox(action="list")，逐封 read 并处理，然后 ack；只有你判断值得记住的内容才在 ack 时填 memory_note，不需要就直接 ack 忽略。不要跳过需要 ack 的邮件。',
       ...mailPreview,
       '2. 处理完需要 ack 的邮件后，如果确实还有可执行工作，再调用 superteam_employee_work(action="claim")；如果返回 NO_EMPLOYEE_WORK，说明没有轮到你执行的工作，安静结束本轮。',
-      '3. 如果 claim 成功，按返回的工作包完成当前这一步；完成后调用 superteam_employee_work(action="complete", task_id=..., token=..., outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。summary/evidence 必须真实，不要伪造测试结果；一次唤醒只做一个步骤。',
+      '3. 如果 claim 成功，按返回的工作包完成当前这一步；完成后调用 superteam_employee_work(action="complete", task_id=..., token=..., outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。memory_note 必传：1-2 条真实可复用的非敏感工作教训，没有就传 "none"；漏传会被拒绝。summary/evidence 必须真实，不要伪造测试结果；一次唤醒只做一个步骤。',
     )
   } else {
     lines.push(
       '1. 先调用 superteam_employee_chat(action="read", include_messages=false) 读取自己的职责、记忆和近期工作记录；不要读取 PM 或其他员工的私有内容。',
       '2. 调用 superteam_employee_work(action="claim")。如果返回 NO_EMPLOYEE_WORK，说明现在没有轮到你执行的工作：不要创建任务、不要向用户发消息、不要唤醒其他员工，本轮直接安静结束。',
-      '3. 如果 claim 成功，按返回的工作包完成当前这一步；完成后调用 superteam_employee_work(action="complete", task_id=..., token=..., outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。summary/evidence 必须真实；不要伪造测试结果。一次唤醒只做一个步骤。',
+      '3. 如果 claim 成功，按返回的工作包完成当前这一步；完成后调用 superteam_employee_work(action="complete", task_id=..., token=..., outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。memory_note 必传：1-2 条真实可复用的非敏感工作教训，没有就传 "none"；漏传会被拒绝。summary/evidence 必须真实；不要伪造测试结果。一次唤醒只做一个步骤。',
     )
   }
   lines.push(
@@ -1423,6 +1424,21 @@ export async function runEmployeeWakeScan(ctx, wakeState = new Map(), now = Date
       }
       const leaseResult = await store.expireActiveLeases({ now })
       for (const expired of leaseResult.expired) {
+        if (expired.claimant !== 'employee-seat' && expired.worker_session_id) {
+          try {
+            const candidate = await stageInterruptedWorkerMemory(ctx, store, {
+              taskId: expired.task_id,
+              employeeUid: expired.employee_uid,
+              role: expired.role,
+              stepIndex: expired.step_index,
+              workerSessionId: expired.worker_session_id,
+              reason: 'worker lease expired',
+            })
+            if (candidate?.staged) expired.memory_candidate_mail_id = candidate.mail_id
+          } catch (error) {
+            expired.memory_candidate_error = error instanceof Error ? error.message : String(error)
+          }
+        }
         const targetId = expired.claimant === 'employee-seat' ? expired.seat_session_id : expired.worker_session_id
         const target = targetId ? ctx.agents.get(targetId) : undefined
         if (target && typeof target.cancel === 'function') {
@@ -1972,6 +1988,19 @@ export function apply(ctx, options = {}) {
                 employee_uid: employee.uid,
                 reason: `用户召集会议并强制中断「${employee.name}」的在岗工作`,
               })
+              let memoryCandidate = { staged: false, reason: 'no-worker-session' }
+              try {
+                memoryCandidate = await stageInterruptedWorkerMemory(ctx, store, {
+                  taskId: result.task_id,
+                  employeeUid: result.employee_uid,
+                  role: result.role,
+                  stepIndex: result.active?.step_index,
+                  workerSessionId: result.active?.worker_session_id,
+                  reason: '用户召集会议并强制中断在岗工作',
+                })
+              } catch (error) {
+                memoryCandidate = { staged: false, error: error instanceof Error ? error.message : String(error) }
+              }
               const cancellation = await cancelInterruptedEmployeeWork(ctx, result.active)
               interrupted.push({
                 employee_uid: employee.uid,
@@ -1979,6 +2008,7 @@ export function apply(ctx, options = {}) {
                 task_id: result.task_id,
                 status: result.status,
                 cancellation,
+                memory_candidate: memoryCandidate,
               })
             } catch (error) {
               if (error instanceof TeamError && error.code === 'NO_ACTIVE_EMPLOYEE_WORK') {
@@ -2177,6 +2207,21 @@ export function apply(ctx, options = {}) {
             ? payload.reason.trim()
             : '用户从界面强制拉会',
         })
+        let memoryCandidate = { staged: false, reason: 'no-worker-session' }
+        try {
+          memoryCandidate = await stageInterruptedWorkerMemory(ctx, store, {
+            taskId: interrupted.task_id,
+            employeeUid: interrupted.employee_uid,
+            role: interrupted.role,
+            stepIndex: interrupted.active?.step_index,
+            workerSessionId: interrupted.active?.worker_session_id,
+            reason: typeof payload.reason === 'string' && payload.reason.trim()
+              ? payload.reason.trim()
+              : '用户从界面强制拉会',
+          })
+        } catch (error) {
+          memoryCandidate = { staged: false, error: error instanceof Error ? error.message : String(error) }
+        }
         const cancellation = await cancelInterruptedEmployeeWork(ctx, interrupted.active)
         if (interrupted.active?.claimant === 'employee-seat' && interrupted.active.worktree_path) {
           const seat = ctx.agents.get(interrupted.active.seat_session_id)
@@ -2189,7 +2234,7 @@ export function apply(ctx, options = {}) {
             if (typeof seat.session?.append === 'function') seat.session.append('sandbox/mode', { mode: 'read-only' })
           }
         }
-        return success({ ...interrupted, cancellation, workspace_id: workspaceId ?? null })
+        return success({ ...interrupted, cancellation, memory_candidate: memoryCandidate, workspace_id: workspaceId ?? null })
       }
 
       if (endpoint === 'bindEmployeeChat') {

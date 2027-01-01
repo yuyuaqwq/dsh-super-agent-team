@@ -162,7 +162,7 @@ export function apply(ctx) {
       summary: { type: 'string', description: 'Required for complete: factual summary of what was done or why it failed.' },
       evidence: { type: 'string', description: 'Required for complete when outcome=done: real files, commands, outputs and checks.' },
       risks: { type: 'string', description: 'Optional residual risks.' },
-      memory_note: { type: 'string', description: 'Optional work lesson for this employee\'s own long-term memory. Do not store secrets or hidden reasoning.' },
+      memory_note: { type: 'string', description: 'Required for action=complete: a work lesson for this employee\'s own long-term memory, or "none" when there is nothing durable worth remembering. Do not store secrets or hidden reasoning.' },
       expected_revision: { type: 'integer', minimum: 1, description: 'Required for complete: the revision returned by action="claim". A stale revision is rejected with TASK_STALE_REVISION.' },
     }, ['action']),
     output: toolOutput(),
@@ -313,7 +313,7 @@ export function apply(ctx) {
 
   const mailboxTool = {
     name: 'superteam_mailbox',
-    description: 'Check and process your shared employee mailbox. In a bound direct chat or autonomous seat the identity comes from the chat binding; a PM-dispatched task worker must pass claim_token equal to the Task token in its work packet. Use it at wake/start before claiming work when unread mail exists. action="list" returns unread and recent mail (source user/system, type, resource reference, summary, wake policy, ack requirement); action="read" marks one message read and returns details; action="ack" marks it processed and optionally appends a short memory_note ONLY when you judge the information is worth remembering for future work. Ack irrelevant notifications without writing memory. This is the single mailbox for user messages, tool grant/update/revocation notifications, future document-share notifications and system notices.',
+    description: 'Check and process your shared employee mailbox. In a bound direct chat or autonomous seat the identity comes from the chat binding; a PM-dispatched task worker must pass claim_token equal to the Task token in its work packet. Use it at wake/start before claiming work when unread mail exists. action="list" returns unread and recent mail (source user/system, type, resource reference, summary, wake policy, ack requirement); action="read" marks one message read and returns details; action="ack" marks it processed and optionally appends a short memory_note ONLY when you judge the information is worth remembering for future work. A memory_candidate mail carries a MEMORY line left by an interrupted worker; read its payload, and if you agree ack with your confirmed concise memory_note (at most 1000 chars) — ack without memory_note discards it. Ack irrelevant notifications without writing memory. This is the single mailbox for user messages, tool grant/update/revocation notifications, document-share notifications and system notices.',
     parameters: objectSchema({
       action: { type: 'string', enum: ['list', 'read', 'ack'], description: 'list = unread/recent mail; read = inspect one mail (marks read); ack = mark processed, optionally remember a note.' },
       mail_id: { type: 'string', description: 'For action=read or ack: mail id from list.' },

@@ -6,7 +6,7 @@
 ## 1. 核心原则与对象
 ### 1.1 三条硬约束
 1. **统一工单是唯一执行真源。** 需求、缺陷、任务、调研、杂项、史诗以及项目自定义类型，全部是同一种工单（`task` 记录，`T0001` 形式）。类型、流程、负责人、依赖、评论、证据、交付、关闭都只存在这一份记录里。代码和工具保留 `task` / `task_id` 命名，语义就是工单。
-2. **版本只是交付聚合层。** 版本元数据只保存计划元数据、保序的 `ticket_ids` 引用、激活时冻结的策略快照、发版审批和生命周期；工单状态与版本进度全部从工单现场实时派生。没有独立的版本项，也没有第二份任务账本。
+2. **版本只是交付聚合层。** 版本元数据只保存计划元数据、保序的 `ticket_ids` 引用、激活时冻结的策略快照、发版审批和生命周期；工单状态与版本进度全部从工单现场实时派生。没有独立的版本项，也没有第二份任务账本。版本是唯一可执行范围：未挂版本的工单只留在需求池（`iteration.backlog` 计数），不能 claim / 派发 / 唤醒员工；要开工必须先挂进 planned 版本并激活。
 3. **版本激活不物化任务。** `activate` 不创建、不复制任何工单；Host 在版本生命周期中唯一自动创建的 `task` 是发版门禁（`version_gate: true`）。用户明确授权、单主 PM、单值班、paused、预算、看门狗和人工审批约束继续有效；插件内的 `released` 只表示版本验收通过并留下记录，不等于 push / deploy / 对外发布。
 
 ### 1.2 版本闭环
@@ -116,7 +116,7 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 - `release_ready → released`：仅 `release`，且重新校验全部引用工单和门禁均已交付、人工审批（如需要）通过、发版窗口已打开。
 - `planned` / `active` / `verifying` / `release_ready` → `cancelled`：`cancel`。取消当前版本（`active` / `verifying` / `release_ready`）且自主处于 `active` 时，Host 自动把自主置为 `paused`，`pause_reason="version_cancelled"`；取消 planned 不暂停自主。
 - 只有 `planned` 版本允许 `update_plan`，激活后计划范围和 `ticket_ids` 冻结；`released` / `cancelled` 终态不再编辑。
-- 引用工单只有在所属版本为 `active` / `verifying` 时才可被领取（`VERSION_NOT_ACTIVE`）；门禁工单还要求全部引用工单已交付（`VERSION_GATE_NOT_READY`）。`paused` 时版本关联的 `pending` 工单不可领取（`ITERATION_PAUSED`），已 `active` / `delivering` 的继续完成；未关联版本的普通工单不受影响。
+- 引用工单只有在所属版本为 `active` / `verifying` 时才可被领取（`VERSION_NOT_ACTIVE`）；门禁工单还要求全部引用工单已交付（`VERSION_GATE_NOT_READY`）。`paused` 时版本关联的 `pending` 工单不可领取（`ITERATION_PAUSED`），已 `active` / `delivering` 的继续完成；未挂版本的普通工单不进入可执行候选：留在需求池，`claim` / `employeeClaim` 报 `TICKET_NOT_VERSIONED`，先挂入 planned 版本并激活才能开工。
 
 ### 3.3 激活（activate）不物化
 1. 要求主 PM；先对账；版本必须存在、为 `planned`、`expected_revision` 匹配。自主 `paused` → `ITERATION_PAUSED`；已有当前版本 → `VERSION_ACTIVE_EXISTS`；自主 `active` 且本次授权已激活版本数达到 `max_versions` → `AUTONOMY_BUDGET_EXHAUSTED`。`off` 下的手动激活不计数，`active` 下手动激活同样受预算限制。
@@ -243,7 +243,7 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 }
 ```
 `pause_reason` 可为 `user` / `stalled` / `version_timeout` / `version_cancelled` / `tick_missing` / `repair_required`；`notify_pending` 是待通知 `{ version_id, reason, message? }`。
-- `off`：未授权或已撤销。不自动激活/发版/补版本；用户仍可手动使用版本工具（按一次明确要求），手动激活版本不计入授权；工单照常可执行。
+- `off`：未授权或已撤销。不自动激活/发版/补版本；用户仍可手动使用版本工具（按一次明确要求），手动激活版本不计入授权；工单照常可建、可编辑，但未挂版本不可执行（`TICKET_NOT_VERSIONED`），须手动建版本并激活。
 - `active`：可自动推进。激活版本记入授权；版本关联工单的 `pending` 可领取。
 - `paused`：不自动推进；版本关联的 `pending` 工单不可领取（`ITERATION_PAUSED`），`active` / `delivering` 继续；版本关联工作从岗位自主唤醒候选中剔除。`activate` 必须等 resume；用户明确要求的手动 `release` / `approve_release` / `cancel` / `create` / `update_plan` 仍可按各自规则执行且不会自动恢复自主。用户 resume 后看门狗计时窗口重置。
 - 授权计数不落盘，由 `activated_at >= granted_at` 的版本数实时派生：`grant = { max_versions, versions_started, remaining }`。发版/取消不减少已启动计数；`enable` 开始新授权时重置 `granted_at`，计数窗口随之重置。
@@ -259,6 +259,7 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 | 手动 `release` / `approve_release` / `cancel` | 允许（按用户要求） | 允许（按用户要求） | 允许（不自动恢复自主） |
 | `create` / `update_plan` | 允许（按用户要求） | 允许（按用户要求） | 允许（按用户要求） |
 | 版本关联 `pending` 工单领取 | 允许（版本须 active/verifying） | 允许（版本须 active/verifying） | 否（`ITERATION_PAUSED`） |
+| 未挂版本 `pending` 工单领取 | 否（`TICKET_NOT_VERSIONED`） | 否（`TICKET_NOT_VERSIONED`） | 否（`TICKET_NOT_VERSIONED`） |
 | 版本关联 `active` / `delivering` 继续与交付 | 允许 | 允许 | 允许 |
 | `enable` / `configure` / `resume` / `disable` | 仅用户明确要求 | 仅用户明确要求 | 仅用户明确要求 |
 | 看门狗自动暂停 | 不适用 | 是 | 不适用 |
@@ -309,7 +310,7 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 | 范围 | 典型错误码 |
 |---|---|
 | 自主/策略 | `ITERATION_NOT_ENABLED`、`ITERATION_PAUSED`、`ITERATION_STATE_INVALID`、`AUTONOMY_BUDGET_EXHAUSTED`、`AUTONOMY_TICK_REQUIRED`、`INDEPENDENT_REVIEW_REQUIRED`、`CONFIG_INVALID`、`INVALID_ARGS`。 |
-| 版本 | `VERSION_INVALID`、`VERSION_NOT_FOUND`、`VERSION_STALE_REVISION`、`VERSION_NOT_PLANNED`、`VERSION_ACTIVE_EXISTS`、`VERSION_EMPTY`、`VERSION_TOO_LARGE`、`VERSION_QUEUE_NOT_EMPTY`、`VERSION_NOT_ACTIVE`、`VERSION_TICKET_INVALID`、`VERSION_TICKET_NOT_FOUND`、`VERSION_TICKET_MISSING`、`TICKET_ALREADY_VERSIONED`、`VERSION_GATE_NOT_READY`、`VERSION_GATE_INVALID`、`VERSION_INVARIANT`、`VERSION_NOT_RELEASE_READY`、`VERSION_ALREADY_RELEASED`、`VERSION_HAS_ACTIVE_TASKS`、`VERSION_TASK_LOCKED`、`RELEASE_GATE_REQUIRED`、`RELEASE_APPROVAL_REQUIRED`、`RELEASE_APPROVAL_PENDING`。 |
+| 版本 | `VERSION_INVALID`、`VERSION_NOT_FOUND`、`VERSION_STALE_REVISION`、`VERSION_NOT_PLANNED`、`VERSION_ACTIVE_EXISTS`、`VERSION_EMPTY`、`VERSION_TOO_LARGE`、`VERSION_QUEUE_NOT_EMPTY`、`VERSION_NOT_ACTIVE`、`VERSION_TICKET_INVALID`、`VERSION_TICKET_NOT_FOUND`、`VERSION_TICKET_MISSING`、`TICKET_ALREADY_VERSIONED`、`TICKET_NOT_VERSIONED`、`VERSION_GATE_NOT_READY`、`VERSION_GATE_INVALID`、`VERSION_INVARIANT`、`VERSION_NOT_RELEASE_READY`、`VERSION_ALREADY_RELEASED`、`VERSION_HAS_ACTIVE_TASKS`、`VERSION_TASK_LOCKED`、`RELEASE_GATE_REQUIRED`、`RELEASE_APPROVAL_REQUIRED`、`RELEASE_APPROVAL_PENDING`。 |
 | 工单 | `TASK_NOT_FOUND`、`TASK_INVALID`、`TASK_STALE_REVISION`、`TASK_BUSY`、`TASK_NOT_EDITABLE`、`TASK_STEPS_LOCKED`、`TASK_ALREADY_DELIVERED`、`TASK_CANCELLED`、`TASK_NOT_CLOSABLE`、`TICKET_ALREADY_CLOSED`、`TICKET_RESOLUTION_INVALID`、`TASK_NOT_REOPENABLE`、`DEPENDENCY_CYCLE`、`DEPENDENCIES_PENDING`。 |
 | 工单类型 | `TICKET_TYPE_INVALID`、`TICKET_TYPE_LIMIT`、`TICKET_TYPE_NOT_FOUND`、`TICKET_TYPE_LAST`、`TICKET_TYPE_IN_USE`。 |
 | 岗位/员工/直聊 | `ROLE_NOT_ASSIGNABLE`、`ROLE_IN_USE`、`ROLE_PROTECTED`、`LAST_ASSIGNABLE_ROLE`、`EMPLOYEE_NAME_IN_USE`、`EMPLOYEE_NOT_FOUND`、`EMPLOYEE_ROLE_MISMATCH`、`EMPLOYEE_IN_USE`、`EMPLOYEE_DISABLED`、`EMPLOYEE_CHAT_REQUIRED`、`EMPLOYEE_SEAT_BUSY`、`AUTONOMOUS_EMPLOYEE`、`NO_EMPLOYEE_FOR_ROLE`、`NOT_EMPLOYEE_CHAT`、`NOT_EMPLOYEE_SEAT_CLAIM`、`WRONG_PRESET`、`NOT_PRIMARY_PM`。 |

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { TeamStore, createDefaultConfig } from '../src/team-store.mjs'
+import { TeamStore, createDefaultConfig } from './versioned-store.mjs'
 import { migrateLegacyStorage, upgradeTaskStorage } from '../src/storage-migration.mjs'
 import { migrateProjectToSqlite } from '../src/sqlite-migration.mjs'
 import { readEvents, readTask, readTaskHistory, readTaskMeta, snapshotLedger } from './storage-helpers.mjs'
@@ -34,12 +34,13 @@ test('task storage keeps metadata, append-only history and derived results witho
     outcome: 'done',
     summary: 'Developer implementation is ready.',
     evidence: 'npm test: 4 passed',
+    memory_note: 'none',
   })
 
   await assert.rejects(() => fs.access(path.join(root, '.super-team', 'state.json')))
   const meta = await readTaskMeta(root, 'T0001')
   assert.equal(meta.schemaVersion, 3)
-  assert.equal(meta.revision, 3)
+  assert.equal(meta.revision, 4)
   assert.equal('history' in meta, false)
   assert.equal('results' in meta, false)
   const history = await readTaskHistory(root, 'T0001')
@@ -66,18 +67,18 @@ test('task revisions enforce compare-and-set and task_update edits metadata safe
     acceptance: 'Stale updates are rejected.',
     steps: ['developer'],
   })
-  assert.equal((await readTaskMeta(root, 'T0001')).revision, 1)
-  assert.equal((await store.panelSnapshot({})).tasks[0].revision, 1)
+  assert.equal((await readTaskMeta(root, 'T0001')).revision, 2)
+  assert.equal((await store.panelSnapshot({})).tasks[0].revision, 2)
 
   const updated = await store.taskUpdate({
     sessionId: 'pm-session',
     task_id: 'T0001',
-    expected_revision: 1,
+    expected_revision: 2,
     title: 'Revisioned task v2',
     priority: 'high',
   })
   assert.equal(updated.updated, true)
-  assert.equal(updated.revision, 2)
+  assert.equal(updated.revision, 3)
   assert.deepEqual(updated.fields, ['title', 'priority'])
   await assert.rejects(
     () => store.taskUpdate({ sessionId: 'pm-session', task_id: 'T0001', expected_revision: 1, title: 'Stale title' }),
@@ -89,20 +90,20 @@ test('task revisions enforce compare-and-set and task_update edits metadata safe
     () => store.claim({ sessionId: 'pm-session', task_id: 'T0001', expected_revision: 1 }),
     error => error.code === 'TASK_STALE_REVISION',
   )
-  const claim = await store.claim({ sessionId: 'pm-session', task_id: 'T0001', expected_revision: 2 })
-  assert.equal(claim.revision, 3)
+  const claim = await store.claim({ sessionId: 'pm-session', task_id: 'T0001', expected_revision: 3 })
+  assert.equal(claim.revision, 4)
   await assert.rejects(
-    () => store.taskUpdate({ sessionId: 'pm-session', task_id: 'T0001', expected_revision: 3, title: 'Busy title' }),
+    () => store.taskUpdate({ sessionId: 'pm-session', task_id: 'T0001', expected_revision: 4, title: 'Busy title' }),
     error => error.code === 'TASK_BUSY',
   )
   await assert.rejects(
-    () => store.complete({ sessionId: 'pm-session', task_id: 'T0001', token: claim.token, outcome: 'done', summary: 'x', expected_revision: 2 }),
+    () => store.complete({ sessionId: 'pm-session', task_id: 'T0001', token: claim.token, outcome: 'done', summary: 'x', expected_revision: 2, memory_note: 'none' }),
     error => error.code === 'TASK_STALE_REVISION',
   )
-  const completed = await store.complete({ sessionId: 'pm-session', task_id: 'T0001', token: claim.token, outcome: 'done', summary: 'done', expected_revision: 3 })
-  assert.equal(completed.revision, 4)
+  const completed = await store.complete({ sessionId: 'pm-session', task_id: 'T0001', token: claim.token, outcome: 'done', summary: 'done', expected_revision: 4, memory_note: 'none' })
+  assert.equal(completed.revision, 5)
   await assert.rejects(
-    () => store.taskUpdate({ sessionId: 'pm-session', task_id: 'T0001', expected_revision: 4, steps: ['developer', 'tester'] }),
+    () => store.taskUpdate({ sessionId: 'pm-session', task_id: 'T0001', expected_revision: 5, steps: ['developer', 'tester'] }),
     error => error.code === 'TASK_NOT_EDITABLE',
   )
 

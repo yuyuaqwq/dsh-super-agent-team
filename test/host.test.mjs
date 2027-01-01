@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { apply as applyHost } from '../index.js'
-import { TeamStore } from '../src/team-store.mjs'
+import { TeamStore } from './versioned-store.mjs'
 import { cloneBuiltinTemplates } from '../src/team-templates.mjs'
 import { readTaskHistory, snapshotLedger } from './storage-helpers.mjs'
 import { initGitRepo } from './git-fixture.mjs'
@@ -1507,6 +1507,7 @@ test('Host role stats aggregate work time and DSH session token usage per role',
     outcome: 'done',
     summary: 'Checked.',
     evidence: 'Local composite.',
+    memory_note: 'none',
   })
   const historyEntry = (await readTaskHistory(host.root, created.task_id)).find((entry) => entry.role === 'tester')
   assert.equal(historyEntry.workerSessionId, 'worker-legacy-1')
@@ -1828,6 +1829,7 @@ test('Host blocks direct chat while a role is working and keeps messages for its
     outcome: 'done',
     summary: 'Implemented.',
     evidence: 'Local test passed.',
+    memory_note: 'none',
   })
   const bound = await host.call('bindEmployeeChat', { sessionId: 'chat-role', employee_uid: 'E0004' })
   assert.equal(bound.ok, true)

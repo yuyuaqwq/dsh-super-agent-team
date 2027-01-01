@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { TeamStore, createDefaultConfig } from '../src/team-store.mjs'
+import { TeamStore, createDefaultConfig } from './versioned-store.mjs'
 import { migrateProjectToSqlite } from '../src/sqlite-migration.mjs'
 import { readTaskHistory } from './storage-helpers.mjs'
 import { initGitRepo } from './git-fixture.mjs'
@@ -59,6 +59,7 @@ test('a cross-role employee keeps its UID across roles and claims both developer
     outcome: 'done',
     summary: 'Verified.',
     evidence: 'independent check',
+    memory_note: 'none',
   })
   const history = await readTaskHistory(store.root, created.task_id)
   assert.deepEqual(history.map(entry => [entry.role, entry.employee_uid]), [
@@ -118,6 +119,7 @@ test('multiple employees can hold one role and step assignments restrict who may
     outcome: 'done',
     summary: 'Assigned step done.',
     evidence: 'checked',
+    memory_note: 'none',
   })
 
   const open = await store.taskCreate({

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { TeamError, TeamStore, createDefaultConfig, TEAM_DIR } from '../src/team-store.mjs'
+import { TeamError, TeamStore, createDefaultConfig, TEAM_DIR } from './versioned-store.mjs'
 import { readEmployees, readEventsText, readTaskHistory, readTaskLedgerText, snapshotLedger, writeTaskHistory } from './storage-helpers.mjs'
 import { initGitRepo } from './git-fixture.mjs'
 
@@ -32,7 +32,7 @@ async function passStep(store, taskId, { summary = 'completed', evidence = 'chec
     outcome: 'done',
     summary,
     evidence,
-    ...(memory ? { memory_note: memory } : {}),
+    memory_note: memory ?? 'none',
   })
   return { claim, done }
 }
@@ -85,7 +85,7 @@ test('runs a task through planner, developer, tester, auditor, and delivery', as
   const developerClaim = await store.claim({ task_id: 'T0001' })
   assert.equal(developerClaim.role, 'developer')
   assert.match(developerClaim.instruction, /Specified a login flow and test cases\./)
-  assert.match(developerClaim.instruction, /MEMORY: at most 1-2 durable/)
+  assert.match(developerClaim.instruction, /MEMORY: required line/)
   await store.complete({
     task_id: 'T0001',
     token: developerClaim.token,
@@ -105,7 +105,7 @@ test('runs a task through planner, developer, tester, auditor, and delivery', as
     outcome: 'done',
     summary: 'Verified valid and invalid credential paths.',
     evidence: 'npm test: 18 passed; manual browser check',
-    memory: 'Invalid credentials must never create a session.',
+    memory_note: 'Invalid credentials must never create a session.',
   })
 
   const auditorClaim = await store.claim({ task_id: 'T0001' })
@@ -117,6 +117,7 @@ test('runs a task through planner, developer, tester, auditor, and delivery', as
     outcome: 'done',
     summary: 'No scope or security regressions found.',
     evidence: 'git diff reviewed; secrets scan clean',
+    memory_note: 'none',
   })
 
   status = await store.status()
@@ -165,12 +166,65 @@ test('runs a task through planner, developer, tester, auditor, and delivery', as
   assert.match(events, /"event":"delivered"/)
 })
 
+test('completing a step requires an explicit memory decision and records it', async (t) => {
+  const { root, store } = await makeStore(t)
+  await createTask(store)
+  const claim = await store.claim({ task_id: 'T0001' })
+  const memoryBefore = (await store.memory({ employee_uid: claim.employee_uid, action: 'read', full: true })).content
+
+  await assert.rejects(
+    () => store.complete({ task_id: 'T0001', token: claim.token, outcome: 'done', summary: 'Plan ready.', evidence: 'Checked.' }),
+    (error) => error instanceof TeamError && error.code === 'MEMORY_DECISION_REQUIRED',
+  )
+  assert.equal((await store.status()).active.length, 1, 'a rejected completion must not consume the claim')
+  assert.equal(
+    (await store.memory({ employee_uid: claim.employee_uid, action: 'read', full: true })).content,
+    memoryBefore,
+  )
+
+  const completed = await store.complete({
+    task_id: 'T0001',
+    token: claim.token,
+    outcome: 'done',
+    summary: 'Plan ready.',
+    evidence: 'Checked.',
+    memory_note: 'none',
+  })
+  assert.equal(completed.memory_recorded, false)
+  assert.equal(completed.memory_decision, 'none')
+  assert.equal(
+    (await store.memory({ employee_uid: claim.employee_uid, action: 'read', full: true })).content,
+    memoryBefore,
+    '"none" must not add a memory line',
+  )
+
+  const next = await store.claim({ task_id: 'T0001' })
+  const saved = await store.complete({
+    task_id: 'T0001',
+    token: next.token,
+    outcome: 'done',
+    summary: 'Implemented.',
+    evidence: 'Checked.',
+    memory_note: 'Reusable lesson from this step.',
+  })
+  assert.equal(saved.memory_recorded, true)
+  assert.equal(saved.memory_decision, 'saved')
+  const memoryAfter = (await store.memory({ employee_uid: next.employee_uid, action: 'read', full: true })).content
+  assert.match(memoryAfter, /Reusable lesson from this step\./)
+  assert.match(memoryAfter, /T0001/)
+
+  const events = await readEventsText(root)
+  assert.match(events, /"event":"employee_memory_decision"/)
+  assert.match(events, /"decision":"none"/)
+  assert.match(events, /"decision":"saved"/)
+})
+
 test('review changes rewind to the developer step and carry evidence forward', async (t) => {
   const { store } = await makeStore(t)
   await createTask(store)
   await passStep(store, 'T0001', { summary: 'Plan ready' })
   const dev = await store.claim({ task_id: 'T0001' })
-  await store.complete({ task_id: 'T0001', token: dev.token, outcome: 'done', summary: 'First implementation', evidence: 'tests pass' })
+  await store.complete({ task_id: 'T0001', token: dev.token, outcome: 'done', summary: 'First implementation', evidence: 'tests pass', memory_note: 'none' })
   const qa = await store.claim({ task_id: 'T0001' })
   assert.equal(qa.role, 'tester')
   const reviewed = await store.complete({
@@ -179,6 +233,7 @@ test('review changes rewind to the developer step and carry evidence forward', a
     outcome: 'changes',
     summary: 'Invalid password still creates a session.',
     evidence: 'Repro: POST /login with wrong password then GET /me returns 200.',
+    memory_note: 'none',
   })
   assert.equal(reviewed.status, 'pending')
   assert.equal(reviewed.current_role, 'developer')
@@ -191,11 +246,11 @@ test('review changes rewind to the developer step and carry evidence forward', a
   assert.match(rework.instruction, /Invalid password still creates a session\./)
   assert.match(rework.instruction, /Repro: POST \/login/)
   assert.doesNotMatch(rework.instruction, /First implementation/)
-  await store.complete({ task_id: 'T0001', token: rework.token, outcome: 'done', summary: 'Second implementation', evidence: 'tests pass' })
+  await store.complete({ task_id: 'T0001', token: rework.token, outcome: 'done', summary: 'Second implementation', evidence: 'tests pass', memory_note: 'none' })
   const qa2 = await store.claim({ task_id: 'T0001' })
   assert.equal(qa2.role, 'tester')
   assert.match(qa2.instruction, /Second implementation/)
-  await store.complete({ task_id: 'T0001', token: qa2.token, outcome: 'done', summary: 'Retested', evidence: 'login tests pass' })
+  await store.complete({ task_id: 'T0001', token: qa2.token, outcome: 'done', summary: 'Retested', evidence: 'login tests pass', memory_note: 'none' })
   const audit = await store.claim({ task_id: 'T0001' })
   assert.equal(audit.role, 'auditor')
 })
@@ -210,7 +265,7 @@ test('repeated review failures escalate to the user and resume with a fresh budg
   await createTask(store, { steps: ['developer', 'tester'], title: 'Bug fix' })
   await passStep(store, 'T0001', { summary: 'Dev done' })
   const qa = await store.claim({ task_id: 'T0001' })
-  const failed = await store.complete({ task_id: 'T0001', token: qa.token, outcome: 'changes', summary: 'Still broken', evidence: 'repro' })
+  const failed = await store.complete({ task_id: 'T0001', token: qa.token, outcome: 'changes', summary: 'Still broken', evidence: 'repro', memory_note: 'none' })
   assert.equal(failed.status, 'needs_human')
   assert.equal(failed.needs_human, true)
   assert.match(failed.gate.question, /连续 1 次未通过/)
@@ -228,9 +283,9 @@ test('repeated review failures escalate to the user and resume with a fresh budg
   const devClaim = await store.claim({ task_id: 'T0001' })
   assert.match(devClaim.instruction, /Still broken/)
   assert.match(devClaim.instruction, /Try a different fix/)
-  await store.complete({ task_id: 'T0001', token: devClaim.token, outcome: 'done', summary: 'Fixed' })
+  await store.complete({ task_id: 'T0001', token: devClaim.token, outcome: 'done', summary: 'Fixed', memory_note: 'none' })
   const qa2 = await store.claim({ task_id: 'T0001' })
-  await store.complete({ task_id: 'T0001', token: qa2.token, outcome: 'done', summary: 'Retest passed' })
+  await store.complete({ task_id: 'T0001', token: qa2.token, outcome: 'done', summary: 'Retest passed', memory_note: 'none' })
   const final = await store.status()
   assert.equal(final.ready[0].kind, 'delivery')
 })
@@ -339,13 +394,13 @@ test('long task contracts stay complete and supporting context is recoverable', 
   const summary = `${'S'.repeat(11960)}方案末尾必须保留🧪`
   const evidence = `${'E'.repeat(11960)}证据末尾必须保留🧪`
   const risks = `${'R'.repeat(7900)}风险末尾必须保留🧪`
-  await store.complete({ task_id: 'T0001', token: planner.token, outcome: 'done', summary, evidence, risks })
+  await store.complete({ task_id: 'T0001', token: planner.token, outcome: 'done', summary, evidence, risks, memory_note: 'none' })
   const firstDeveloper = await store.claim({ task_id: 'T0001' })
-  await store.complete({ task_id: 'T0001', token: firstDeveloper.token, outcome: 'done', summary: 'First implementation.' })
+  await store.complete({ task_id: 'T0001', token: firstDeveloper.token, outcome: 'done', summary: 'First implementation.', memory_note: 'none' })
   const firstReview = await store.claim({ task_id: 'T0001' })
   const feedback = `${'F'.repeat(11960)}反馈末尾必须保留🧪`
   const reviewRisks = 'Review risk must remain available after rewinding.'
-  await store.complete({ task_id: 'T0001', token: firstReview.token, outcome: 'changes', summary: feedback, evidence: 'Needs a reproducible validation case.', risks: reviewRisks })
+  await store.complete({ task_id: 'T0001', token: firstReview.token, outcome: 'changes', summary: feedback, evidence: 'Needs a reproducible validation case.', risks: reviewRisks, memory_note: 'none' })
   const developer = await store.claim({ task_id: 'T0001' })
   assert.ok(developer.instruction.length > 15000)
   for (const required of [objective, acceptance, context, charter]) {
@@ -368,11 +423,11 @@ test('long task contracts stay complete and supporting context is recoverable', 
   assert.match(developer.instruction, /S{20}/)
   assert.ok(developer.instruction.includes(charter))
   assert.match(developer.instruction, /Required final response format/)
-  await store.complete({ task_id: 'T0001', token: developer.token, outcome: 'done', summary: 'Implemented the change.' })
+  await store.complete({ task_id: 'T0001', token: developer.token, outcome: 'done', summary: 'Implemented the change.', memory_note: 'none' })
   const tester = await store.claim({ task_id: 'T0001' })
-  await store.complete({ task_id: 'T0001', token: tester.token, outcome: 'done', summary: 'Verified the change.' })
+  await store.complete({ task_id: 'T0001', token: tester.token, outcome: 'done', summary: 'Verified the change.', memory_note: 'none' })
   const auditor = await store.claim({ task_id: 'T0001' })
-  await store.complete({ task_id: 'T0001', token: auditor.token, outcome: 'done', summary: 'Audit complete.' })
+  await store.complete({ task_id: 'T0001', token: auditor.token, outcome: 'done', summary: 'Audit complete.', memory_note: 'none' })
   const delivery = await store.claim({ task_id: 'T0001' })
   for (const required of [objective, acceptance, context]) assert.ok(delivery.instruction.includes(required))
   const deliveryHandoff = await fs.readFile(path.join(root, delivery.handoff_path), 'utf8')
@@ -391,6 +446,7 @@ test('total failures and blocked workers set a human gate', async (t) => {
     outcome: 'blocked',
     summary: 'Need a database credential that I am not allowed to change.',
     evidence: 'Missing DATABASE_URL',
+    memory_note: 'none',
   })
   assert.equal(blocked.status, 'needs_human')
   assert.match(blocked.gate.question, /database credential/)
@@ -635,6 +691,7 @@ test('employees can be configured with a private model route and per-employee wo
     token: planner.token,
     outcome: 'done',
     summary: 'plan done',
+    memory_note: 'none',
   })
   const balance = await store.claim({ sessionId: 'session-pm-a', task_id: 'T0001' })
   assert.equal(balance.role, 'balance')
@@ -844,13 +901,13 @@ test('role detail exposes real workers and failed attempts with stable bounded r
   const { root, store } = await makeStore(t)
   await createTask(store, { steps: ['developer', 'tester'] })
   const initial = await store.claim({ task_id: 'T0001' })
-  await store.complete({ task_id: 'T0001', token: initial.token, outcome: 'retry', summary: 'Build failed', evidence: 'Compiler error' })
+  await store.complete({ task_id: 'T0001', token: initial.token, outcome: 'retry', summary: 'Build failed', evidence: 'Compiler error', memory_note: 'none' })
   await passStep(store, 'T0001', { summary: 'First build' })
   const review = await store.claim({ task_id: 'T0001' })
-  await store.complete({ task_id: 'T0001', token: review.token, outcome: 'changes', summary: 'Regression found', evidence: 'Failing test' })
+  await store.complete({ task_id: 'T0001', token: review.token, outcome: 'changes', summary: 'Regression found', evidence: 'Failing test', memory_note: 'none' })
   await passStep(store, 'T0001', { summary: 'Fixed build' })
   const blocked = await store.claim({ task_id: 'T0001' })
-  await store.complete({ task_id: 'T0001', token: blocked.token, outcome: 'blocked', summary: 'Need credentials' })
+  await store.complete({ task_id: 'T0001', token: blocked.token, outcome: 'blocked', summary: 'Need credentials', memory_note: 'none' })
   await store.resume({ task_id: 'T0001', answer: 'Use the test account' })
   const current = await store.claim({ task_id: 'T0001' })
   await store.markWorkerDispatched({ workerName: current.worker_name })
@@ -993,7 +1050,7 @@ test('role configuration refuses to disable all undelivered steps references and
     error => error.code === 'ROLE_IN_USE' && /T0001/.test(error.message),
   )
   assert.equal(await fs.readFile(configFile, 'utf8'), before)
-  await store.complete({ task_id: 'T0001', token: active.token, outcome: 'done', summary: 'Development complete' })
+  await store.complete({ task_id: 'T0001', token: active.token, outcome: 'done', summary: 'Development complete', memory_note: 'none' })
   await assert.rejects(
     () => store.configureRole({ action: 'set', role: 'developer', assignable: false }),
     error => error.code === 'ROLE_IN_USE' && /T0001/.test(error.message),

@@ -1152,7 +1152,7 @@ function workPacket(config, task, root, memoryText, handoffPath, employee = null
     'SUMMARY: what you did, or exactly why you could not proceed',
     'EVIDENCE: real files, commands, test results, or review findings (write "none" if there is none)',
     'RISKS: remaining risks or follow-ups (write "none" if there is none)',
-    'MEMORY: at most 1-2 durable, non-sensitive lessons for this role future work, or "none"',
+    'MEMORY: required line. At most 1-2 durable, non-sensitive lessons for this employee\'s future work, or "none". The PM passes this line verbatim to the employee\'s long-term memory; do not put task logs or secrets here.',
     '',
     'The PM parses these labels. Use the labels exactly, each on its own line, and do not hide failed checks.',
   ].join('\n')
@@ -3687,7 +3687,7 @@ export class TeamStore {
         if (createdWorktree) await this._discardTaskWorktree(task)
         throw error
       }
-      const instruction = `${instructionBase}\n\n【员工自主执行】\n你是员工「${employee.name}」（${employee.uid}）绑定的自主执行席位，不是 PM 派出的临时子代理。当前步骤岗位是「${roleId}」；请按上面的任务目标、验收标准、职责范围和反馈完成当前步骤。不创建任务、不改步骤、不改优先级、不替 PM 交付。完成后必须调用 superteam_employee_work(action="complete", task_id="${task.id}", token="${token}", expected_revision=${task.revision}, outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。summary/evidence 必须是你真实做过和验证过的内容；不要伪造测试结果。`
+      const instruction = `${instructionBase}\n\n【员工自主执行】\n你是员工「${employee.name}」（${employee.uid}）绑定的自主执行席位，不是 PM 派出的临时子代理。当前步骤岗位是「${roleId}」；请按上面的任务目标、验收标准、职责范围和反馈完成当前步骤。不创建任务、不改步骤、不改优先级、不替 PM 交付。完成后必须调用 superteam_employee_work(action="complete", task_id="${task.id}", token="${token}", expected_revision=${task.revision}, outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。memory_note 必传：写 1–2 条真实可复用的非敏感工作教训，没有就传 "none"；漏传会被拒绝。summary/evidence 必须是你真实做过和验证过的内容；不要伪造测试结果。`
       await this._appendEvent({ event: 'employee_claimed', taskId: task.id, role: roleId, employeeUid: employee.uid, stepIndex: task.currentIndex, attempt, workerName })
       return {
         kind: 'work',
@@ -4034,6 +4034,9 @@ export class TeamStore {
         expired.push({
           task_id: task.id,
           role: roleId,
+          employee_uid: active.employeeUid ?? null,
+          employee_name: active.employeeName ?? null,
+          step_index: active.index ?? task.currentIndex,
           claimant: active.claimant ?? 'pm',
           worker_name: active.workerName ?? null,
           worker_session_id: active.workerSessionId ?? null,
@@ -4111,7 +4114,6 @@ export class TeamStore {
       const summary = assertString(args.summary, 'summary', { max: 12000 })
       const evidence = assertString(args.evidence, 'evidence', { required: false, max: 12000 })
       const risks = assertString(args.risks, 'risks', { required: false, max: 8000 })
-      const memoryNote = assertString(args.memory_note, 'memory_note', { required: false, max: MAX_MEMORY_NOTE_CHARS })
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
       if (task.status !== 'active' || task.active?.kind !== 'work') {
@@ -4119,6 +4121,13 @@ export class TeamStore {
       }
       if (task.active.token !== token) throw new TeamError('TOKEN_MISMATCH', 'the claim token does not match the active step')
       this._assertTaskRevision(task, args.expected_revision)
+      if (typeof args.memory_note !== 'string' || !args.memory_note.trim()) {
+        throw new TeamError(
+          'MEMORY_DECISION_REQUIRED',
+          'memory_note is required on complete: pass the worker\'s MEMORY line verbatim, or pass "none" when there is no durable lesson to remember',
+        )
+      }
+      const memoryNote = assertString(args.memory_note, 'memory_note', { max: MAX_MEMORY_NOTE_CHARS })
       const roleId = task.steps[task.currentIndex]
       const at = nowIso()
       const index = task.currentIndex
@@ -4169,10 +4178,11 @@ export class TeamStore {
         await this.ledger.rememberEmployeeSession(task.active.employeeUid, historyEntry.seatSessionId)
       }
       let memoryRecorded = false
-      if (memoryNote) {
+      if (memoryNote && !NO_VALUE_RE.test(memoryNote)) {
         if (!task.active.employeeUid) throw new TeamError('EMPLOYEE_NOT_FOUND', `task ${taskId} has no employee identity for its memory note`)
         memoryRecorded = await this._appendEmployeeMemory(task.active.employeeUid, memoryNote, taskId)
       }
+      const memoryDecision = memoryRecorded ? 'saved' : 'none'
       let nextStatus = task.status
       let nextIndex = index
       let gate = null
@@ -4345,6 +4355,15 @@ export class TeamStore {
         integration_failure: integrationFailure,
         integration_rework_target: integrationReworkTarget,
       })
+      await this._appendEvent({
+        event: 'employee_memory_decision',
+        taskId: task.id,
+        role: roleId,
+        employeeUid: historyEntry.employee_uid,
+        stepIndex: index,
+        decision: memoryDecision,
+        recorded: memoryRecorded,
+      })
       return {
         task_id: task.id,
         revision: task.revision,
@@ -4355,6 +4374,7 @@ export class TeamStore {
         failures: task.failures,
         max_failures: config.settings.maxFailures,
         memory_recorded: memoryRecorded,
+        memory_decision: memoryDecision,
         needs_human: task.status === 'needs_human',
         gate: task.gate,
         integration,
@@ -6893,7 +6913,7 @@ export class TeamStore {
   }
 
   _versionPendingTaskAllowed(task, state, iteration, versions) {
-    if (!task.version_id) return true
+    if (!task.version_id) return false
     if (iteration.state === 'paused') return false
     const version = versions.find(item => item.id === task.version_id)
     if (!version || !['active', 'verifying'].includes(version.status)) return false
@@ -6902,7 +6922,9 @@ export class TeamStore {
   }
 
   async _assertVersionTaskClaimableUnsafe(config, state, task) {
-    if (!task.version_id) return
+    if (!task.version_id) {
+      throw new TeamError('TICKET_NOT_VERSIONED', `ticket ${task.id} is not linked to any version; attach it to a planned version and activate that version before claiming work`)
+    }
     const iteration = await this._readIterationStateUnsafe(config)
     const versions = await this._listVersionsUnsafe()
     const version = versions.find(item => item.id === task.version_id)
@@ -9125,6 +9147,72 @@ export class TeamStore {
       .map(item => `- [${item.type}] ${item.title ?? item.type}: ${item.summary.slice(0, 180)} (mail_id=${item.id}; wake_policy=${item.wakePolicy}; requires_ack=${item.requiresAck ? 'yes' : 'no'})`)
   }
 
+  async stageMemoryCandidate(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const employees = await this.ledger.readAllEmployees()
+      const employeeUid = assertString(args.employee_uid, 'employee_uid', { max: 32 })
+      const employee = this._employee(config, employees, employeeUid)
+      const taskId = assertString(args.task_id, 'task_id')
+      const memoryNote = assertString(args.memory_note, 'memory_note', { max: MAX_MEMORY_NOTE_CHARS })
+      if (NO_VALUE_RE.test(memoryNote)) return { staged: false, reason: 'none' }
+      const role = args.role ? assertString(args.role, 'role', { max: 64 }) : null
+      const stepIndex = Number.isInteger(args.step_index) ? args.step_index : null
+      const workerSessionId = args.worker_session_id
+        ? assertString(args.worker_session_id, 'worker_session_id', { max: 200 })
+        : null
+      const reason = args.reason ? assertString(args.reason, 'reason', { max: 1000 }) : null
+      const dedupeKey = `memory_candidate:${taskId}:${workerSessionId ?? 'unknown'}`
+      const existing = (await this.ledger.readEmployeeMail(employee.uid))
+        .find(item => item.dedupeKey === dedupeKey) ?? null
+      const stepText = stepIndex === null ? '' : `，第 ${stepIndex + 1} 步`
+      const preview = memoryNote.length > 400 ? `${memoryNote.slice(0, 400)}…` : memoryNote
+      const stored = await this._addEmployeeMailUnsafe(employee.uid, {
+        source: 'system',
+        type: 'memory_candidate',
+        resourceType: 'task',
+        resourceId: taskId,
+        resourceVersion: null,
+        title: `中断前的记忆候选：${taskId}${role ? `（${role}${stepText}）` : ''}`,
+        summary: [
+          `任务 ${taskId} 的 worker 在正常收尾前被中断${reason ? `（${reason}）` : ''}，它最后留下的 MEMORY 行是：`,
+          preview,
+          '这不是已保存的记忆。请用 superteam_mailbox(action="read", mail_id=...) 查看完整候选，自己判断是否值得长期记住：认可就在 ack 时把确认后的精简教训（≤1000 字符）填进 memory_note；不认可就直接 ack，不写记忆。',
+        ].join('\n'),
+        payload: {
+          employee_uid: employee.uid,
+          task_id: taskId,
+          role,
+          step_index: stepIndex,
+          worker_session_id: workerSessionId,
+          memory_note: memoryNote,
+          reason,
+        },
+        wakePolicy: 'digest',
+        requiresAck: true,
+        dedupeKey,
+        readAt: null,
+        ackedAt: null,
+      })
+      if (!existing) {
+        await this._appendEvent({
+          event: 'memory_candidate_staged',
+          taskId,
+          role,
+          employeeUid: employee.uid,
+          stepIndex,
+          workerSessionId,
+        })
+      }
+      return {
+        staged: !existing,
+        mail_id: stored.id,
+        dedupe_key: dedupeKey,
+        employee_uid: employee.uid,
+      }
+    })
+  }
+
   async mailboxList(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
@@ -9137,7 +9225,7 @@ export class TeamStore {
         unread_count: unread.length,
         requires_ack_count: mail.filter(item => item.requiresAck && !item.ackedAt).length,
         mail: mail.slice(-50).reverse().map(item => this._publicEmployeeMail(item)),
-        hint: 'Use action="read" for one mail, then action="ack" after processing it. Add memory_note to ack only when you judge the information is worth remembering.',
+        hint: 'Use action="read" for one mail, then action="ack" after processing it. Add memory_note to ack only when you judge the information is worth remembering; a memory_candidate mail holds an interrupted worker\'s MEMORY line and is discarded if you ack without memory_note.',
       }
     })
   }
@@ -9166,7 +9254,8 @@ export class TeamStore {
       let memoryNote = null
       if (args.memory_note !== undefined && args.memory_note !== null && args.memory_note !== '') {
         memoryNote = assertString(args.memory_note, 'memory_note', { max: 1000 })
-        await this._appendEmployeeMemory(caller.employee.uid, memoryNote, caller.taskId ?? null)
+        const taskId = mail.resourceType === 'task' ? mail.resourceId : (caller.taskId ?? null)
+        await this._appendEmployeeMemory(caller.employee.uid, memoryNote, taskId)
       }
       const updated = await this.ledger.markEmployeeMailAcked(caller.employee.uid, mailId, nowIso())
       return {

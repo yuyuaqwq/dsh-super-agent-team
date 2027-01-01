@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { TeamError, TeamStore } from '../src/team-store.mjs'
+import { TeamError, TeamStore } from './versioned-store.mjs'
 import { apply as applyPreset } from '../preset.js'
 import { initGitRepo } from './git-fixture.mjs'
 
@@ -130,7 +130,7 @@ test('ticket comments are append-only, and close/reopen preserve history and met
   assert.equal(page.has_more, false)
 
   await assert.rejects(
-    () => store.ticketClose({ task_id: created.task_id, expected_revision: 1, resolution: 'completed' }),
+    () => store.ticketClose({ task_id: created.task_id, expected_revision: created.revision, resolution: 'completed' }),
     (error) => error instanceof TeamError && error.code === 'TICKET_RESOLUTION_INVALID',
   )
   await assert.rejects(
@@ -139,7 +139,7 @@ test('ticket comments are append-only, and close/reopen preserve history and met
   )
   const closed = await store.ticketClose({
     task_id: created.task_id,
-    expected_revision: 1,
+    expected_revision: created.revision,
     resolution: 'duplicate',
   })
   assert.equal(closed.status, 'cancelled')
@@ -260,7 +260,7 @@ test('closing and reopening a partially executed ticket resumes at its current s
   const { store } = await makeStore(t)
   const created = await store.taskCreate(taskInput({ title: 'Partially done', steps: ['developer', 'tester'] }))
   const claim = await store.claim({ task_id: created.task_id })
-  await store.complete({ task_id: created.task_id, token: claim.token, outcome: 'done', summary: 'dev done', evidence: 'done' })
+  await store.complete({ task_id: created.task_id, token: claim.token, outcome: 'done', summary: 'dev done', evidence: 'done', memory_note: 'none' })
   const panel = await store.panelSnapshot({ sessionId: 'pm-session' })
   const ticket = panel.tasks.find(task => task.id === created.task_id)
   assert.equal(ticket.status, 'pending')
@@ -329,7 +329,7 @@ test('active tickets cannot be closed; version-referenced tickets can close and 
     () => store.ticketClose({ task_id: active.task_id, expected_revision: claim.revision, resolution: 'cancelled' }),
     (error) => error instanceof TeamError && error.code === 'TASK_BUSY',
   )
-  await store.complete({ task_id: active.task_id, token: claim.token, outcome: 'done', summary: 'done', evidence: 'done' })
+  await store.complete({ task_id: active.task_id, token: claim.token, outcome: 'done', summary: 'done', evidence: 'done', memory_note: 'none' })
 
   const versionStore = new TeamStore(store.root)
   await versionStore.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 2 })

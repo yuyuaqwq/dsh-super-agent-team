@@ -71,13 +71,25 @@ test('new employees receive one onboarding mail and must ack it before autonomou
     employee_uid: employeeUid,
     wake_enabled: true,
   })
-  await store.taskCreate({
+  const gateTask = await store.taskCreate({
     sessionId: 'pm-session',
     title: 'Onboarding gate',
     objective: 'Verify the onboarding mail blocks the first claim.',
     acceptance: 'The employee claims after acking onboarding.',
     steps: ['tester'],
     step_assignees: [employeeUid],
+  })
+  const gateVersion = await store.versionCreate({
+    sessionId: 'pm-session',
+    title: 'Onboarding gate version',
+    objective: 'Run the onboarding gate ticket.',
+    release_criteria: 'Ticket delivered.',
+    ticket_ids: [gateTask.task_id],
+  })
+  await store.versionActivate({
+    sessionId: 'pm-session',
+    version_id: gateVersion.version_id,
+    expected_revision: gateVersion.revision,
   })
   await assert.rejects(
     () => store.employeeClaim({ employee_uid: employeeUid, sessionId: 'seat-new' }),

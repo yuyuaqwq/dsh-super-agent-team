@@ -537,6 +537,15 @@ export function buildIterationSummary({ policy, iteration, versions, tasks, now 
       origin: version.origin,
       ticket_count: version.ticket_ids.length,
     })),
+    backlog: (() => {
+      const tickets = tasks.filter(task => !task.version_id && !task.version_gate
+        && !['delivered', 'cancelled'].includes(task.status))
+      return {
+        tickets_total: tickets.length,
+        ticket_ids: tickets.slice(0, 50).map(task => task.id),
+        has_more: tickets.length > 50,
+      }
+    })(),
     last_release: lastReleased ? {
       id: lastReleased.id,
       label: lastReleased.label ?? null,
