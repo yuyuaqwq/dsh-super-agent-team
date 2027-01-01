@@ -8128,6 +8128,14 @@ export class TeamStore {
     }
   }
 
+  async getToolLibraryView(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+      return this._toolLibrarySnapshotUnsafe(config, office)
+    })
+  }
+
   async listToolLibrary(args = {}) {
     return this._lock(async () => {
       const { config } = await this._initUnsafe()

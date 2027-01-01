@@ -630,7 +630,7 @@ window.__ModuleLoader__.load({
       tabTools: '工具库',
       toolsIntro: '员工共享工具库：员工只能看到并调用已发布且已授权给本人的工具；员工可提交草稿，只有你可以审核、编辑、发布、启停和按员工授权。',
       toolsReadOnly: '只有主 PM 会话可以查看和管理共享工具库。',
-      toolsReadOnlyReturn: '当前不是项目主 PM 指挥台，工具库只读。请回到主 PM 会话后打开面板的「工具库」页。',
+      toolsReadOnlyReturn: '当前不是项目主 PM 会话：可以只读查看工具、源码、授权和运行记录；上传、编辑、发布、启停和授权请在主 PM 会话完成。',
       toolsReadOnlySession: '主 PM 会话：',
       toolsReadOnlyNoPrimary: '项目尚未绑定主 PM 会话；请先在项目主 PM 会话里打开面板。',
       toolsLoading: '正在读取工具库…',
@@ -1479,7 +1479,7 @@ window.__ModuleLoader__.load({
       tabTools: 'Tools',
       toolsIntro: 'Shared team tool library: employees see and call only published tools granted to them. Employees may submit drafts; only you review, edit, publish, enable/disable and grant tools per employee.',
       toolsReadOnly: 'Only the primary PM session can view and manage the shared tool library.',
-      toolsReadOnlyReturn: 'This is not the project primary PM headquarters, so the tool library is read-only. Return to the primary PM session and open the Tools page there.',
+      toolsReadOnlyReturn: 'This is not the project primary PM session: you can view tools, source, grants and run records read-only. Upload, edit, publish, enable/disable and grants require the primary PM session.',
       toolsReadOnlySession: 'Primary PM session: ',
       toolsReadOnlyNoPrimary: 'This project has no bound primary PM session yet; open the panel from the primary PM session first.',
       toolsLoading: 'Reading the tool library…',
@@ -6808,7 +6808,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }, [open, activeTab, data?.initialized, sessionId])
 
         React.useEffect(() => {
-          if (!open || !data?.initialized || activeTab !== 'tools' || !canWrite) return
+          if (!open || !data?.initialized || activeTab !== 'tools') return
           if (toolLibrary) return
           void loadToolLibrary()
         }, [open, activeTab, data?.initialized, sessionId, canWrite, toolLibrary])
@@ -9982,30 +9982,28 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('input', {
                 type: 'checkbox',
                 checked: granted.includes(employee.uid),
-                disabled: Boolean(toolBusy),
-                onChange: (event) => { void toggleToolGrant(tool, employee.uid, event.target.checked) },
+                disabled: Boolean(toolBusy) || !canWrite,
+                onChange: (event) => { if (canWrite) void toggleToolGrant(tool, employee.uid, event.target.checked) },
               }),
               h('span', {}, `${employee.name} ${employee.uid}${employee.enabled === false ? ` (${t('employeeDisabled')})` : ''}`))))
         }
 
         function renderTools() {
-          if (!canWrite) {
-            const pmSessionId = data?.office?.pm_session_id
-            const pmTitle = data?.office?.title
-            return [
-              banner('neutral', 'shield', h(React.Fragment, null,
-                h('span', { className: 'st-banner-line' }, `${t('readOnly')} · ${t('toolsReadOnlyReturn')}`),
-                h('span', { className: 'st-banner-line' }, pmSessionId
-                  ? `${t('toolsReadOnlySession')}${pmTitle ? `${pmTitle} · ` : ''}${pmSessionId}`
-                  : t('toolsReadOnlyNoPrimary'))), 'readonly'),
-            ]
-          }
           const lib = toolLibrary
           const drafts = lib?.drafts ?? []
           const tools = lib?.tools ?? []
           const runs = lib?.runs ?? []
           const employees = lib?.employees ?? []
+          const pmSessionId = data?.office?.pm_session_id
+          const pmTitle = data?.office?.title
           const children = [
+            ...(!canWrite
+              ? [banner('neutral', 'shield', h(React.Fragment, null,
+                  h('span', { className: 'st-banner-line' }, `${t('readOnly')} · ${t('toolsReadOnlyReturn')}`),
+                  h('span', { className: 'st-banner-line' }, pmSessionId
+                    ? `${t('toolsReadOnlySession')}${pmTitle ? `${pmTitle} · ` : ''}${pmSessionId}`
+                    : t('toolsReadOnlyNoPrimary'))), 'readonly')]
+              : []),
             h('div', { key: 'tools-head', className: 'st-section-head' },
               h('div', {},
                 h('h3', { className: 'st-section-title' }, h(Icon, { name: 'folder', size: 16 }), t('tabTools')),
@@ -10013,14 +10011,16 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('div', { className: 'st-card-actions' },
                 h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => { void loadToolLibrary(true) }, disabled: Boolean(toolBusy) || toolLibraryLoading },
                   h(Icon, { name: 'refresh', size: 14 }), toolLibraryLoading ? t('refreshing') : t('toolsRefresh')),
-                h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: newToolForm, disabled: Boolean(toolBusy) || Boolean(toolForm) },
-                  h(Icon, { name: 'plus', size: 14 }), t('toolsUpload')))),
+                canWrite
+                  ? h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: newToolForm, disabled: Boolean(toolBusy) || Boolean(toolForm) },
+                      h(Icon, { name: 'plus', size: 14 }), t('toolsUpload'))
+                  : null)),
           ]
           if (toolNotice) children.push(h('p', { key: 'tool-notice', className: 'st-muted', role: 'status' }, toolNotice))
           if (toolActionError) children.push(h('div', { key: 'tool-action-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, toolActionError)))
           if (toolLibraryError) children.push(h('div', { key: 'tool-load-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, toolLibraryError)))
-          if (toolConfirm) children.push(renderToolConfirm())
-          if (toolForm) children.push(renderToolForm())
+          if (canWrite && toolConfirm) children.push(renderToolConfirm())
+          if (canWrite && toolForm) children.push(renderToolForm())
           if (toolLibraryLoading && !lib) children.push(h('p', { key: 'tools-loading', className: 'st-muted' }, t('toolsLoading')))
           if (!lib && !toolLibraryLoading) return children
 
@@ -10041,10 +10041,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     draft.has_published ? h('span', { className: 'st-muted' }, t('toolsHasPublished')) : null),
                   h('details', { className: 'st-tool-source' }, h('summary', {}, t('toolsViewSource')), h('pre', { className: 'st-tool-pre' }, draft.source)),
                   h('details', { className: 'st-tool-source' }, h('summary', {}, t('toolsViewSchema')), h('pre', { className: 'st-tool-pre' }, JSON.stringify(draft.input_schema, null, 2))),
-                  h('div', { className: 'st-form-actions' },
-                    h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: () => { setToolActionError(''); setToolConfirm({ type: 'publish', tool_id: draft.tool_id }) }, disabled: Boolean(toolBusy) }, t('toolsPublish')),
-                    h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => editToolDraft(draft), disabled: Boolean(toolBusy) }, t('toolsEditDraft')),
-                    h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { setToolActionError(''); setToolConfirm({ type: 'delete', tool_id: draft.tool_id }) }, disabled: Boolean(toolBusy) }, t('toolsDeleteDraft')))))))
+                  canWrite
+                    ? h('div', { className: 'st-form-actions' },
+                        h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: () => { setToolActionError(''); setToolConfirm({ type: 'publish', tool_id: draft.tool_id }) }, disabled: Boolean(toolBusy) }, t('toolsPublish')),
+                        h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => editToolDraft(draft), disabled: Boolean(toolBusy) }, t('toolsEditDraft')),
+                        h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { setToolActionError(''); setToolConfirm({ type: 'delete', tool_id: draft.tool_id }) }, disabled: Boolean(toolBusy) }, t('toolsDeleteDraft')))
+                    : null))))
 
           children.push(h('section', { key: 'tools-published', className: 'st-tool-section' },
             h('h4', { className: 'st-section-title' }, t('toolsPublished')),
@@ -10060,12 +10062,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                         toolRiskBadge(tool.risk)),
                       h('div', { className: 'st-tool-meta' },
                         h(Badge, { tone: disabled ? 'neutral' : 'success' }, disabled ? t('toolsStatusDisabled') : t('toolsStatusPublished')),
-                        h('button', {
-                          type: 'button',
-                          className: `st-btn st-btn--sm ${disabled ? 'st-btn--secondary' : 'st-btn--danger-ghost'}`,
-                          disabled: Boolean(toolBusy),
-                          onClick: () => { void runToolAction('status', 'setToolEnabled', { tool_id: tool.tool_id, enabled: disabled }, disabled ? 'toolsEnabledNotice' : 'toolsDisabledNotice') },
-                        }, disabled ? t('toolsEnable') : t('toolsDisable')))),
+                        canWrite
+                          ? h('button', {
+                              type: 'button',
+                              className: `st-btn st-btn--sm ${disabled ? 'st-btn--secondary' : 'st-btn--danger-ghost'}`,
+                              disabled: Boolean(toolBusy),
+                              onClick: () => { void runToolAction('status', 'setToolEnabled', { tool_id: tool.tool_id, enabled: disabled }, disabled ? 'toolsEnabledNotice' : 'toolsDisabledNotice') },
+                            }, disabled ? t('toolsEnable') : t('toolsDisable'))
+                          : null)),
                     h('p', { className: 'st-muted' }, tool.description),
                     h('div', { className: 'st-tool-meta' },
                       h('span', { className: 'st-muted' }, `${t('toolsVersionLabel')} v${tool.version}`),

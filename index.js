@@ -2517,7 +2517,7 @@ export function apply(ctx, options = {}) {
 
       if (endpoint === 'getToolLibrary') {
         const { store, sessionId } = await resolveContext(ctx, payload.sessionId, signal)
-        return success(await store.listToolLibrary({ sessionId }))
+        return success(await store.getToolLibraryView({ sessionId }))
       }
 
       if (endpoint === 'saveToolDraft') {

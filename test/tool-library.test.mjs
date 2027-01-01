@@ -74,6 +74,9 @@ test('a tool draft is not callable until the user publishes it and grants the em
     error => error.code === 'TOOL_NOT_GRANTED',
   )
   await store.setToolGrants({ sessionId: 'pm-session', tool_id: 'demo_echo', employee_uids: ['E0001'] })
+  const viewFromOtherSession = await store.getToolLibraryView({ sessionId: 'other-session' })
+  assert.equal(viewFromOtherSession.tools.length, 1)
+  assert.equal(viewFromOtherSession.tools[0].source.includes('readFileSync'), true)
   const listed = await store.teamTools({ sessionId: 'pm-session', action: 'list' })
   assert.deepEqual(listed.tools.map(tool => tool.tool_id), ['demo_echo'])
   const described = await store.teamTools({ sessionId: 'pm-session', action: 'describe', tool_id: 'demo_echo' })
