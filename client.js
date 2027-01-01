@@ -9,6 +9,11 @@ window.__ModuleLoader__.load({
       const taskOpenLabel = labels.taskOpen || 'Not completed'
       let keyCounter = 0
       const nextKey = prefix => `${prefix}-${keyCounter++}`
+      const elementChildren = element => {
+        const children = element?.props?.children
+        if (children === undefined || children === null) return []
+        return Array.isArray(children) ? children : [children]
+      }
       const listPattern = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(.*)$/
       const wordChar = /[\p{L}\p{N}_]/u
       const isBlank = line => !line || !line.trim()
@@ -430,7 +435,7 @@ window.__ModuleLoader__.load({
               const contentBlocks = parseBlocks(linesForItem)
               const firstBlock = contentBlocks[0]
               const content = firstBlock && firstBlock.type === 'p'
-                ? [...firstBlock.children, ...contentBlocks.slice(1)]
+                ? [...elementChildren(firstBlock), ...contentBlocks.slice(1)]
                 : contentBlocks
               return h('li', { key: nextKey('md-li'), className: task === null ? undefined : 'st-md-task' },
                 task === null ? null : h('input', {

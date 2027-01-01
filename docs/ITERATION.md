@@ -443,3 +443,4 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **零依赖实现**：`client.js` 内的 `renderMarkdownDocument` 直接构造 React 元素树，不引入第三方依赖，不使用 `dangerouslySetInnerHTML`。需要确认 Markdown 语义的代码都集中在 `client.js` 顶部，测试通过临时给插件返回对象挂载 `__markdown` 来调用真实渲染函数。
 - **安全边界**：原始 HTML 不执行，按普通文本显示；链接只允许 `http` / `https` / `mailto` 和页内 `#anchor`，危险协议（如 `javascript:`）只显示链接文字；图片只允许 `http` / `https`，其他图片地址降级为替代文字；外部链接带 `noreferrer noopener` 且在新窗口打开。
 - **验证**：新增 `test/markdown.test.mjs` 5 项测试，分别覆盖标题与行内格式、嵌套/有序/待办清单、围栏代码块与原始 HTML、安全链接与图片、表格/引用/分割线；全量 `npm run check` **249 项**通过（`test/client.test.mjs` 仍为 32 项，Markdown 渲染测试 5 项）。使用了真实库里的 6 篇示例文档抽样验证，均渲染为标题、段落、列表或待办清单。无 schema 变更，无需数据迁移；需要完整重启 DSH 后查看 Markdown 渲染效果。
+- **崩溃修复**：列表项解包时原先读取了模拟测试元素的顶层 `children`，但真实 React 元素把子节点放在 `props.children`，导致打开含列表的文档时客户端抛错。已改为 `elementChildren()` 读取真实 React 结构；测试用的假 `createElement` 同步为标准 `props.children` 形状，6 篇真实示例文档在标准形状下全部通过渲染验证。

@@ -31,9 +31,17 @@ const context = {
 }
 vm.runInNewContext(instrumented, context, { filename: 'client.js' })
 
+// Mirror React elements: children live in props.children, not a top-level property.
 const react = {
   createElement(type, props, ...children) {
-    return { type, props: props ?? {}, children: children.flat(Infinity) }
+    const flattened = children.flat(Infinity)
+    return {
+      type,
+      props: {
+        ...(props ?? {}),
+        children: flattened.length === 0 ? undefined : flattened.length === 1 ? flattened[0] : flattened,
+      },
+    }
   },
 }
 const plugin = definition.factory(name => {
@@ -43,11 +51,17 @@ const plugin = definition.factory(name => {
 })
 const renderMarkdown = (markdown, labels = {}) => plugin.__markdown(markdown, labels)
 
+function childrenOf(node) {
+  const children = node?.props?.children
+  if (children === undefined || children === null) return []
+  return Array.isArray(children) ? children : [children]
+}
+
 function textOf(node) {
   if (node === null || node === undefined || typeof node === 'boolean') return ''
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   if (Array.isArray(node)) return node.map(textOf).join('')
-  return (node.children ?? []).map(textOf).join('')
+  return childrenOf(node).map(textOf).join('')
 }
 
 function findAll(node, predicate, matches = []) {
@@ -57,7 +71,7 @@ function findAll(node, predicate, matches = []) {
     return matches
   }
   if (predicate(node)) matches.push(node)
-  for (const child of node.children ?? []) findAll(child, predicate, matches)
+  for (const child of childrenOf(node)) findAll(child, predicate, matches)
   return matches
 }
 
@@ -77,7 +91,7 @@ test('markdown renderer formats headings and inline emphasis without touching id
 
 test('markdown renderer builds nested lists, ordered lists and task checkboxes', () => {
   const tree = renderMarkdown('- 第一项\n- [x] 已完成\n- [ ] 未完成\n  - 子项\n\n1. 第一\n2. 第二')
-  const lists = tree.children.filter(item => item.type === 'ul' || item.type === 'ol')
+  const lists = childrenOf(tree).filter(item => item.type === 'ul' || item.type === 'ol')
   assert.equal(lists.length, 2)
   assert.equal(lists[0].type, 'ul')
   assert.equal(lists[1].type, 'ol')
