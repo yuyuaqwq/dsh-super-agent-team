@@ -1890,6 +1890,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-field-list{display:flex;flex-direction:column;gap:8px;min-width:0}
 .st-field-row{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 12px;border:1px solid var(--st-line-soft);border-radius:10px}
 .st-field-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px 12px;align-items:end;min-width:0}
+.st-field-form--three{grid-template-columns:repeat(3,minmax(0,1fr))}
 .st-field-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .st-task-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));gap:10px;align-items:start;min-width:0}
 .st-board-col{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-surface)}
@@ -1942,13 +1943,13 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-version-type-pill,.st-version-priority-pill,.st-version-severity-pill,.st-tone-pill{display:inline-flex;align-items:center;min-height:22px;padding:1px 8px;border:1px solid transparent;border-radius:999px;font-size:11px;font-weight:500;line-height:1.4;white-space:nowrap}
 .st-version-type-pill{color:color-mix(in srgb,var(--st-accent) 78%,var(--st-text));background:color-mix(in srgb,var(--st-accent) 10%,transparent);border-color:color-mix(in srgb,var(--st-accent) 18%,transparent)}
 .st-tone-pill--neutral{color:var(--st-sub);background:color-mix(in srgb,var(--st-text) 6%,transparent);border-color:var(--st-line-soft)}
-.st-tone-pill--accent{color:color-mix(in srgb,var(--st-accent) 78%,var(--st-text));background:color-mix(in srgb,var(--st-accent) 10%,transparent);border-color:color-mix(in srgb,var(--st-accent) 18%,transparent)}
+.st-tone-pill--accent{color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 78%,var(--st-text));background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 20%,transparent)}
 .st-tone-pill--success{color:var(--st-success-text);background:color-mix(in srgb,var(--st-success) 11%,transparent);border-color:color-mix(in srgb,var(--st-success) 22%,transparent)}
 .st-tone-pill--warn{color:var(--st-warn-text);background:color-mix(in srgb,var(--st-warn) 11%,transparent);border-color:color-mix(in srgb,var(--st-warn) 24%,transparent)}
 .st-tone-pill--error{color:var(--st-error-text);background:color-mix(in srgb,var(--st-error) 11%,transparent);border-color:color-mix(in srgb,var(--st-error) 22%,transparent)}
 .st-tone-pill--idle{color:color-mix(in srgb,var(--st-idle) 65%,var(--st-text));background:color-mix(in srgb,var(--st-idle) 11%,transparent);border-color:color-mix(in srgb,var(--st-idle) 20%,transparent)}
-.st-tone-pill--teal{color:color-mix(in srgb,var(--st-success) 58%,var(--st-text));background:color-mix(in srgb,color-mix(in srgb,var(--st-success) 55%,var(--st-accent)) 12%,transparent);border-color:color-mix(in srgb,color-mix(in srgb,var(--st-success) 55%,var(--st-accent)) 24%,transparent)}
-.st-tone-pill--violet{color:color-mix(in srgb,var(--st-accent) 58%,var(--st-text));background:color-mix(in srgb,color-mix(in srgb,var(--st-accent) 55%,var(--st-error)) 12%,transparent);border-color:color-mix(in srgb,color-mix(in srgb,var(--st-accent) 55%,var(--st-error)) 24%,transparent)}
+.st-tone-pill--teal{color:color-mix(in srgb,var(--st-success) 58%,var(--dsw-alias-state-business-primary));background:color-mix(in srgb,color-mix(in srgb,var(--st-success) 55%,var(--dsw-alias-state-business-primary)) 12%,transparent);border-color:color-mix(in srgb,color-mix(in srgb,var(--st-success) 55%,var(--dsw-alias-state-business-primary)) 24%,transparent)}
+.st-tone-pill--violet{color:color-mix(in srgb,var(--dsw-alias-state-done-primary) 78%,var(--st-text));background:color-mix(in srgb,var(--dsw-alias-state-done-primary) 11%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-done-primary) 22%,transparent)}
 .st-version-priority-pill--high{color:var(--st-error-text);background:color-mix(in srgb,var(--st-error) 13%,transparent);border-color:color-mix(in srgb,var(--st-error) 22%,transparent)}
 .st-version-priority-pill--normal{color:var(--st-sub);background:color-mix(in srgb,var(--st-text) 6%,transparent);border-color:var(--st-line-soft)}
 .st-version-priority-pill--low{color:color-mix(in srgb,var(--st-idle) 65%,var(--st-text));background:color-mix(in srgb,var(--st-idle) 10%,transparent);border-color:color-mix(in srgb,var(--st-idle) 18%,transparent)}
@@ -2081,6 +2082,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
   .st-hero-title{font-size:19px}
 }
 @media (max-width:760px){
+  .st-field-form--three{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
   .st-version-table-head{display:none}
   .st-version-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
   .st-version-row-main{grid-column:1 / -1}
@@ -2332,7 +2334,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
       const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'templates', 'watch']
       const DETAIL_TAB_IDS = ['overview', 'records', 'memory']
       const TICKET_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle', 'teal', 'violet']
-      const TICKET_TYPE_DEFAULT_TONES = { feature: 'success', bug: 'error', task: 'accent', research: 'idle', chore: 'neutral', epic: 'violet', incident: 'warn' }
+      const TICKET_TYPE_DEFAULT_TONES = { feature: 'success', bug: 'error', task: 'accent', research: 'violet', chore: 'idle', epic: 'warn', incident: 'error' }
       const ticketToneLabel = (tone, t) => {
         switch (tone) {
           case 'neutral': return t('toneNeutral')
@@ -7520,7 +7522,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     h('div', { className: 'st-field-actions' },
                       h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: ticketFieldBusy, onClick: () => editTicketFieldDefinition(field) }, t('ticketFieldEdit')),
                       h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: ticketFieldBusy, onClick: () => { void deleteTicketFieldDefinition(field) } }, t('ticketFieldDelete')))))),
-            h('div', { className: 'st-field-form' },
+            h('div', { className: 'st-field-form st-field-form--three' },
               h('label', { className: 'st-move-field' },
                 h('span', { className: 'st-move-label' }, t('ticketFieldKey')),
                 h('input', {
@@ -7637,7 +7639,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                         disabled: Boolean(ticketTypeBusy),
                         onClick: () => { void deleteTicketTypeDef(type.key) },
                       }, t('ticketTypeDelete'))) : null))),
-            canWrite ? h('div', { className: 'st-field-form' },
+            canWrite ? h('div', { className: 'st-field-form st-field-form--three' },
               h('div', { className: 'st-form-head st-field--full' },
                 h('h4', { className: 'st-form-title' }, ticketTypeEditingKey ? `${t('ticketTypeEdit')} · ${ticketTypeEditingKey}` : t('ticketTypeAdd'))),
               h('label', { className: 'st-move-field' },

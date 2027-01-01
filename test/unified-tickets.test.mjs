@@ -36,9 +36,9 @@ test('ticket type registry controls default workflows and protects in-use types'
   assert.equal(feature.color, 'success')
   assert.equal(bug.color, 'error')
   assert.equal(initial.ticket_types.find(type => type.key === 'task').color, 'accent')
-  assert.equal(initial.ticket_types.find(type => type.key === 'research').color, 'idle')
-  assert.equal(initial.ticket_types.find(type => type.key === 'chore').color, 'neutral')
-  assert.equal(initial.ticket_types.find(type => type.key === 'epic').color, 'violet')
+  assert.equal(initial.ticket_types.find(type => type.key === 'research').color, 'violet')
+  assert.equal(initial.ticket_types.find(type => type.key === 'chore').color, 'idle')
+  assert.equal(initial.ticket_types.find(type => type.key === 'epic').color, 'warn')
 
   const bugTicket = await store.taskCreate({
     title: 'Button does nothing',
@@ -326,8 +326,8 @@ test('missing default ticket type colors are persisted on config load', async (t
     feature: 'success',
     bug: 'error',
     task: 'accent',
-    research: 'idle',
-    chore: 'neutral',
-    epic: 'violet',
+    research: 'violet',
+    chore: 'idle',
+    epic: 'warn',
   })
 })

@@ -242,7 +242,7 @@ test('ticket creation and detail editing support multiple co-assignees', () => {
 
 test('ticket types and select field options support theme colors', () => {
   assert.match(source, /const TICKET_TONES = \['neutral', 'accent', 'success', 'warn', 'error', 'idle', 'teal', 'violet'\]/)
-  assert.match(source, /TICKET_TYPE_DEFAULT_TONES = \{ feature: 'success', bug: 'error', task: 'accent', research: 'idle', chore: 'neutral', epic: 'violet', incident: 'warn' \}/)
+  assert.match(source, /TICKET_TYPE_DEFAULT_TONES = \{ feature: 'success', bug: 'error', task: 'accent', research: 'violet', chore: 'idle', epic: 'warn', incident: 'error' \}/)
   assert.match(source, /function ticketTypeTone\(type, ticketTypes = null\)/)
   assert.match(source, /function ticketFieldValueTone\(field, value\)/)
   assert.match(source, /color: form\.color \|\| 'teal'/)
@@ -253,8 +253,12 @@ test('ticket types and select field options support theme colors', () => {
   assert.match(source, /ticketCustomizationHint/)
   assert.match(source, /st-form-head st-field--full/)
   assert.match(source, /st-move-field st-field--full/)
+  assert.match(source, /\.st-field-form--three\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/)
+  assert.match(source, /st-field-form st-field-form--three/)
   assert.match(source, /\.st-tone-pill--success\{/)
   assert.match(source, /\.st-tone-pill--idle\{/)
   assert.match(source, /\.st-tone-pill--teal\{/)
   assert.match(source, /\.st-tone-pill--violet\{/)
+  assert.match(source, /\.st-tone-pill--accent\{[^}]*--dsw-alias-state-business-primary/)
+  assert.match(source, /\.st-tone-pill--violet\{[^}]*--dsw-alias-state-done-primary/)
 })

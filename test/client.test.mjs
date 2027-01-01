@@ -21,6 +21,8 @@ const THEME_TOKENS = new Set([
   '--dsw-alias-label-primary',
   '--dsw-alias-label-secondary',
   '--dsw-alias-state-error-primary',
+  '--dsw-alias-state-business-primary',
+  '--dsw-alias-state-done-primary',
   '--dsw-alias-state-idle-primary',
   '--dsw-alias-state-success-primary',
   '--dsw-alias-state-warn-primary',

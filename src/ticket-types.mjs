@@ -28,19 +28,19 @@ const BUILTIN_TICKET_TYPES = [
     key: 'research',
     label: '调研',
     description: '调研、方案或技术预研，产出结论与建议。',
-    color: 'idle',
+    color: 'violet',
   },
   {
     key: 'chore',
     label: '杂项',
     description: '维护、清理、文档和常规杂项工作。',
-    color: 'neutral',
+    color: 'idle',
   },
   {
     key: 'epic',
     label: '史诗',
     description: '可以容纳多个子工单的大主题。',
-    color: 'violet',
+    color: 'warn',
   },
 ]
 
