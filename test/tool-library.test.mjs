@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { TeamStore } from '../src/team-store.mjs'
 import { validateToolInput, normalizeToolMetadata, parseToolOutput } from '../src/tool-library.mjs'
+import { EXAMPLE_TOOLS } from '../src/example-tools.mjs'
 
 async function makeStore(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-tools-'))
@@ -302,4 +303,44 @@ test('tool schema helpers reject malformed schema and input; agent-facing source
     assert.doesNotMatch(source, /store\.(publishToolDraft|setToolGrants|setToolEnabled|deleteToolDraft|saveToolDraft)\(/)
     assert.doesNotMatch(source, /action: '[^']*publish/)
   }
+})
+
+test('bundled example tools run in a clean project and cover read, write, grant and isolation scenarios', async (t) => {
+  const { root, store } = await makeStore(t)
+  await fs.writeFile(path.join(root, 'notes.txt'), 'hello', 'utf8')
+  for (const example of EXAMPLE_TOOLS) {
+    await store.saveToolDraft({
+      sessionId: 'pm-session',
+      tool_id: example.tool_id,
+      name: example.name,
+      description: example.description,
+      risk: example.risk,
+      timeout_ms: example.timeout_ms,
+      input_schema: example.input_schema,
+      source: example.source,
+    })
+    await store.publishToolDraft({ sessionId: 'pm-session', tool_id: example.tool_id })
+    await store.setToolGrants({ sessionId: 'pm-session', tool_id: example.tool_id, employee_uids: ['E0001'] })
+  }
+  const stats = await store.teamTools({ sessionId: 'pm-session', action: 'call', tool_id: 'text_stats', input: { text: '你好 world\nsecond line' } })
+  assert.equal(stats.status, 'succeeded')
+  assert.equal(stats.data.chars, 20)
+  assert.equal(stats.data.lines, 2)
+  assert.equal(stats.data.cjk_chars, 2)
+  const summary = await store.teamTools({ sessionId: 'pm-session', action: 'call', tool_id: 'json_summary', input: { json: '{"a":1,"b":[1,2]}' } })
+  assert.equal(summary.data.type, 'object')
+  assert.deepEqual(summary.data.keys, ['a', 'b'])
+  const files = await store.teamTools({ sessionId: 'pm-session', action: 'call', tool_id: 'workspace_files', input: { extensions: ['txt'] } })
+  assert.ok(files.data.files.some(file => file.path === 'notes.txt'))
+  assert.equal(files.data.files.some(file => file.path.startsWith('.super-team/')), false)
+  const note = await store.teamTools({ sessionId: 'pm-session', action: 'call', tool_id: 'note_append', input: { note: 'example test note' } })
+  assert.equal(note.status, 'succeeded')
+  const written = await fs.readFile(path.join(root, '.super-team', 'tool-notes.md'), 'utf8')
+  assert.match(written, /E0001: example test note/)
+  const library = await store.listToolLibrary({ sessionId: 'pm-session' })
+  assert.equal(library.tools.length, EXAMPLE_TOOLS.length)
+  assert.ok(library.tools.some(tool => tool.tool_id === 'note_append' && tool.risk === 'write'))
+  await bindChat(store, 'E0002', 'chat-e2')
+  const visible = await store.teamTools({ sessionId: 'chat-e2', action: 'list' })
+  assert.equal(visible.tools.some(tool => tool.tool_id === 'note_append'), false)
 })

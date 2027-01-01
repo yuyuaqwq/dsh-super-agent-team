@@ -285,7 +285,7 @@ test('client role form selects models and reasoning effort from the DSH catalog 
 })
 
 test('client template tab exposes preview, guarded apply and custom template editing', () => {
-  assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'tools', 'templates', 'watch'\]/)
+  assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'templates', 'watch'\]/)
   assert.match(source, /tabTemplates:/)
   assert.match(source, /function renderTemplatesTab\(\)/)
   assert.match(source, /function renderTemplatePreview\(\)/)
@@ -568,7 +568,7 @@ test('client exposes employee UID, unique name, cross-role assignment, model and
 })
 
 test('client keeps compact role capability management with employee blockers surfaced', () => {
-  assert.match(source, /function renderTeam\(\)/)
+  assert.match(source, /function renderRoles\(\)/)
   assert.match(source, /key: 'role-management'/)
   assert.match(source, /t\('roleManageTitle'\)/)
   assert.match(source, /t\('roleManageHint'\)/)
@@ -581,6 +581,7 @@ test('client keeps compact role capability management with employee blockers sur
   assert.match(source, /setDeleteConfirmRole\(role\.role\)/)
   assert.match(source, /role\.role !== 'pm'/)
   assert.match(source, /setRoleFormError\(err instanceof Error \? err\.message : String\(err\)\)/)
+  assert.match(source, /if \(tabId === 'roles'\) return renderRoles\(\)/)
 })
 
 test('client exposes context reset and memory tidy for employees including the primary PM and confirms before resetting', () => {

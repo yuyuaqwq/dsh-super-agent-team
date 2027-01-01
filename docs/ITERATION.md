@@ -361,4 +361,5 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **发布与版本。** 一名员工只能修改自己提交的草稿（主 PM 会话可维护任意草稿），用户可在面板编辑任意草稿、发布或删除草稿。发布新版本会把旧的 `published`/`disabled` 版本标为 `superseded`，已有授权按 `tool_id` 保留并立即作用于新版本，因此发布前要求用户二次确认。用户可禁用/重新启用当前版本，禁用时调用报 `TOOL_DISABLED`，授权保留。
 - **面板。** 主 PM 面板新增「工具库」页：上传/新建与编辑草稿（可从文件读取 .mjs/.js/.txt 源码）、待审核草稿（源码/schema 可展开、发布/删除二次确认）、已发布工具（状态、源码/schema、启停、按员工勾选授权）、运行记录（最近 50 条，含拒绝/失败/耗时/摘要/输出预览/产物）。非主 PM 会话只显示只读说明；Host 工具库端点全部要求主 PM 会话写权限。
 - **边界。** 工具库保护“员工能否调用工具”和执行环境变量隔离，不把已发布脚本与 Host 文件系统隔离；脚本以 Host 用户权限、项目根目录运行，用户发布前必须审核源码。生产凭据不要放在 agent 可读环境；更强隔离需要独立运行器/独立凭据，属于后续工作。当前不做任意远端执行器、运行前审批流、跨项目工具市场或模型自助发布。
-- **测试。** 新增 `test/tool-library.test.mjs`（5 项：草稿不可调用/授权/撤销/启停/运行审计、claim token 与直聊身份、草稿归属与版本替代、输出截断/失败契约、schema 与 agent 入口无发布授权路径）和 Host/客户端断言；`npm run check` 全量 225 项通过。
+- **示例。** `src/example-tools.mjs` 提供 4 个可试跑示例：`text_stats`（只读文本统计，全员授权）、`json_summary`（只读 JSON 摘要，仅主 PM）、`workspace_files`（只读项目文件清单，仅主 PM，跳过 `.git` / `node_modules` / `.super-team` 等）、`note_append`（写入 `.super-team/tool-notes.md`，默认不授权）；`scripts/seed-example-tools.mjs <project-root>` 幂等导入（已存在同名工具/草稿则跳过）。当前项目已备份并载入，实跑 `text_stats` 成功，未授权的 `note_append` 返回 `TOOL_NOT_GRANTED` 并写入审计。
+- **测试。** 新增 `test/tool-library.test.mjs`（6 项：草稿不可调用/授权/撤销/启停/运行审计、claim token 与直聊身份、草稿归属与版本替代、输出截断/失败契约、schema 与 agent 入口无发布授权路径、示例工具实跑）和 Host/客户端断言；`npm run check` 全量 226 项通过。

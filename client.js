@@ -114,7 +114,7 @@ window.__ModuleLoader__.load({
       modelSet: '指定模型',
       saveHint: '模型只影响之后领取/启动的 worker；已经在运行的不变。model 必须是 DSH Models 中已配置可用的路由。',
       noRoles: '暂无岗位',
-      teamIntro: '管理员工名册；岗位只表示能力与分组，下方显示默认流程。',
+      teamIntro: '维护员工名册；员工可以跨岗位，岗位本身在「岗位」页签管理。',
       defaultFlow: '默认流程',
       tick: '长期值班',
       tickNone: '尚未开启长期值班',
@@ -169,7 +169,8 @@ window.__ModuleLoader__.load({
       backShort: '返回',
       overview: '概况',
       tabOverview: '概况',
-      tabTeam: '岗位与员工',
+      tabTeam: '员工',
+      tabRoles: '岗位',
       tabWatch: '值班',
       tabTasks: '工单',
       ticketStatusSummary: '工单状态',
@@ -959,7 +960,7 @@ window.__ModuleLoader__.load({
       modelSet: 'Explicit model',
       saveHint: 'Model changes apply to later claims and workers; a running worker keeps its model. provider/model must be configured and usable in DSH Models.',
       noRoles: 'No roles yet',
-      teamIntro: 'Manage the employee roster; roles are only capability groups, and the default workflow is shown below.',
+      teamIntro: 'Manage the employee roster; employees may hold several roles, and roles are managed in the Roles tab.',
       defaultFlow: 'Default workflow',
       tick: 'Long-term watch',
       tickNone: 'No long-term watch enabled',
@@ -1014,7 +1015,8 @@ window.__ModuleLoader__.load({
       backShort: 'Back',
       overview: 'Overview',
       tabOverview: 'Overview',
-      tabTeam: 'Team',
+      tabTeam: 'Employees',
+      tabRoles: 'Roles',
       tabWatch: 'Watch',
       tabTasks: 'Tickets',
       ticketStatusSummary: 'Ticket status',
@@ -2553,7 +2555,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
     function apply(ctx) {
       const fallbackText = (key) => zh[key] ?? en[key] ?? key
-      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'tools', 'templates', 'watch']
+      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'templates', 'watch']
       const DETAIL_TAB_IDS = ['overview', 'records', 'memory']
       const TICKET_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle', 'teal', 'violet']
       const TICKET_TYPE_DEFAULT_TONES = { feature: 'success', bug: 'error', task: 'accent', research: 'violet', chore: 'idle', epic: 'warn', incident: 'error' }
@@ -7336,19 +7338,47 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
         function renderTeam() {
           const children = []
-          const roles = data?.roles ?? []
-          const employees = data?.employees ?? []
+          const employees = [...(data?.employees ?? [])].sort((left, right) => left.uid.localeCompare(right.uid))
           if (!canWrite) {
             children.push(banner('neutral', 'shield', readOnlyText(canAdopt, true), 'readonly'))
           }
           children.push(h('div', { key: 'head', className: 'st-section-head' },
             h('div', {},
-              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'team', size: 16 }), t('employees')),
-              h('p', { className: 'st-section-desc' }, t('homeRolesIntro'))),
+              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'team', size: 16 }), t('tabTeam')),
+              h('p', { className: 'st-section-desc' }, t('teamIntro'))),
             canWrite
-              ? h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: beginNew, disabled: Boolean(busy) || editing },
+              ? h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: beginNew, disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) },
                   h(Icon, { name: 'plus', size: 14 }),
                   t('addEmployee'))
+              : null))
+          if (editing) children.push(renderRoleForm())
+          if (employees.length === 0) {
+            children.push(h('div', { key: 'empty-employees' }, emptyState({ icon: 'team', title: t('noEmployees') })))
+          } else {
+            children.push(h('section', { key: 'employee-roster', className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'team', size: 16 }), t('tabTeam')),
+                h('span', { className: 'st-muted' }, `${employees.length} ${t('employeeCount')}`)),
+              h('div', { className: 'st-role-list' }, ...employees.map(employee => renderRoleRow(employee, 'roster')))))
+          }
+          children.push(h('p', { key: 'save-hint', className: 'st-help' }, t('employeeRosterHint')))
+          return children
+        }
+
+        function renderRoles() {
+          const children = []
+          const roles = data?.roles ?? []
+          if (!canWrite) {
+            children.push(banner('neutral', 'shield', readOnlyText(canAdopt, true), 'readonly'))
+          }
+          children.push(h('div', { key: 'roles-head', className: 'st-section-head' },
+            h('div', {},
+              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'shield', size: 16 }), t('roleManageTitle')),
+              h('p', { className: 'st-section-desc' }, t('roleManageHint'))),
+            canWrite
+              ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: beginNewRole, disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) },
+                  h(Icon, { name: 'plus', size: 14 }),
+                  t('addRole'))
               : null))
           if (defaultSteps.length > 0) {
             children.push(h('div', { key: 'flow', className: 'st-flow' },
@@ -7358,64 +7388,28 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 h('span', { key: `step-${index}-${step}`, className: 'st-flow-chip' }, displayName(step)),
               ]).filter(Boolean)))
           }
-          if (editing) children.push(renderRoleForm())
-          const roleGroups = roles.map(role => ({
-            role,
-            employees: employees.filter(employee => (employee.roles ?? []).includes(role.role)),
-          }))
-          const unassigned = employees.filter(employee => !(employee.roles ?? []).length)
-          if (roleGroups.length === 0 && unassigned.length === 0) {
-            children.push(h('div', { key: 'empty-roles' }, emptyState({ icon: 'team', title: t('noRoles') })))
-          } else {
-            for (const group of roleGroups) {
-              children.push(h('section', { key: `employee-group-${group.role.role}`, className: 'st-card' },
-                h('div', { className: 'st-card-head' },
-                  h('h3', { className: 'st-card-title' }, group.role.name, ' ', h('span', { className: 'st-id' }, group.role.role)),
-                  h('div', { className: 'st-role-actions' },
-                    h(Badge, { tone: group.role.assignable ? 'success' : 'neutral' }, group.role.assignable ? t('assignableShort') : t('nonAssignableShort')),
-                    h('span', { className: 'st-muted' }, `${group.employees.length} ${t('employeeCount')}`))),
-                group.employees.length === 0
-                  ? h('p', { className: 'st-muted' }, t('noEmployees'))
-                  : h('div', { className: 'st-role-list' }, ...group.employees.map(employee => renderRoleRow(employee, group.role.role)))))
-            }
-            if (unassigned.length > 0) {
-              children.push(h('section', { key: 'employee-group-none', className: 'st-card' },
-                h('div', { className: 'st-card-head' }, h('h3', { className: 'st-card-title' }, t('employeeNoRoles'))),
-                h('div', { className: 'st-role-list' }, ...unassigned.map(employee => renderRoleRow(employee, 'none')))))
-            }
-          }
-          children.push(
-            h('section', { key: 'role-management', className: 'st-card' },
-              h('div', { className: 'st-card-head' },
-                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'shield', size: 16 }), t('roleManageTitle')),
-                canWrite
-                  ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: beginNewRole, disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) },
-                      h(Icon, { name: 'plus', size: 14 }),
-                      t('addRole'))
-                  : null),
-              h('p', { className: 'st-muted' }, t('roleManageHint')),
-              roleEditing ? renderRoleManageForm() : null,
-              deleteConfirmRole ? renderRoleDeleteConfirm() : null,
-              roles.length > 0
-                ? h('div', { className: 'st-role-list' },
-                    ...roles.map(role =>
-                      h('div', { key: `role-manage-${role.role}`, className: 'st-role-row' },
-                        h('div', { className: 'st-role-main' },
-                          h('div', { className: 'st-role-name' },
-                            h('span', {}, role.name),
-                            h('span', { className: 'st-id' }, role.role),
-                            h(Badge, { tone: role.assignable ? 'success' : 'neutral' }, role.assignable ? t('assignableShort') : t('nonAssignableShort'))),
-                          h('div', { className: 'st-role-meta' },
-                            h('span', {}, `${(role.employee_uids ?? []).length} ${t('employeeCount')}`))),
-                        canWrite
-                          ? h('div', { className: 'st-role-actions' },
-                              h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => beginEditRole(role), disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) }, t('edit')),
-                              role.role !== 'pm'
-                                ? h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { setRoleEditing(null); setRoleFormError(''); setDeleteConfirmRole(role.role); setDeleteError('') }, disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) }, t('deleteRole'))
-                                : null)
-                          : null)))
-                : h('p', { className: 'st-muted' }, t('noRoles'))))
-          children.push(h('p', { key: 'save-hint', className: 'st-help' }, t('employeeRosterHint')))
+          children.push(h('section', { key: 'role-management', className: 'st-card' },
+            roleEditing ? renderRoleManageForm() : null,
+            deleteConfirmRole ? renderRoleDeleteConfirm() : null,
+            roles.length > 0
+              ? h('div', { className: 'st-role-list' },
+                  ...roles.map(role =>
+                    h('div', { key: `role-manage-${role.role}`, className: 'st-role-row' },
+                      h('div', { className: 'st-role-main' },
+                        h('div', { className: 'st-role-name' },
+                          h('span', {}, role.name),
+                          h('span', { className: 'st-id' }, role.role),
+                          h(Badge, { tone: role.assignable ? 'success' : 'neutral' }, role.assignable ? t('assignableShort') : t('nonAssignableShort'))),
+                        h('div', { className: 'st-role-meta' },
+                          h('span', {}, `${(role.employee_uids ?? []).length} ${t('employeeCount')}`))),
+                      canWrite
+                        ? h('div', { className: 'st-role-actions' },
+                            h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => beginEditRole(role), disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) }, t('edit')),
+                            role.role !== 'pm'
+                              ? h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { setRoleEditing(null); setRoleFormError(''); setDeleteConfirmRole(role.role); setDeleteError('') }, disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) }, t('deleteRole'))
+                              : null)
+                        : null)))
+              : h('p', { className: 'st-muted' }, t('noRoles'))))
           return children
         }
 
@@ -10103,6 +10097,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         function renderMainTabContent(tabId) {
           if (tabId === 'overview') return renderOverview()
           if (tabId === 'team') return renderTeam()
+          if (tabId === 'roles') return renderRoles()
           if (tabId === 'tools') return renderTools()
           if (tabId === 'templates') return renderTemplatesTab()
           if (tabId === 'watch') return renderWatch()
@@ -10300,6 +10295,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           ['versions', t('tabVersions'), Array.isArray(versionsData?.versions) ? versionsData.versions.length : null,
             data?.iteration?.state === 'active' ? 'success' : data?.iteration?.state === 'paused' ? 'warn' : null],
           ['team', t('tabTeam'), (data?.employees ?? []).length, null],
+          ['roles', t('tabRoles'), (data?.roles ?? []).length, null],
           ['tools', t('tabTools'), toolLibrary ? (toolLibrary.tools ?? []).length : null, (toolLibrary?.drafts ?? []).length > 0 ? 'warn' : null],
           ['templates', t('tabTemplates'), templates ? templates.length : null, null],
           ['watch', t('tabWatch'), null, tickDotTone],
