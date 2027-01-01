@@ -622,6 +622,6 @@ git push
 
 - 文档信息与正文分层（2027-01-01）：文档阅读态拆成上下两个独立框：上方紧凑的信息框保留面包屑、标题、ID/版本、操作按钮、所有者、文件夹、共享与修改时间；下方是独占右栏宽度的 `.st-md` Markdown 阅读面板，不再嵌套在信息卡片内。移除 560px 内部高度上限，改由面板整体滚动；正文 14px / 1.8 行高，代码块和表格更宽松；文档树最大宽度从 270px 收窄到 240px，右侧阅读区更宽。扩展客户端文档断言，全量 **249 项**通过；无 schema 变更，需要完整重启 DSH。
 
-- 员工账本守卫与工作区写限制（2027-01-01）：PM 与员工预设都通过 `ctx.tools.guard` 拒绝文件工具访问 `ledger.sqlite*`；员工会话在创建/恢复时把 `sandbox/mode` 强制为 `workspace-write`，并用守卫要求文件工具写路径和 Shell `workdir` 都在当前会话 cwd 内；员工还拒绝 `.super-team` 控制文件、其他 worktree、handoffs/自身 worktree 之外的团队文件，以及包含 `.super-team`/`ledger.sqlite` 的 Shell 命令，只放行 handoffs 与当前 worktree。PM 仍可改 `config.json` 等非账本配置。读取在 workspace-write 下仍可跨 cwd，但账本与控制文件被守卫拒绝。并行任务各自 worktree；串行任务/员工直聊当前共用项目根目录 cwd。新增 6 项守卫测试（含 sandbox 模式事件断言）；全量 **255 项**通过；无 schema 变更，需完整重启 DSH。
+- 员工账本守卫与工作区写限制（2027-01-01）：PM 与员工预设都通过 `ctx.tools.guard` 拒绝文件工具访问 `ledger.sqlite*`；员工会话在创建/恢复时把 `sandbox/mode` 强制为 `workspace-write`，并用守卫要求文件工具写路径和 Shell `workdir` 都在当前会话 cwd 内；员工还拒绝 `.super-team` 控制文件、其他 worktree、handoffs/自身 worktree 之外的团队文件，以及包含 `.super-team`/`ledger.sqlite` 的 Shell 命令，只放行 handoffs 与当前 worktree。PM 仍可改 `config.json` 等非账本配置。读取在 workspace-write 下仍可跨 cwd，但账本与控制文件被守卫拒绝。并行任务各自 worktree；串行任务/员工直聊当前共用项目根目录 cwd。新增 6 项守卫测试（含 sandbox 模式事件断言）；全量 **255 项**通过；无 schema 变更，需完整重启 DSH。 已在隔离 DSH 运行时中用真实 `superteam-worker` agent 验证：`workspace-write` 生效、cwd 内文件/Shell 写入成功，cwd 外写入与账本/控制文件访问被拒绝；临时 profile 和工作区随后已清理。
 
 更详细的设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。

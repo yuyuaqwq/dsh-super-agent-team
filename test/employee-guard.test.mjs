@@ -112,10 +112,16 @@ test('employee worker plugin registers the file-access guard with the preset', a
   const guards = []
   const registered = []
   const listeners = []
+  let sandboxMode = null
   const ctx = {
     effect(effect) {
       const dispose = effect()
       return typeof dispose === 'function' ? dispose : () => {}
+    },
+    get(service) {
+      return service === 'sandboxPolicy'
+        ? { overrideOf: () => sandboxMode }
+        : undefined
     },
     tools: {
       register() {
@@ -148,17 +154,18 @@ test('employee worker plugin registers the file-access guard with the preset', a
   const created = listeners.find(listener => listener.event === 'agent/created')?.handler
   assert.equal(typeof created, 'function')
   const events = []
-  created({
-    agent: {
-      session: {
-        header: { agentPreset: 'superteam-worker' },
-        append(type, data) {
-          events.push({ type, data })
-        },
-      },
+  const workerSession = {
+    header: { agentPreset: 'superteam-worker' },
+    append(type, data) {
+      events.push({ type, data })
     },
-  })
+  }
+  created({ agent: { session: workerSession } })
   assert.deepEqual(events, [{ type: 'sandbox/mode', data: { mode: 'workspace-write' } }])
+  sandboxMode = 'workspace-write'
+  created({ agent: { session: workerSession } })
+  assert.equal(events.length, 1)
+  sandboxMode = null
   created({
     agent: {
       session: {

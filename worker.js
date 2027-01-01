@@ -60,6 +60,8 @@ export function apply(ctx) {
     const session = agent?.session
     if (!session) return
     if (session.header?.agentPreset !== 'superteam-worker') return
+    const sandboxPolicy = ctx.get?.('sandboxPolicy')
+    if (sandboxPolicy?.overrideOf?.(session) === 'workspace-write') return
     session.append('sandbox/mode', { mode: 'workspace-write' })
   })
 
