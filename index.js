@@ -2395,6 +2395,11 @@ export function apply(ctx, options = {}) {
         })
       }
 
+      if (endpoint === 'getMailboxView') {
+        const { store, sessionId } = await resolveContext(ctx, payload.sessionId, signal)
+        return success(await store.getMailboxView({ sessionId }))
+      }
+
       if (endpoint === 'previewTemplate') {
         const { store, sessionId } = await resolveContext(ctx, payload.sessionId, signal)
         return success(await previewTemplateValue(ctx, templateLibrary, store, sessionId, payload.template_id))

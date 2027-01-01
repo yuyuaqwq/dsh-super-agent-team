@@ -285,7 +285,7 @@ test('client role form selects models and reasoning effort from the DSH catalog 
 })
 
 test('client template tab exposes preview, guarded apply and custom template editing', () => {
-  assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'documents', 'templates', 'watch'\]/)
+  assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'documents', 'mailbox', 'templates', 'watch'\]/)
   assert.match(source, /tabTemplates:/)
   assert.match(source, /function renderTemplatesTab\(\)/)
   assert.match(source, /function renderTemplatePreview\(\)/)
@@ -686,7 +686,7 @@ test('client offers safe board move actions with drag and a keyboard menu', () =
 })
 
 test('client exposes the shared tool library with draft review, publishing, grants and run records', () => {
-  assert.match(source, /tabTools: '工具库'/)
+  assert.match(source, /tabTools: '工具'/)
   assert.match(source, /tabTools: 'Tools'/)
   assert.match(source, /const TOP_TAB_IDS = \[[^\]]*'tools'/)
   assert.match(source, /const \[tabCounts, setTabCounts\] = React\.useState\(null\)/)
@@ -734,7 +734,7 @@ test('client unifies scripts and pipelines under one tool library with kind and 
   const TOP_TAB_IDS = source.match(/const TOP_TAB_IDS = (\[[^\]]*\])/)
   assert.ok(TOP_TAB_IDS)
   const tabIds = [...TOP_TAB_IDS[1].matchAll(/'([a-z]+)'/g)].map(match => match[1])
-  assert.deepEqual(tabIds, ['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'documents', 'templates', 'watch'])
+  assert.deepEqual(tabIds, ['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'documents', 'mailbox', 'templates', 'watch'])
   assert.doesNotMatch(source, /tabPipelines|superteam_pipelines|getPipelineLibrary|savePipelineDraft|publishPipelineDraft|setPipelineGrants/)
 })
 
@@ -770,4 +770,23 @@ test('client exposes employee documents with folder browsing, sharing and primar
   assert.match(source, /className: 'st-doc-tree-select'/)
   assert.match(source, /st-doc-layout/)
   assert.match(source, /disabled: form\.mode === 'edit' \|\| Boolean\(documentBusy\)/)
+})
+
+test('client exposes a read-only team mailbox viewer with employee and status filters', () => {
+  assert.match(source, /tabMailbox: '信箱'/)
+  assert.match(source, /tabMailbox: 'Mailbox'/)
+  assert.match(source, /const TOP_TAB_IDS = \[[^\]]*'mailbox'/)
+  assert.match(source, /function renderMailbox\(\)/)
+  assert.match(source, /if \(tabId === 'mailbox'\) return renderMailbox\(\)/)
+  assert.match(source, /call\('getMailboxView', \{ sessionId \}\)/)
+  assert.match(source, /mailboxEmployeeUid/)
+  assert.match(source, /mailboxStatusFilter/)
+  assert.match(source, /\{ id: 'unread', label: t\('unread'\)/)
+  assert.match(source, /\{ id: 'read', label: t\('read'\)/)
+  assert.match(source, /\{ id: 'pending_ack', label: t\('employeeMailNeedsAck'\)/)
+  assert.match(source, /\{ id: 'acked', label: t\('employeeMailAcked'\)/)
+  assert.match(source, /message\.read_at \? t\('read'\) : t\('unread'\)/)
+  assert.match(source, /message\.acked_at \? t\('employeeMailAcked'\) : t\('employeeMailNeedsAck'\)/)
+  assert.match(source, /mailboxEmpty/)
+  assert.match(source, /mailboxView\?\.totals\?\.total \?\? tabCounts\?\.mail \?\? null/)
 })

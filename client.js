@@ -629,8 +629,9 @@ window.__ModuleLoader__.load({
       effortCurrentUnavailable: '当前配置（该推理强度不可用）',
       currentConfigPending: '当前配置（待核对）',
       tabTemplates: '模板',
-      tabTools: '工具库',
+      tabTools: '工具',
       tabDocuments: '文档',
+      tabMailbox: '信箱',
       documentsIntro: '每位员工有自己的文档库：文档和文件夹必须挂在具体员工名下，员工只能管理自己的内容；文档默认私有，可只读分享给其他员工。这里可以用目录树按员工和文件夹浏览，其他会话只读查看。',
       documentsReadOnlyReturn: '文档页只读；员工文档、文件夹和分享只在主 PM 面板修改。',
       documentsRefresh: '刷新文档',
@@ -685,7 +686,21 @@ window.__ModuleLoader__.load({
       documentsFolderTitleNew: '新建文件夹',
       documentsFolderTitleEdit: '重命名 / 移动文件夹',
       documentsDetailTitle: '文档详情',
-      toolsIntro: '员工共享工具库：工具分脚本（script）和流水线（pipeline）两类，流水线步骤可调用脚本或其他已发布流水线。员工只能看到并调用已发布且已授权给本人的工具；员工可提交草稿，只有你可以审核、编辑、发布、启停和按员工授权。',
+      mailboxIntro: '查看每位员工的统一信箱：用户留言、入职信、工具通知和文档共享通知。可按员工和状态筛选；这里只读查看，不会改变员工的已读或确认状态。',
+      mailboxEmployee: '员工',
+      mailboxStatus: '状态',
+      mailboxAllEmployees: '全部员工',
+      mailboxStatusAll: '全部',
+      mailboxMessages: '封邮件',
+      mailboxEmpty: '没有符合条件的邮件。',
+      mailboxLoading: '正在读取信箱…',
+      mailboxRefresh: '刷新信箱',
+      mailboxActionFailed: '读取信箱失败：',
+      mailboxType: '类型',
+      mailboxSource: '来源',
+      mailboxWakePolicy: '唤醒策略',
+      mailboxResource: '关联资源',
+      toolsIntro: '员工共享工具：工具分脚本（script）和流水线（pipeline）两类，流水线步骤可调用脚本或其他已发布流水线。员工只能看到并调用已发布且已授权给本人的工具；员工可提交草稿，只有你可以审核、编辑、发布、启停和按员工授权。',
       toolsKind: '类型',
       toolsKindScript: '脚本',
       toolsKindPipeline: '流水线',
@@ -698,12 +713,12 @@ window.__ModuleLoader__.load({
       toolsStepInput: '输入模板（JSON，可用 {{input.x}} / {{steps.0.summary}}）',
       toolsStepsHint: '最多 8 步；步骤输入模板中的字符串可用 {{input.字段}}、{{steps.0.summary}}、{{steps.0.data.字段}}、{{steps.0.artifacts.0}}。整个字符串只有一个占位符时保留原类型，嵌入文本时按字符串/JSON 拼接。',
       toolsStepsNeedTools: '还没有已发布工具；先发布脚本工具后才能创建流水线。',
-      toolsReadOnly: '只有主 PM 会话可以查看和管理共享工具库。',
+      toolsReadOnly: '只有主 PM 会话可以查看和管理共享工具。',
       toolsReadOnlyReturn: '当前不是项目主 PM 会话：可以只读查看工具、源码、授权和运行记录；上传、编辑、发布、启停和授权请在主 PM 会话完成。',
       toolsReadOnlySession: '主 PM 会话：',
       toolsReadOnlyNoPrimary: '项目尚未绑定主 PM 会话；请先在项目主 PM 会话里打开面板。',
-      toolsLoading: '正在读取工具库…',
-      toolsRefresh: '刷新工具库',
+      toolsLoading: '正在读取工具…',
+      toolsRefresh: '刷新工具',
       toolsUpload: '上传工具',
       toolsDrafts: '待审核草稿',
       toolsDraftsEmpty: '没有待审核草稿。',
@@ -766,7 +781,7 @@ window.__ModuleLoader__.load({
       toolsInvalidSchema: '输入 schema 必须是有效的 JSON 对象。',
       toolsInvalidSteps: '至少需要一个步骤；每个步骤需要选择工具，并填写有效的 JSON 对象作为输入模板。',
       toolsSourceRequired: '请填写或读取 Node 脚本源码。',
-      toolsActionFailed: '工具库操作失败：',
+      toolsActionFailed: '工具操作失败：',
       templatesTitle: '团队模板',
       templatesEmpty: '暂无模板',
       templatesIntro: '模板只决定岗位编制、职责和默认流程，不会新增 DSH 预设。套用后项目配置独立演化，之后改模板不会回写已套用的项目。',
@@ -1550,6 +1565,7 @@ window.__ModuleLoader__.load({
       tabTemplates: 'Templates',
       tabTools: 'Tools',
       tabDocuments: 'Documents',
+      tabMailbox: 'Mailbox',
       documentsIntro: 'Each employee has a document library. Documents and folders always belong to one employee; employees manage only their own content. Documents are private by default and may be shared read-only with other employees. Browse employees and folders with the directory tree here; other sessions are read-only.',
       documentsReadOnlyReturn: 'Documents are read-only here; employees, folders and sharing can be changed only from the primary PM panel.',
       documentsRefresh: 'Refresh documents',
@@ -1604,7 +1620,21 @@ window.__ModuleLoader__.load({
       documentsFolderTitleNew: 'New folder',
       documentsFolderTitleEdit: 'Rename / move folder',
       documentsDetailTitle: 'Document details',
-      toolsIntro: 'Shared team tool library: entries are scripts or pipelines; pipeline steps may call scripts or other published pipelines. Employees see and call only published tools granted to them. Employees may submit drafts; only you review, edit, publish, enable/disable and grant tools per employee.',
+      mailboxIntro: 'Inspect every employee\'s unified mailbox: user messages, onboarding mail, tool notices and document-share notices. Filter by employee and status; this view is read-only and does not change read or acknowledgement state.',
+      mailboxEmployee: 'Employee',
+      mailboxStatus: 'Status',
+      mailboxAllEmployees: 'All employees',
+      mailboxStatusAll: 'All',
+      mailboxMessages: 'messages',
+      mailboxEmpty: 'No mail matches these filters.',
+      mailboxLoading: 'Loading mailboxes…',
+      mailboxRefresh: 'Refresh mailbox',
+      mailboxActionFailed: 'Mailbox read failed: ',
+      mailboxType: 'Type',
+      mailboxSource: 'Source',
+      mailboxWakePolicy: 'Wake policy',
+      mailboxResource: 'Resource',
+      toolsIntro: 'Shared team tools: entries are scripts or pipelines; pipeline steps may call scripts or other published pipelines. Employees see and call only published tools granted to them. Employees may submit drafts; only you review, edit, publish, enable/disable and grant tools per employee.',
       toolsKind: 'Kind',
       toolsKindScript: 'Script',
       toolsKindPipeline: 'Pipeline',
@@ -1617,11 +1647,11 @@ window.__ModuleLoader__.load({
       toolsStepInput: 'Input template (JSON; may use {{input.x}} / {{steps.0.summary}})',
       toolsStepsHint: 'At most 8 steps. Step input template strings may use {{input.field}}, {{steps.0.summary}}, {{steps.0.data.field}} or {{steps.0.artifacts.0}}. A whole-string placeholder keeps its value type; embedded placeholders render strings/JSON.',
       toolsStepsNeedTools: 'No published tools yet; publish a script tool first before creating a pipeline.',
-      toolsReadOnly: 'Only the primary PM session can view and manage the shared tool library.',
+      toolsReadOnly: 'Only the primary PM session can view and manage shared tools.',
       toolsReadOnlyReturn: 'This is not the project primary PM session: you can view tools, source, grants and run records read-only. Upload, edit, publish, enable/disable and grants require the primary PM session.',
       toolsReadOnlySession: 'Primary PM session: ',
       toolsReadOnlyNoPrimary: 'This project has no bound primary PM session yet; open the panel from the primary PM session first.',
-      toolsLoading: 'Reading the tool library…',
+      toolsLoading: 'Reading tools…',
       toolsRefresh: 'Refresh tools',
       toolsUpload: 'Upload tool',
       toolsDrafts: 'Drafts awaiting review',
@@ -1685,7 +1715,7 @@ window.__ModuleLoader__.load({
       toolsInvalidSchema: 'Input schema must be a valid JSON object.',
       toolsInvalidSteps: 'Add at least one step; each step needs a tool and a valid JSON object as its input template.',
       toolsSourceRequired: 'Enter or load the Node script source.',
-      toolsActionFailed: 'Tool library action failed: ',
+      toolsActionFailed: 'Tool action failed: ',
       templatesTitle: 'Team templates',
       templatesEmpty: 'No templates',
       templatesIntro: 'Templates define role rosters, charters, and default flows without adding DSH presets. A project gets its own copy when applied; later template edits do not rewrite it.',
@@ -2721,7 +2751,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
     function apply(ctx) {
       const fallbackText = (key) => zh[key] ?? en[key] ?? key
-      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'documents', 'templates', 'watch']
+      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'documents', 'mailbox', 'templates', 'watch']
       const DETAIL_TAB_IDS = ['overview', 'records', 'memory']
       const TICKET_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle', 'teal', 'violet']
       const TICKET_TYPE_DEFAULT_TONES = { feature: 'success', bug: 'error', task: 'accent', research: 'violet', chore: 'idle', epic: 'warn', incident: 'error' }
@@ -4546,6 +4576,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [documentConfirm, setDocumentConfirm] = React.useState(null)
         const [documentBusy, setDocumentBusy] = React.useState('')
         const [documentTreeExpanded, setDocumentTreeExpanded] = React.useState({})
+        const [mailboxView, setMailboxView] = React.useState(null)
+        const [mailboxLoading, setMailboxLoading] = React.useState(false)
+        const [mailboxError, setMailboxError] = React.useState('')
+        const [mailboxEmployeeUid, setMailboxEmployeeUid] = React.useState('')
+        const [mailboxStatusFilter, setMailboxStatusFilter] = React.useState('all')
 
         const uidRef = React.useRef(null)
         if (!uidRef.current) uidRef.current = `st-${Math.random().toString(36).slice(2, 10)}`
@@ -4855,6 +4890,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setDocumentOwnerUid('')
           setDocumentFolderId('')
           setDocumentTreeExpanded({})
+          setMailboxView(null)
+          setMailboxLoading(false)
+          setMailboxError('')
+          setMailboxEmployeeUid('')
+          setMailboxStatusFilter('all')
           setDocumentDetail(null)
           setDocumentDetailLoading(false)
           setDocumentDetailError('')
@@ -5053,6 +5093,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setDocumentOwnerUid('')
           setDocumentFolderId('')
           setDocumentTreeExpanded({})
+          setMailboxView(null)
+          setMailboxLoading(false)
+          setMailboxError('')
+          setMailboxEmployeeUid('')
+          setMailboxStatusFilter('all')
           setDocumentDetail(null)
           setDocumentDetailLoading(false)
           setDocumentDetailError('')
@@ -7041,6 +7086,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (documentLibrary) return
           void loadDocumentLibrary()
         }, [open, activeTab, data?.initialized, sessionId, documentLibrary])
+
+        React.useEffect(() => {
+          if (!open || !data?.initialized || activeTab !== 'mailbox') return
+          if (mailboxView) return
+          void loadMailboxView()
+        }, [open, activeTab, data?.initialized, sessionId, mailboxView])
 
         React.useEffect(() => {
           if (!documentLibrary) return
@@ -9170,6 +9221,23 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
         }
 
+        async function loadMailboxView(force = false) {
+          if (!sessionId || mailboxLoading && !force) return
+          const requestSession = sessionId
+          setMailboxLoading(true)
+          setMailboxError('')
+          try {
+            const result = await call('getMailboxView', { sessionId })
+            if (currentSessionRef.current === requestSession) setMailboxView(result)
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setMailboxError(`${t('mailboxActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setMailboxLoading(false)
+          }
+        }
+
         function documentFoldersFor(ownerUid) {
           return (documentLibrary?.folders ?? [])
             .filter(folder => folder.owner_uid === ownerUid)
@@ -11200,12 +11268,101 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           return children
         }
 
+        function renderMailbox() {
+          const view = mailboxView
+          const employees = view?.employees ?? []
+          const allMail = view?.mail ?? []
+          const employeeUid = employees.some(employee => employee.employee_uid === mailboxEmployeeUid) ? mailboxEmployeeUid : ''
+          const baseMail = allMail.filter(message => !employeeUid || message.employee_uid === employeeUid)
+          const statusDefs = [
+            { id: 'all', label: t('mailboxStatusAll'), match: () => true },
+            { id: 'unread', label: t('unread'), match: message => !message.read_at },
+            { id: 'read', label: t('read'), match: message => Boolean(message.read_at) },
+            { id: 'pending_ack', label: t('employeeMailNeedsAck'), match: message => Boolean(message.requires_ack) && !message.acked_at },
+            { id: 'acked', label: t('employeeMailAcked'), match: message => Boolean(message.acked_at) },
+          ]
+          const status = statusDefs.some(item => item.id === mailboxStatusFilter) ? mailboxStatusFilter : 'all'
+          const activeStatus = statusDefs.find(item => item.id === status) ?? statusDefs[0]
+          const counts = {}
+          for (const definition of statusDefs) counts[definition.id] = baseMail.filter(definition.match).length
+          const filtered = baseMail.filter(activeStatus.match)
+          const children = [
+            h('div', { key: 'mailbox-head', className: 'st-section-head' },
+              h('div', {},
+                h('h3', { className: 'st-section-title' }, h(Icon, { name: 'list', size: 16 }), t('tabMailbox')),
+                h('p', { className: 'st-section-desc' }, t('mailboxIntro'))),
+              h('div', { className: 'st-card-actions' },
+                h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => { void loadMailboxView(true) }, disabled: mailboxLoading },
+                  h(Icon, { name: 'refresh', size: 14 }), mailboxLoading ? t('refreshing') : t('mailboxRefresh')))),
+          ]
+          if (mailboxError) children.push(h('div', { key: 'mailbox-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, mailboxError)))
+          if (mailboxLoading && !view) children.push(h('p', { key: 'mailbox-loading', className: 'st-muted' }, t('mailboxLoading')))
+          if (!view && !mailboxLoading) return children
+
+          children.push(h('section', { key: 'mailbox-filters', className: 'st-card st-tool-card' },
+            h('div', { className: 'st-form-grid' },
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('mailboxEmployee')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: employeeUid,
+                  disabled: mailboxLoading,
+                  onChange: (event) => setMailboxEmployeeUid(event.target.value),
+                },
+                  h('option', { value: '' }, `${t('mailboxAllEmployees')} · ${view?.totals?.total ?? allMail.length} ${t('mailboxMessages')}`),
+                  ...employees.map(employee => h('option', { key: `mailbox-employee-${employee.employee_uid}`, value: employee.employee_uid },
+                    `${employee.employee_name} (${employee.employee_uid}) · ${employee.unread} ${t('unread')} · ${employee.pending_ack} ${t('employeeMailNeedsAck')}`)))),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('mailboxStatus')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: status,
+                  disabled: mailboxLoading,
+                  onChange: (event) => setMailboxStatusFilter(event.target.value),
+                }, ...statusDefs.map(definition => h('option', { key: `mailbox-status-${definition.id}`, value: definition.id }, `${definition.label} (${counts[definition.id]})`))))),
+            h('div', { className: 'st-tool-meta' },
+              h('span', { className: 'st-muted' }, `${baseMail.length} ${t('mailboxMessages')}`),
+              h(Badge, { tone: 'warn' }, `${t('unread')} ${counts.unread}`),
+              h(Badge, { tone: 'neutral' }, `${t('read')} ${counts.read}`),
+              h(Badge, { tone: 'warn' }, `${t('employeeMailNeedsAck')} ${counts.pending_ack}`),
+              h(Badge, { tone: 'success' }, `${t('employeeMailAcked')} ${counts.acked}`))))
+
+          children.push(h('section', { key: 'mailbox-list', className: 'st-tool-section' },
+            filtered.length === 0
+              ? h('p', { className: 'st-muted' }, t('mailboxEmpty'))
+              : filtered.map(message => {
+                  return h('div', { key: `mailbox-message-${message.id}`, className: 'st-card st-tool-card' },
+                    h('div', { className: 'st-card-head' },
+                      h('div', { className: 'st-tool-meta' },
+                        h('h3', { className: 'st-card-title' }, message.title || message.type),
+                        h(Badge, { tone: message.read_at ? 'neutral' : 'warn' }, message.read_at ? t('read') : t('unread')),
+                        message.requires_ack || message.acked_at
+                          ? h(Badge, { tone: message.acked_at ? 'success' : 'warn' }, message.acked_at ? t('employeeMailAcked') : t('employeeMailNeedsAck'))
+                          : null),
+                      h('span', { className: 'st-muted' }, `${message.employee_name} (${message.employee_uid})`)),
+                    h('p', { className: 'st-muted' }, message.summary),
+                    h('div', { className: 'st-tool-meta' },
+                      h('span', { className: 'st-muted' }, `${t('mailboxType')}: ${message.type}`),
+                      h('span', { className: 'st-muted' }, `${t('mailboxSource')}: ${message.source}`),
+                      h('span', { className: 'st-muted' }, `${t('mailboxWakePolicy')}: ${message.wake_policy}`),
+                      message.resource_id
+                        ? h('span', { className: 'st-muted' }, `${t('mailboxResource')}: ${message.resource_type ?? ''} ${message.resource_id}${message.resource_version ? `@v${message.resource_version}` : ''}`)
+                        : null,
+                      h('span', { className: 'st-muted' }, `${t('ticketCreatedAt')}: ${dateLabel(message.created_at)}`),
+                      message.read_at ? h('span', { className: 'st-muted' }, `${t('read')}: ${dateLabel(message.read_at)}`) : null,
+                      message.acked_at ? h('span', { className: 'st-muted' }, `${t('employeeMailAcked')}: ${dateLabel(message.acked_at)}`) : null))
+                })))
+          children.push(h('p', { key: 'mailbox-count', className: 'st-muted' }, `${filtered.length} ${t('mailboxMessages')}`))
+          return children
+        }
+
         function renderMainTabContent(tabId) {
           if (tabId === 'overview') return renderOverview()
           if (tabId === 'team') return renderTeam()
           if (tabId === 'roles') return renderRoles()
           if (tabId === 'tools') return renderTools()
           if (tabId === 'documents') return renderDocuments()
+          if (tabId === 'mailbox') return renderMailbox()
           if (tabId === 'templates') return renderTemplatesTab()
           if (tabId === 'watch') return renderWatch()
           if (tabId === 'versions') return renderVersions()
@@ -11289,6 +11446,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               void loadDocumentLibrary(true)
               if (documentDetail?.id) void loadDocumentDetail(documentDetail.id)
             }
+            if (activeTab === 'mailbox') void loadMailboxView(true)
           }
         }
 
@@ -11409,6 +11567,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           ['roles', t('tabRoles'), (data?.roles ?? []).length, null],
           ['tools', t('tabTools'), toolLibrary ? (toolLibrary.tools ?? []).length : (tabCounts?.tools ?? null), (toolLibrary?.drafts ?? []).length > 0 ? 'warn' : null],
           ['documents', t('tabDocuments'), documentLibrary ? (documentLibrary.documents ?? []).length : (tabCounts?.documents ?? null), null],
+          ['mailbox', t('tabMailbox'), mailboxView?.totals?.total ?? tabCounts?.mail ?? null, null],
           ['templates', t('tabTemplates'), templates ? templates.length : (tabCounts?.templates ?? null), null],
           ['watch', t('tabWatch'), null, tickDotTone],
         ]

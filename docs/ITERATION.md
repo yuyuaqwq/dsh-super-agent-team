@@ -206,7 +206,8 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 | `iterationAction` | 写入，要求主 PM。仅支持 `pause` / `resume`；`enable` / `configure` / `disable` 不在 RPC 中暴露，只能由主 PM 对话里的 `superteam_autonomy` 工具完成。 |
 | `getDocumentLibrary` / `getDocumentDetail` | 只读；任何已打开面板的会话可查看全部员工文档的元数据（不返回正文）和单篇正文；不要求主 PM。 |
 | `saveDocument` / `deleteDocument` / `setDocumentShares` / `saveDocumentFolder` / `deleteDocumentFolder` | 写入，要求主 PM；可代任意员工创建/编辑/删除文档和文件夹、设置只读共享；文档的 `owner_uid` 保持不变，不能通过写入接口把文档转交或改成私有所有者。 |
-| `getTabCounts` | 只读；只返回 `tools`（当前 published/disabled 工具数）、`documents`、`versions`、`templates`（内置 + 自定义）数量，不读取工具源码/步骤、文档正文、版本详情或模板正文。任何已打开面板会话可用。 |
+| `getTabCounts` | 只读；只返回 `tools`（当前 published/disabled 工具数）、`documents`、`mail`、`versions`、`templates`（内置 + 自定义）数量，不读取工具源码/步骤、文档正文、邮件内容、版本详情或模板正文。任何已打开面板会话可用。 |
+| `getMailboxView` | 只读；任何已打开面板的会话可查看全部员工的统一信箱和每名员工的 total/unread/read/pending_ack/acked 计数；不提供修改已读/确认状态的接口。 |
 
 其他面板入口：`ticketTransition`（`close` / `reopen` / `escalate` / `resume`）与 `addTicketComment` 也要求主 PM；`getTicketDetail` 只读。`superteam_deliver` 之后由 `superteam_status` 或版本写操作触发对账，面板直接 `getVersions` 不推进状态机。
 Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符>`，例如 `VERSION_STALE_REVISION` → `superteam/version-stale-revision`，`TICKET_TYPE_IN_USE` → `superteam/ticket-type-in-use`，`NOT_PRIMARY_PM` → `superteam/not-primary-pm`。
@@ -357,13 +358,13 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 
 ## 12. 统一工具模型：脚本与流水线（2027-01-01）
 
-**一个实体，两种 kind。** 工具库统一为 `team_tools`（`kind='script'|'pipeline'`），不再有独立的流水线表、独立流水线模型工具或独立流水线页签。脚本是原子能力；流水线是有序组合，步骤可以调用脚本或其他已发布流水线。两者共享 id、版本、名称、说明、输入 JSON Schema、风险、状态、授权和运行审计。
+**一个实体，两种 kind。** 工具统一为 `team_tools`（`kind='script'|'pipeline'`），不再有独立的流水线表、独立流水线模型工具或独立流水线页签。脚本是原子能力；流水线是有序组合，步骤可以调用脚本或其他已发布流水线。两者共享 id、版本、名称、说明、输入 JSON Schema、风险、状态、授权和运行审计。
 
 - **存储（schema v5）。** `team_tools` 在公共字段之外：script 有 `source`/`source_sha256`/`timeout_ms`/`depth=1`/`steps='[]'`；pipeline 有 `steps=[{tool_id, version, input}]`（发布时固定版本）、递归 `risk` 和 `depth`（脚本 1；流水线 1+最大子深度，最大 5）。`team_tool_grants` 按 `tool_id × employee_uid`；`team_tool_runs` 统一记录 script 与 pipeline 调用（`kind`、状态、`caller_kind`、摘要、受限输出、产物、`steps` 步骤摘要），不存输入原文，只存字段名和哈希。每步及嵌套流水线各自有运行记录。
 - **定义与校验。** 流水线最多 8 步；保存/发布时校验步骤引用的工具存在且当前已发布并固定其版本；只能引用已发布工具、不能引用当前正在发布的自身版本，按版本天然无环；深度超限报 `TOOL_DEPTH_EXCEEDED`。步骤输入模板支持 `{{input.field}}`、`{{steps.N.summary}}`、`{{steps.N.data.field}}`、`{{steps.N.artifacts.N}}`；整串单占位符保留类型，嵌入按字符串/JSON 拼接，缺失路径/危险键报 `PIPELINE_MAPPING_INVALID`。工具升级不改变已发布流水线固定版本，工具禁用会让步骤失败。
 - **模型入口。** 只有 `superteam_tools`（`list`/`describe`/`call`/`propose`）：list 返回已授权工具的 kind/风险/版本/步骤链；describe 返回 kind、schema、脚本契约或步骤模板；call 统一执行脚本或流水线并返回 `run_id`（流水线另含每步 tool run id）；propose 需 kind：script 用 source/entry_path，pipeline 用 steps 数组。草稿不可执行；模型侧没有发布、启停、删除或授权动作。
 - **身份与授权。** 复用 `_resolveTeamToolCallerUnsafe`：任务 worker 用 `claim_token`，主 PM 用总部会话，直聊/自主席位用员工绑定。授权按 tool_id × employee_uid；授权一个流水线即可运行其固定版本内的步骤工具，不要求员工额外获得每个子工具授权；直接调用脚本仍需要脚本授权。
-- **生命周期与面板。** 员工只能修改自己提交的草稿（主 PM 会话可维护任意草稿），用户在主 PM 面板编辑任意草稿、发布/删除二次确认、启用/禁用、按员工勾选授权。发布新版本会把旧 `published`/`disabled` 标为 `superseded` 并保留源码/步骤；新版本立即应用已有授权。面板只有一个「工具库」页签：创建/编辑时选择 kind（脚本填风险/超时/源码；流水线从已发布工具中选步骤并填模板），查看步骤链/源码/schema，运行记录显示 kind 与步骤 run id。主 PM 可编辑，非主 PM 只读查看。
+- **生命周期与面板。** 员工只能修改自己提交的草稿（主 PM 会话可维护任意草稿），用户在主 PM 面板编辑任意草稿、发布/删除二次确认、启用/禁用、按员工勾选授权。发布新版本会把旧 `published`/`disabled` 标为 `superseded` 并保留源码/步骤；新版本立即应用已有授权。面板只有一个「工具」页签：创建/编辑时选择 kind（脚本填风险/超时/源码；流水线从已发布工具中选步骤并填模板），查看步骤链/源码/schema，运行记录显示 kind 与步骤 run id。主 PM 可编辑，非主 PM 只读查看。
 - **工具按需发现。** 工作包不再列出员工所有已授权工具，只带未读信箱摘要和按需 `superteam_tools(action="list")` 提示；提示词要求先处理未确认邮件，匹配时优先 describe+call，不用时在 SUMMARY 说明原因，用了把 run_id（及步骤 run_id）写进 EVIDENCE。授权/发布/来源由用户负责，不依赖员工自主创建（2027-01-01 已被 §13 的信箱闸门取代全量注入）。
 - **无兼容迁移。** 用户尚未正式使用，schema v5 检测到旧独立工具/流水线表结构时直接删除 `team_tools`/`team_tool_grants`/`team_tool_runs`/`team_pipelines`/`team_pipeline_grants`/`team_pipeline_runs` 并重建统一三表；不迁移旧示例记录。升级前备份 `.super-team`。当前项目已备份（`Desktop\superteam-backups\20270101-132116-before-unified-tools`）并重新载入 6 个统一示例工具（4 脚本 + 2 流水线），实跑 `text_stats_json` 成功，嵌套流水线在测试中验证。
 - **测试。** `test/tool-library.test.mjs` 6 项 + `test/pipelines.test.mjs` 4 项 + Host/客户端断言，覆盖脚本/流水线统一入口、嵌套流水线、数据传递、授权、版本固定、禁用与失败、worker claim token、工作包注入与面板；`npm run check` 全量 235 项通过。
@@ -402,10 +403,10 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 
 ## 16. 页签数量的轻量统计（2027-01-01）
 
-**页签数量不再依赖先点进去。** 之前工具库、文档、版本、模板的数量来自各自页签加载后的完整数据，所以面板刚打开时看不到数量，必须进入对应页签才出现。现在面板启动时并行请求一个轻量计数，只返回数量，不拉取具体内容。
+**页签数量不再依赖先点进去。** 之前工具、文档、信箱、版本、模板的数量来自各自页签加载后的完整数据，所以面板刚打开时看不到数量，必须进入对应页签才出现。现在面板启动时并行请求一个轻量计数，只返回数量，不拉取具体内容。
 
-- **Host `getTabCounts`**：只读；`tools` 用 SQL `COUNT(DISTINCT tool_id)` 只统计当前 `published`/`disabled` 工具（草稿不算当前工具），`documents` 统计 `employee_documents` 行数，`versions` 统计 `versions` 行数；`templates` 为内置模板数（6）加自定义模板库条目数，`TemplateLibrary.countCustom()` 只读取并计数、不克隆/整理模板正文。模板文件读取失败时仍返回内置数量。
-- **客户端**：面板 `load()` 与 `getPanel` 并行请求 `getTabCounts`，等两个结果都回来后一起渲染，因此首屏页签和数量同时出现；计数失败时回退到进入页签后加载的数据。工具库、文档、版本、模板页签优先用已加载的完整数据中的数量，未加载时用 `tabCounts`；详细列表、源码、正文和模板内容仍然只在进入对应页签时加载。
+- **Host `getTabCounts`**：只读；`tools` 用 SQL `COUNT(DISTINCT tool_id)` 只统计当前 `published`/`disabled` 工具（草稿不算当前工具），`documents` 统计 `employee_documents` 行数，`mail` 统计 `employee_mail` 行数，`versions` 统计 `versions` 行数；`templates` 为内置模板数（6）加自定义模板库条目数，`TemplateLibrary.countCustom()` 只读取并计数、不克隆/整理模板正文。模板文件读取失败时仍返回内置数量。
+- **客户端**：面板 `load()` 与 `getPanel` 并行请求 `getTabCounts`，等两个结果都回来后一起渲染，因此首屏页签和数量同时出现；计数失败时回退到进入页签后加载的数据。工具、文档、信箱、版本、模板页签优先用已加载的完整数据中的数量，未加载时用 `tabCounts`；详细列表、源码、正文和模板内容仍然只在进入对应页签时加载。
 - **测试**：扩展现有 Host 工具/版本/模板/文档测试验证初始 0/6、草稿不计入、发布后工具数 1、版本数 1、自定义模板 7、文档 1→0；现有客户端测试断言 `getTabCounts`、`tabCounts` 和四类页签回退计数。全量 `npm run check` 仍为 **241 项**通过。无 schema 变更、无需数据迁移。
 
 ## 17. 文档页目录树浏览（2027-01-01）
@@ -415,3 +416,12 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **新建与归属**：新建文档/文件夹在表单内选择归属员工；既有文档归属不可更改，编辑时归属字段禁用。从全部员工视图新建/编辑文档保持全部视图，建立新文件夹后进入对应员工/文件夹并自动展开所选路径。新建文件夹、编辑/删除文件夹由当前选中的文件夹提供上下文。
 - **验证**：扩展客户端源码测试断言目录树函数、节点展开/折叠、递归筛选、表单归属和禁用逻辑；全量 `npm run check` 仍为 **241 项**通过。无 schema 变更，无需迁移。
 - **示例数据**：当前项目已创建 6 个文件夹、6 篇示例文档，归属 E0001/E0002/E0004/E0005，包含 2 层文件夹、6 条只读共享和 6 封 `doc_shared` 摘要邮件；备份为 `Desktop\superteam-backups\20270101-144347-before-sample-documents`。需要完整重启 DSH 才能看到新的目录树界面。
+
+## 18. 工具改名与员工信箱查看（2027-01-01）
+
+**「工具库」改名为「工具」，并补上管理侧的信箱查看页。** 主面板页签统一用两字名称：工具、文档、信箱；工具页内所有面向用户的「工具库」文案也同步改为「工具」或「共享工具」。模型入口仍是 `superteam_tools`，代码内部的文件名/函数名不变。
+
+- **只读信箱页**：新增「信箱」页签与 Host `getMailboxView`，返回所有员工的统一信箱和每名员工的 `total` / `unread` / `read` / `pending_ack` / `acked` 计数。客户端可按员工筛选，并按「全部 / 未读 / 已读 / 待确认 / 已处理」过滤；每封邮件显示所属员工、类型、来源、唤醒策略、资源引用、摘要以及创建/已读/确认时间。页面不提供改状态按钮，不改动 read_at/acked_at，也不调用模型。
+- **状态口径**：未读/已读由 `read_at` 判断；待确认为 `requires_ack && !acked_at`；已处理为 `acked_at` 非空。`ack` 同时写 `read_at`，所以已处理的邮件必然也是已读；这四个计数有维度重叠，页面上同时展示便于核对。
+- **页签计数**：`getTabCounts` 新增 `mail`（employee_mail 行数），面板启动时与工具/文档/版本/模板数量一起返回，首屏直接显示信箱页签数量。
+- **验证**：扩展 `test/client.test.mjs` 检查信箱页签、员工/状态筛选、已读/待处理徽标和 `getTabCounts.mail`；扩展 Host 文档测试验证 `getMailboxView` 与邮件计数；扩展 mailbox 测试验证 total/unread/read/pending_ack/acked 汇总和员工维度统计。全量 `npm run check` **242 项**通过；无 schema 变更，无需数据迁移。

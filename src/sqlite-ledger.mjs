@@ -692,6 +692,11 @@ export class SqliteLedger {
       .map(employeeMailFromRow), [])
   }
 
+  async readAllEmployeeMail() {
+    return this._withReadDb(db => db.prepare('SELECT * FROM employee_mail ORDER BY created_at DESC, id DESC').all()
+      .map(employeeMailFromRow), [])
+  }
+
   async addEmployeeMail(uid, mail) {
     const result = await this._writeTransaction(db => {
       if (mail.dedupeKey) {
@@ -1189,7 +1194,8 @@ export class SqliteLedger {
       tools: Number(db.prepare("SELECT COUNT(DISTINCT tool_id) AS n FROM team_tools WHERE status IN ('published', 'disabled')").get()?.n ?? 0),
       documents: Number(db.prepare('SELECT COUNT(*) AS n FROM employee_documents').get()?.n ?? 0),
       versions: Number(db.prepare('SELECT COUNT(*) AS n FROM versions').get()?.n ?? 0),
-    }), { tools: 0, documents: 0, versions: 0 })
+      mail: Number(db.prepare('SELECT COUNT(*) AS n FROM employee_mail').get()?.n ?? 0),
+    }), { tools: 0, documents: 0, versions: 0, mail: 0 })
   }
 
 }

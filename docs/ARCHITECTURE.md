@@ -76,6 +76,7 @@
 - `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。邮件有 `source`（`user` / `system`）、`type`（`user_message` / `employee_joined` / `tool_granted` / `tool_updated` / `tool_revoked` / `doc_shared` / `doc_updated`）、`resource_type` / `resource_id` / `resource_version`、标题、摘要、可选小 payload、`wake_policy`（`immediate` / `digest` / `silent`）、`requires_ack`、可选去重键和 `read_at` / `acked_at`。信箱只放摘要和引用，不放工具源码、文档正文或完整 payload。
 - 用户留言是 `source=user`、`type=user_message`、`wake_policy=immediate`、`requires_ack=true` 的邮件；成员工具授权、更新、撤销是 `source=system` 的工具邮件。`tool_granted` / `tool_revoked` 为 `digest` 且需要 ack；`tool_updated` 为 `digest`、无需 ack，并用 `(uid, dedupe_key)` 唯一索引防止同一版本的发布通知重复投递。授权只通知获得或被撤销的人，不群发全员。
 - 直聊 `read` 通过 `consumeEmployeeChatMessages` 消费 `source=user` 的未读邮件并同时标记已读、已确认；自主工作读取时传 `include_messages=false`，用户留言留在统一信箱。员工用 `superteam_mailbox` 逐封 `read` / `ack`；只有 `ack` 带 `memory_note` 才追加到员工长期记忆，不带就不写。`silent` 不主动打扰，只出现在信箱列表。
+- 主 PM 面板的「信箱」页签通过 `getMailboxView` 只读读取全部员工邮件，并返回每名员工的 `total` / `unread` / `read` / `pending_ack` / `acked` 计数；前端按员工和状态筛选，展示来源、类型、唤醒策略、资源引用、摘要与 read/ack 时间。该页签不提供改状态动作，不改变员工的已读、待确认或已处理状态。
 - 后续新增员工（显式新增，以及新增岗位时自动补的默认员工）收到一封 `employee_joined` 入职信：`source=system`、`resource_type=employee`、`digest`、`requires_ack=true`、去重键 `employee_joined:<uid>`。信里写明姓名、UID、岗位、主 PM、资源查询入口和记忆边界；没有工作时不会单独唤醒，首次领取工作前必须先 ack。初始建团队和模板批量创建不发这一批空信。
 - `employee_sessions` 记录员工会话，Host 按员工聚合任务、直聊和席位会话的模型用量。
 
@@ -122,17 +123,17 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 - **身份与授权**：`_resolveTeamToolCallerUnsafe` 用 `claim_token` 匹配 active work claim（task-worker），否则主 PM 会话（pm），否则 `employee_chats` 绑定（direct-chat）。授权按 `tool_id × employee_uid`；授权一个流水线即允许其固定版本中的步骤工具运行，不要求员工逐个获得子工具授权；直接调用脚本仍需要脚本自身授权。
 - **执行**：`src/tool-library.mjs` 校验 JSON Schema、脚本源码与步骤模板并运行 Node 子进程（临时目录、最小环境变量、64KB stdout/8KB stderr、默认 30 秒超时、返回数据超 6000 字符截断）；流水线由 `TeamStore` 顺序调用子工具并递归记录运行。`team_tool_runs` 统一记录 script 与 pipeline 调用：`kind`、员工、会话/任务、`caller_kind`、状态、摘要、受限输出、产物、`steps`（流水线步骤摘要）、错误；不保存输入原文，只保存字段名与哈希。子步骤和嵌套流水线各自有运行记录。
 - **工具按需发现与信箱通知**：`_prepareWorkPacket` 不再注入已授权工具的全量清单，只写未读信箱摘要和按需 `superteam_tools(action="list")` 的提示；提示词要求先处理未确认邮件，需要匹配能力时再 list / describe / call，不用时在 SUMMARY 说明原因，用了把 run_id（以及流水线的步骤 run_id）写进 EVIDENCE。工具授权 / 更新 / 撤销自动投递统一信箱通知。
-- **面板**：只有一个「工具库」页签：新建/编辑草稿时选择 kind（script 填源码/超时/风险；pipeline 用已发布工具组成步骤并填写输入模板），查看源码或步骤、输入 schema，发布/删除二次确认，启用/禁用，按员工勾选授权，查看最近 50 条运行记录（含拒绝/失败/超时、步骤 run id）。主 PM 可编辑，非主 PM 只能只读查看。
+- **面板**：只有一个「工具」页签：新建/编辑草稿时选择 kind（script 填源码/超时/风险；pipeline 用已发布工具组成步骤并填写输入模板），查看源码或步骤、输入 schema，发布/删除二次确认，启用/禁用，按员工勾选授权，查看最近 50 条运行记录（含拒绝/失败/超时、步骤 run id）。主 PM 可编辑，非主 PM 只能只读查看。
 - **示例**：`src/example-tools.mjs` 包含 4 个脚本（`text_stats`、`json_summary`、`workspace_files`、`note_append`）和 2 个流水线工具（`text_stats_json` = text_stats → json_summary；`text_note` = text_stats → note_append）；`scripts/seed-example-tools.mjs` 幂等导入全部。当前项目已备份并重新载入统一示例，实跑 `text_stats_json` 成功。
 - **无兼容迁移**：统一工具模型打开缺少 `kind` 的旧工具表时，直接删除旧的工具 / 流水线表并重建统一三表（不迁移旧示例/运行记录）；每次打开账本还会清理旧的 `team_pipelines*` 和 `employee_inbox`。schema v6 不做旧信箱兼容，升级前备份 `.super-team`。
-- **安全边界**：工具库控制“员工能否调用某工具”并隔离执行环境；已发布脚本仍以 Host 用户权限在项目根目录运行。发布前人工审核源码与流水线步骤是核心闸门；不要在 agent 可读环境放生产凭据；更强隔离需要独立运行器和独立凭据。
+- **安全边界**：工具授权与执行器控制“员工能否调用某工具”并隔离执行环境；已发布脚本仍以 Host 用户权限在项目根目录运行。发布前人工审核源码与流水线步骤是核心闸门；不要在 agent 可读环境放生产凭据；更强隔离需要独立运行器和独立凭据。
 
 ## 7. 与 DSH 平台能力的对接
 
 - **子代理**：PM 预设不挂内置 `subagent`；插件注册同名工具有限入口，按 claim 和员工模型配置创建 worker，并记录 dispatchedAt、worker session 与员工会话归属。
 - **完成通知**：DSH 子代理运行时通知 PM；PM 解析后 complete，不轮询 worker。
 - **Session/标题**：`office.pmSessionId` 绑定主 PM；员工直聊在 `superteam-worker` preset 下运行，并由 Host 注入【员工直聊绑定】。员工直聊会话标题来自员工姓名 + 岗位 + 项目名。
-- **Web 面板**：`client.js` 注册 composer dock、sidebar 入口和全局 `main` 页面。面板包含无障碍键盘操作、移动端适配、主题 token，包含概况/工单/版本/员工/岗位/工具库/文档/模板/值班；员工页是平铺名册（不按岗位分组），岗位页只维护岗位能力和默认流程；工具库页统一管理脚本与流水线（kind=script/pipeline），支持上传/编辑草稿、查看源码或步骤、输入 schema、发布前二次确认、启用/禁用、按员工勾选授权、查看最近 50 条运行记录；文档页左侧为「全部员工 → 员工 → 文件夹」可展开目录树，右侧显示路径、文档列表和详情；默认全部员工，点击员工或文件夹过滤并包含子文件夹文档，主 PM 可管理文档、文件夹和只读共享，新建表单内选择归属员工，其他会话只读。面板打开时通过 Host `getTabCounts` 轻量统计工具当前版本、文档、版本和模板数量（不读取工具源码/步骤、文档正文、版本详情或模板正文），页签数量直接显示，详情仍在进入页签时加载；全局页按 workspace 只读展示项目、岗位分组员工、工单、版本和模板；工具库和文档对任何已打开面板的会话只读可见（Host `getToolLibrary` / `getDocumentLibrary`、`getDocumentDetail`），写入仍只允许主 PM 会话。员工管理在项目会话面板中完成。
+- **Web 面板**：`client.js` 注册 composer dock、sidebar 入口和全局 `main` 页面。面板包含无障碍键盘操作、移动端适配、主题 token，包含概况/工单/版本/员工/岗位/工具/文档/信箱/模板/值班；员工页是平铺名册（不按岗位分组），岗位页只维护岗位能力和默认流程；工具页统一管理脚本与流水线（kind=script/pipeline），支持上传/编辑草稿、查看源码或步骤、输入 schema、发布前二次确认、启用/禁用、按员工勾选授权、查看最近 50 条运行记录；文档页左侧为「全部员工 → 员工 → 文件夹」可展开目录树，右侧显示路径、文档列表和详情；默认全部员工，点击员工或文件夹过滤并包含子文件夹文档，主 PM 可管理文档、文件夹和只读共享，新建表单内选择归属员工，其他会话只读。信箱页只读查看全部员工的统一信箱，按员工和「全部/未读/已读/待确认/已处理」筛选，显示来源、唤醒策略、资源引用及 read/ack 时间，不改变状态也不调用模型（Host `getMailboxView`）。面板打开时通过 Host `getTabCounts` 轻量统计工具当前版本、文档、信箱、版本和模板数量（不读取工具源码/步骤、文档正文、邮件内容、版本详情或模板正文），页签数量直接显示，详情仍在进入页签时加载；全局页按 workspace 只读展示项目、岗位分组员工、工单、版本和模板；工具和文档对任何已打开面板的会话只读可见（Host `getToolLibrary` / `getDocumentLibrary`、`getDocumentDetail`），写入仍只允许主 PM 会话。员工管理在项目会话面板中完成。
 - **会议**：`startEmployeeMeeting` 接受员工 UID 列表（2–5 名），为每名员工创建临时代表，使用其职责、记忆和模型；可选中强制中断在岗工作（单独确认）。记录写入 `.super-team/meetings/`。
 - **定时**：`superteam_tick` 管理主 PM 的唯一长期调度；员工自主 wake 是 Host 侧对空闲员工直聊席位的条件唤醒，不用 DSH schedule 创建重复任务。
 
@@ -147,7 +148,7 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 
 ## 9. 验证与测试
 
-当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/统一员工信箱/自主 wake、Host 信箱闸门、新员工入职信（首次领活 ack）、员工文档系统（归属、五层文件夹、分页读取、只读共享、信箱通知、面板/Host）、上下文注入与模型应用、会议、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、共享工具库（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）、流水线（顺序执行、步骤传参、授权、版本固定、失败与禁用、worker 身份、工作包注入、Host 与面板）。当前 result 见 README 变更记录。
+当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/统一员工信箱/自主 wake、Host 信箱闸门、新员工入职信（首次领活 ack）、员工文档系统（归属、五层文件夹、分页读取、只读共享、信箱通知、面板/Host）、信箱查看与状态筛选、上下文注入与模型应用、会议、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、统一工具（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）、流水线（顺序执行、步骤传参、授权、版本固定、失败与禁用、worker 身份、工作包注入、Host 与面板）。当前 result 见 README 变更记录。
 
 ## 10. 二次开发指引
 
@@ -156,6 +157,6 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 - 修改员工迁移：`src/employee-migration.mjs`、`src/sqlite-migration.mjs`；任何新字段都要在当前项目与 `mygame` 的迁移脚本中补齐并加回归测试。
 - 修改模板：`src/team-templates.mjs`（模板只定义岗位能力、默认流程和默认员工种子；套用不改已有员工职责/模型/记忆）。
 - 修改 worker 直聊/自主工作：`worker.js` 与 `index.js` 的注入/会话修复/唤醒扫描；不要恢复岗位级记忆、岗位级直聊或单岗位限制。
-- 修改统一工具库：`src/tool-library.mjs`（kind/schema/模板校验、受限执行器）、`src/sqlite-ledger.mjs`（`team_tools` / `team_tool_grants` / `team_tool_runs`）、`src/team-store.mjs`（`_resolveTeamToolCallerUnsafe`、`teamTools`、`invokeTeamTool`、`_executeToolVersionSafe`、`_executePipelineToolVersion`、`_resolveToolStepsUnsafe`、面板 `*Tool*` 方法）、`index.js`（工具库 RPC）与 `client.js`（工具库页）。模型侧只有 list/describe/call/propose；不要把发布或授权暴露给 PM/员工工具。SQL 写入占位符很多时用动态生成或命名参数，避免连续长串 `?, ?, ...` 触发 DeepSeek 上游 repetition 检测。
+- 修改统一工具：`src/tool-library.mjs`（kind/schema/模板校验、受限执行器）、`src/sqlite-ledger.mjs`（`team_tools` / `team_tool_grants` / `team_tool_runs`）、`src/team-store.mjs`（`_resolveTeamToolCallerUnsafe`、`teamTools`、`invokeTeamTool`、`_executeToolVersionSafe`、`_executePipelineToolVersion`、`_resolveToolStepsUnsafe`、面板 `*Tool*` 方法）、`index.js`（工具 RPC）与 `client.js`（工具页）。模型侧只有 list/describe/call/propose；不要把发布或授权暴露给 PM/员工工具。SQL 写入占位符很多时用动态生成或命名参数，避免连续长串 `?, ?, ...` 触发 DeepSeek 上游 repetition 检测。
 - 修改员工信箱与上线闸门：`src/sqlite-ledger.mjs`（`employee_mail` 与读写/ack 方法）、`src/team-store.mjs`（`_notifyToolMailUnsafe`、`mailbox*`、`employeeClaim` 闸门、`employeeWakeScan`、`_prepareWorkPacket`）、`index.js`（`employeeWakeMessage` 与唤醒扫描）、`preset.js` / `worker.js`（`superteam_mailbox`）、`client.js`（员工详情信箱）。新增通知类型时扩展 `type` / `resource_type` 并保持信箱只放摘要与引用；任务 worker 由工作包带未读摘要，不为它额外开一轮唤醒。
 - 修改员工文档：`src/sqlite-ledger.mjs`（三张文档表与事务/编号分配）、`src/team-store.mjs`（`documents`、`_runDocumentActionUnsafe`、`_notifyDocumentMailUnsafe`、面板 `*Document*` 方法）、`index.js`（文档 Host RPC）、`preset.js` / `worker.js`（`superteam_documents`）、`client.js`（文档页签与表单）。文档和文件夹必须带 `owner_uid`；分享只读且不复制文档；共享/更新只发摘要引用邮件，正文不进邮件。

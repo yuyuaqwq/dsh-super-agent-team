@@ -8550,6 +8550,50 @@ export class TeamStore {
     return this.ledger.countTabItems()
   }
 
+  async getMailboxView(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+      const employees = await this.ledger.readAllEmployees()
+      const mail = await this.ledger.readAllEmployeeMail()
+      const employeesByUid = new Map(employees.map(employee => [employee.uid, employee]))
+      const summaries = new Map(employees.map(employee => [employee.uid, {
+        employee_uid: employee.uid,
+        employee_name: employee.name,
+        enabled: employee.enabled,
+        total: 0,
+        unread: 0,
+        read: 0,
+        pending_ack: 0,
+        acked: 0,
+      }]))
+      const totals = { total: mail.length, unread: 0, read: 0, pending_ack: 0, acked: 0 }
+      for (const item of mail) {
+        const row = summaries.get(item.uid)
+        if (row) {
+          row.total += 1
+          if (item.readAt) row.read += 1
+          else row.unread += 1
+          if (item.requiresAck && !item.ackedAt) row.pending_ack += 1
+          if (item.ackedAt) row.acked += 1
+        }
+        if (item.readAt) totals.read += 1
+        else totals.unread += 1
+        if (item.requiresAck && !item.ackedAt) totals.pending_ack += 1
+        if (item.ackedAt) totals.acked += 1
+      }
+      return {
+        employees: [...summaries.values()],
+        totals,
+        mail: mail.map(item => ({
+          ...this._publicEmployeeMail(item),
+          employee_uid: item.uid,
+          employee_name: employeesByUid.get(item.uid)?.name ?? item.uid,
+        })),
+      }
+    })
+  }
+
   async listToolLibrary(args = {}) {
     return this._lock(async () => {
       const { config } = await this._initUnsafe()

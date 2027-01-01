@@ -40,7 +40,7 @@ function extractFunction(name) {
 }
 
 test('main PM panel orders workflow tabs first and uses the 工单 label', () => {
-  assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'documents', 'templates', 'watch'\]/)
+  assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'documents', 'mailbox', 'templates', 'watch'\]/)
   assert.match(source, /tabTasks: '工单'/)
   assert.match(source, /tabTasks: 'Tickets'/)
   assert.match(source, /tabVersions: '版本'/)

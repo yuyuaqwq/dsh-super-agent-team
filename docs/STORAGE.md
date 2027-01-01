@@ -142,7 +142,7 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
 - 步骤输入模板：字符串可使用 `{{input.field}}`、`{{steps.N.summary}}`、`{{steps.N.data.field}}`、`{{steps.N.artifacts.N}}`；整个字符串只有单个占位符时保留原值类型，嵌入文本时按字符串/JSON 拼接；缺失路径或危险键（`__proto__` 等）报 `PIPELINE_MAPPING_INVALID`。任一步失败即停并保留已完成步骤。
 - 执行器：脚本由 `src/tool-library.mjs` 写入系统临时目录并以 `node` 子进程执行（工作目录项目根目录；最小环境变量白名单；stdout 64KB、stderr 8KB 上限；默认 30 秒超时；数据超过 6000 字符只返回截断摘录；完整 stdout 留在运行记录）。流水线由同一 `TeamStore` 顺序调用子工具；每步按固定版本工具自己的输入 schema 校验。工具调用不在状态锁内执行。
 - **迁移/清理（无兼容）：** 打开缺少 `kind` 的旧 `team_tools` / `team_tool_runs` 时，会直接删除旧的 `team_tools` / `team_tool_grants` / `team_tool_runs` / `team_pipelines` / `team_pipeline_grants` / `team_pipeline_runs` 并重建统一三表；旧的示例工具/流水线和运行记录不迁移。每次打开账本还会清理旧的 `team_pipelines*` 表和 `employee_inbox`。schema v6 创建全新的 `employee_mail`。升级前请备份 `.super-team`。
-- 安全边界：工具库保护“员工能否调用某工具”并隔离执行环境；已发布脚本仍以 Host 用户权限在项目根目录运行。用户必须在发布前审核源码与流水线步骤；不要在可访问机器上放生产凭据。更强隔离需要独立运行器/独立系统账户，属于后续工作。
+- 安全边界：工具授权与执行器保护“员工能否调用某工具”并隔离执行环境；已发布脚本仍以 Host 用户权限在项目根目录运行。用户必须在发布前审核源码与流水线步骤；不要在可访问机器上放生产凭据。更强隔离需要独立运行器/独立系统账户，属于后续工作。
 
 ## 任务 schema 与修订号
 
