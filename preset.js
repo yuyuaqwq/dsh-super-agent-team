@@ -845,6 +845,23 @@ export function apply(ctx, options = {}) {
       run: (store, args) => store.configureEmployee(args),
     }),
     makeTool(ctx, {
+      name: 'superteam_tools',
+      description: 'Use the project shared tool library. Only tools already published by the user AND granted to this employee are visible/callable. action="list" returns compact granted tools; action="describe" returns one tool\'s full instructions and input schema; action="call" runs a granted tool with a JSON input object and returns a bounded summary/data plus run_id; action="propose" submits or updates a draft single-file Node ESM script for user review (source or project-relative entry_path). Drafts are NOT executable; only the human user publishes, disables and grants tools in the Superteam panel. Never invent permissions or try to bypass TOOL_NOT_GRANTED. Prefer calling a shared tool over repeating long scripts or instructions in context.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['list', 'describe', 'call', 'propose'], description: 'list = granted tools; describe = full schema and contract; call = invoke with input; propose = submit a draft for user review.' },
+        tool_id: { type: 'string', description: 'Tool key for describe/call/propose (lowercase letters, digits, underscore, hyphen; max 48).' },
+        input: { type: 'object', additionalProperties: true, description: 'For action=call: JSON input object matching the tool input_schema.' },
+        name: { type: 'string', description: 'For action=propose: short display name (max 80 chars).' },
+        description: { type: 'string', description: 'For action=propose: what the tool does, when to use it and its output contract (max 4000 chars). Keep it concise.' },
+        risk: { type: 'string', enum: ['read', 'write'], description: 'For action=propose: read = no side effects; write = may change project data or external state.' },
+        timeout_ms: { type: 'integer', minimum: 1000, maximum: 300000, description: 'For action=propose: execution timeout in milliseconds; default 30000.' },
+        input_schema: { type: 'object', additionalProperties: true, description: 'For action=propose: JSON Schema object with type "object" describing input fields.' },
+        source: { type: 'string', description: 'For action=propose: complete single-file Node ESM script source. Use Node built-ins only. Read stdin JSON {input, context}; print one JSON object {summary, data?, artifacts?}.' },
+        entry_path: { type: 'string', description: 'For action=propose: alternative to source; path to a script file inside the project workspace. The file is snapshotted into the draft.' },
+      }, ['action']),
+      run: (store, args) => store.teamTools(args),
+    }),
+    makeTool(ctx, {
       name: 'superteam_team_settings',
       description: 'Inspect or change project-wide team execution settings, especially parallel safety. Use get to inspect. Use set only when the user explicitly asks for parallel workers / faster throughput. max_parallel_workers > 1 requires a non-empty integration_command and a clean git project whose root is the workspace; the Host creates one worktree and branch per task, enforces write scopes and serial tester/auditor resources, then merges each finished task serially into the main line and runs integration_command as the regression gate before delivery. Without these conditions new claims fall back to the original single-active shared-workspace flow. Never enable parallel mode on your own initiative.',
       parameters: objectSchema({

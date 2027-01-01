@@ -16,6 +16,7 @@
 - **可配置岗位与员工，而不是临时拉人**：岗位只表示能力与分组；员工才是身份主实体，有永久 UID（E0001 起）、团队唯一姓名、可多选岗位（允许跨岗位）、职责、模型、唤醒、记忆、直聊和收件箱。内置项目经理 PM、策划/架构、数值/平衡、开发、测试、审计六个岗位。
 - **每个员工可以指定自己的模型**：员工配置里可以单独写 `provider / model / reasoning_effort`，例如 PM 用 DeepSeek、策划员工用 Kimi K3.2 Flash；不指定就继承 PM 的模型。
 - **每个员工独立的长期记忆**：保存在工作区 `.super-team/ledger.sqlite` 的员工记忆表，跨会话保留，不同员工之间互不串味，不同项目各自独立；同一跨岗位员工共享一份记忆。
+- **共享工具库与权限隔离**：员工可提交单文件 Node 脚本草稿（带输入 schema、说明、风险级别、超时），只有用户在主 PM 面板审核、编辑、发布、启停并按员工 UID 授权。模型只通过一个 `superteam_tools` 入口按需发现和调用已授权工具，长脚本与长说明不必重复塞进上下文；默认零授权，未授权/停用/未发布的工具会被拒绝并记入运行审计。工具库页也展示最近 50 条运行记录。
 - **事件驱动的自动交接**：子代理完成后 DSH 唤醒 PM；PM 自动领取下一步并派出下一个岗位：
   `策划 → 开发 → 测试 → 审计 → PM 交付`。
 - **独立验收**：测试/审计是单独岗位，使用真实文件、命令和测试结果作为证据；不通过会把证据打回开发。
@@ -74,12 +75,13 @@ dsh plugin --profile <你的profile名> add github:yuyuaqwq/dsh-super-agent-team
 
 ### 会话内配置面板
 
-在会话输入框下方选择「超级团队配置」。面板顶部固定显示项目名称和当前指挥台状态，下面按「概况 / 工单 / 版本 / 团队 / 模板 / 值班」分区组织（版本页标题是「版本发布」）：
+在会话输入框下方选择「超级团队配置」。面板顶部固定显示项目名称和当前指挥台状态，下面按「概况 / 工单 / 版本 / 团队 / 工具库 / 模板 / 值班」分区组织（版本页标题是「版本发布」）：
 
 - **概况**：项目目标、主 PM 指挥台和当前焦点任务。
 - **工单**：查看各状态工单数量和列表；支持搜索、按状态/类型/岗位/员工/标签/自定义字段筛选，列表与看板切换，保存/排序/跨项目共享视图，以及看板安全流转。工单行和详情同时显示流程岗位与具体员工；需要你决定的工单会直接显示问题；新建工单时可为每个步骤指定员工（不指定时同岗位启用员工都可领取），也可多选共同关注岗位。
 - **版本**：展示自主迭代、当前版本、交付进度、发版门禁、审批与发布记录。版本引用的都是真实工单；工单行同样显示负责人两层信息。主 PM 可在这里管理版本和审批状态。
 - **团队**：按岗位分组展示员工（跨岗位员工会出现在多个分组下）。可新增、编辑、停用员工，维护员工 UID、唯一姓名、所属岗位（多选）、职责、模型、唤醒和启用状态；点员工进入详情可查看当前工作、历史记录、长期记忆、直聊和收件箱。岗位仅作为能力与分组存在，新增岗位成功后会自动创建默认员工；移除员工岗位或停用时会检查进行中的任务。模型从 DSH Model 目录下拉选择，可选推理强度；不指定就继承 PM 模型。
+- **工具库**：上传/新建或编辑员工提交的工具草稿（来源代码或 `.mjs/.js/.txt` 文件），查看源码与输入 schema，二次确认后发布或删除草稿；已发布工具可启用/禁用、查看版本与源码、按员工勾选授权（勾选即保存，取消即收回）；下方显示最近 50 条调用记录（含拒绝、失败、超时、耗时与输出摘要）。只有主 PM 会话可以写入，其他会话显示只读说明。
 - **模板**：查看、预览、套用、复制、编辑和删除团队模板；模板定义岗位能力、默认流程和默认员工种子，套用不会覆盖已有员工的职责、模型、记忆或直聊。
 - **值班**：查看值班状态、检查间隔和下次触发，启用、暂停或取消长期值班。
 
@@ -295,7 +297,7 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 内部子代理、工具调用、失败重试、打回、定时值班的空检查等默认不刷屏。想检查时可看项目目录：
 
 - `.super-team/BOARD.md`：自动生成的总看板；
-- `.super-team/ledger.sqlite`：SQLite 账本（WAL），保存任务定义、当前流程状态、步骤历史、评论、版本元数据、审计事件，以及员工和员工私有数据；任务元数据与历史在同一事务中提交；
+- `.super-team/ledger.sqlite`：SQLite 账本（WAL），保存任务定义、当前流程状态、步骤历史、评论、版本元数据、审计事件，员工和员工私有数据，以及共享工具的版本源码、员工授权和运行审计；任务元数据与历史在同一事务中提交；
 - `.super-team/tasks/<任务>/artifacts/`：集成成功/失败日志，任务文件只记录路径和字节数；
 - `.super-team/versions/<版本>/release.md`：版本发布记录；版本元数据保存在 SQLite 中；
 - `.super-team/deliveries/`：历史交付报告；
@@ -395,6 +397,7 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 | `superteam_memory` | 有界读取、关键词查询、追加或压缩某名员工的长期记忆；传 `employee_uid`，省略即主 PM |
 | `superteam_role_config` | 查看/新增/修改岗位能力（`list` / `set`：只维护岗位 id、名称、`assignable`） |
 | `superteam_employees` | 管理员工：`list` / `set` / `set_primary_pm`；维护永久 UID、团队唯一姓名、可跨岗位的 `roles`、职责、模型、唤醒与启用状态 |
+| `superteam_tools` | 使用项目共享工具库：`list` 只列已发布且授权给当前员工的工具；`describe` 取完整说明、输入 schema 与脚本契约；`call` 传 JSON `input` 执行并返回有界摘要、`data`、`artifacts` 和 `run_id`；`propose` 提交或更新草稿（`source` 或项目内 `entry_path`）。草稿不可调用；发布、启停、删除草稿和授权只能在主 PM 面板由用户完成 |
 | `superteam_team_settings` | 查看/修改并行与集成设置（`get` / `set`：`max_parallel_workers`、`integration_command`、`integration_timeout_ms`、`serial_roles`）；仅用户明确要求并行时开启 |
 | `superteam_team_template` | 查看、预览、套用团队模板（`list` / `preview` / `apply`），或在明确要求下把当前团队另存为模板（`save_current`） |
 | `superteam_tick` | 管理这个项目的后台值班：`ensure` 创建/更新/恢复、`status` 查看、`pause` 暂停、`disable` 取消 |
@@ -404,7 +407,7 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 | `superteam_ticket_types` | 管理项目工单类型注册表：`list` / `save` / `delete`；每种类型包含 key、label、说明、颜色 `color`（主题色名）和有序默认流程岗位；被任何工单使用的类型不能删除，至少保留一种类型 |
 | `superteam_adopt_session` | 仅在你明确确认后，把项目长期指挥台迁移到当前新会话（有活跃任务时拒绝） |
 
-员工另有 `superteam_employee_chat`（`read` / `remember` / `replace_memory`）、`superteam_employee_work`（`claim` / `complete`）与 `superteam_ticket_submit`：只在该会话已被绑定为某员工的直聊席位时可用，全部按会话绑定的员工 UID 工作。`read` 返回该员工自己的 UID、姓名、全部岗位、职责、长期记忆、工作记录、活动与未读留言（读取即标记已读，`activity.assigned_tickets` 是当前可领取、被指派或共同关注岗位匹配该员工的工单，`reported_tickets` 是该员工提交但当前不在其负责/领取范围内的工单），`full_memory=true` 返回完整长期记忆（最多 60000 字符，供整理前读取）；`remember` 只在该员工长期记忆末尾追加一条用户明确要求记录的教训；`replace_memory` 只在用户明确要求整理/压缩记忆时写回整理后的全文（不含文件标题行，上限 60000 字符）。`superteam_employee_work` 只在员工开启自主唤醒且收到【员工自主唤醒】后使用：`claim` 只领取该员工有资格且未被指派给别人的下一步，`complete` 提交该步骤的真实结果；它不能创建任务、改步骤/优先级或交付。`superteam_ticket_submit` 让员工在直聊或自主工作轮提交真实需求单/Bug 单：reporter 强制为该绑定员工，type 必须是项目已配置类型，流程与初始负责人来自类型默认流程；提交不等于领取执行。普通任务 worker 没有直聊绑定时调用这些工具都会被拒绝；在运行中的任务 worker 不会被直聊消息打断或重定向。强制拉会由 Host 的用户 RPC 走 `needs_human` 状态机，不通过直聊工具授予打断权限。
+员工另有 `superteam_employee_chat`（`read` / `remember` / `replace_memory`）、`superteam_employee_work`（`claim` / `complete`）、`superteam_ticket_submit` 与 `superteam_tools`：前三者只在该会话已被绑定为某员工的直聊席位时可用，全部按会话绑定的员工 UID 工作。`superteam_tools` 在员工直聊/自主席位按绑定员工识别，在 PM 派发的任务执行模式中必须带 `claim_token`（work packet 末尾的 Task token）；它只能看到并调用已发布且授权给该员工的工具，也可提交草稿，但不能发布、授权或绕过拒绝。`read` 返回该员工自己的 UID、姓名、全部岗位、职责、长期记忆、工作记录、活动与未读留言（读取即标记已读，`activity.assigned_tickets` 是当前可领取、被指派或共同关注岗位匹配该员工的工单，`reported_tickets` 是该员工提交但当前不在其负责/领取范围内的工单），`full_memory=true` 返回完整长期记忆（最多 60000 字符，供整理前读取）；`remember` 只在该员工长期记忆末尾追加一条用户明确要求记录的教训；`replace_memory` 只在用户明确要求整理/压缩记忆时写回整理后的全文（不含文件标题行，上限 60000 字符）。`superteam_employee_work` 只在员工开启自主唤醒且收到【员工自主唤醒】后使用：`claim` 只领取该员工有资格且未被指派给别人的下一步，`complete` 提交该步骤的真实结果；它不能创建任务、改步骤/优先级或交付。`superteam_ticket_submit` 让员工在直聊或自主工作轮提交真实需求单/Bug 单：reporter 强制为该绑定员工，type 必须是项目已配置类型，流程与初始负责人来自类型默认流程；提交不等于领取执行。普通任务 worker 没有直聊绑定时调用这些员工工具会被拒绝；在运行中的任务 worker 不会被直聊消息打断或重定向。强制拉会由 Host 的用户 RPC 走 `needs_human` 状态机，不通过直聊工具授予打断权限。
 
 `superteam_tick` 只在 DSH 定时任务服务可用时注册。
 
@@ -481,7 +484,7 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 https://github.com/yuyuaqwq/dsh-super-agent-team
 ```
 
-发布前运行检查。截至 2027-01-01 共 **218 项测试全部通过**，覆盖账本与状态机、自主迭代与版本队列（版本引用真实工单）、统一工单类型注册表与模板默认类型、类型与字段选项配色、默认色持久化、报告人/负责人流转与多负责人、员工提交工单工具、版本工作台与工单卡片视觉结构、工单与版本折叠展开、插件 YAML 配置缩进保护、工单字段/自定义字段/评论/关闭重开、任务详情与保存视图/自定义字段筛选/跨项目共享视图、版本页与全局页跳转、工单页布局与视觉结构、Host RPC 与面板操作、长期值班、模板、直聊与会议、员工自主唤醒、任务存储与迁移，以及真实临时 git 仓库上的并行/集成/模型覆盖/预算/租约测试；更细的旧分项见下方历史验证记录：
+发布前运行检查。截至 2027-01-01 共 **225 项测试全部通过**，覆盖账本与状态机、自主迭代与版本队列（版本引用真实工单）、统一工单类型注册表与模板默认类型、类型与字段选项配色、默认色持久化、报告人/负责人流转与多负责人、员工提交工单工具、共享工具库（草稿/发布/启停/授权/身份解析/执行契约与面板）、版本工作台与工单卡片视觉结构、工单与版本折叠展开、插件 YAML 配置缩进保护、工单字段/自定义字段/评论/关闭重开、任务详情与保存视图/自定义字段筛选/跨项目共享视图、版本页与全局页跳转、工单页布局与视觉结构、Host RPC 与面板操作、长期值班、模板、直聊与会议、员工自主唤醒、任务存储与迁移，以及真实临时 git 仓库上的并行/集成/模型覆盖/预算/租约测试；更细的旧分项见下方历史验证记录：
 
 ```bash
 npm run check
@@ -554,5 +557,7 @@ git push
 - 员工主实体重构（2027-01-01）：把“岗位”拆成能力与分组，员工成为身份主实体。`TeamStore` 配置 schema 升到 2，`config.roles` 只保留 `{ name, assignable }`；员工有永久 UID（`E0001` 起、永不复用）、全团队唯一姓名（trim + NFKC 归一化 + 忽略大小写，改名不改 UID）、可多选的跨岗位 `roles`、职责、模型、唤醒和启用状态。员工与员工私有数据（角色关系、记忆及最近 5 个历史版本、直聊绑定、收件箱、会话索引）进入 SQLite 新表 `employees` / `employee_roles` / `employee_memory` / `employee_memory_history` / `employee_chats` / `employee_inbox` / `employee_sessions`。工单新增 `reporter_employee_uid`、`assignee_employee_uid` 和与 `steps` 对齐的 `step_assignees`；领取按“显式员工 → 步骤指定员工 → 同岗位第一个未自主唤醒的启用员工”解析，启用自主唤醒的员工只能由自己的直聊席位领取。Host RPC、PM 工具、worker 工具与提示词全部改用员工 UID；新增 `superteam_employees`，`superteam_role_config` 只管岗位能力。面板与全局页按岗位分组展示员工，员工详情含档案、活动、统计、职责、收件箱、工作记录和记忆；团队页新增紧凑的岗位管理区（新增/改名/切换可执行/删除，删除会显示员工占用、未交付工单或版本策略等阻塞原因）；工单/版本显示“岗位 · 员工”，新建工单可为每步指定员工，筛选支持负责员工与报告员工。新增 `src/employee-migration.mjs`：旧岗位生成默认员工并迁移职责、模型、唤醒、记忆/历史、直聊、收件箱与会话索引，工单/历史/active claim 补员工 UID 与姓名，旧 `roles/`、旧 `index/` 和旧 `config.json` 归档到 `.super-team/archive/employee-model-<timestamp>/`；脚本输出补员工数量，重复执行返回 `already_migrated`。`docs/ARCHITECTURE.md`、`docs/STORAGE.md`、`docs/ITERATION.md` 与 `README.en.md` 已同步为员工模型。新增 `test/employees.test.mjs` 与客户端岗位管理断言，`npm run check` 全量 218 项通过。
 
 - 真实迁移（2027-01-01）：先在 `.super-team` 副本演练，再备份到 `Desktop\superteam-backups\20270101-105122` 后正式执行。当前项目保留 14 工单、45 条历史、5 个版本、121 条事件，6 名员工沿用旧代号：棠梨（E0001 PM）、橘安（E0002 策划）、溪石（E0003 数值）、北辰（E0004 开发）、云杉（E0005 测试）、木槿（E0006 审计）；14 个工单的提交/负责员工与全部历史员工字段已补齐。`mygame` 保留 14 工单、58 条历史、0 个版本、144 条事件，生成 6 名员工：鹿角（E0001 PM）、听澜（E0002 策划）、海盐（E0003 数值）、霜降（E0004 开发）、山茶（E0005 测试）、栗子（E0006 审计），并保留 3 个直聊绑定（听澜/海盐/山茶）和 6 条会话索引。两项目 config 均为 schemaVersion 2，旧 `roles/` 已归档，二次运行均返回 `already_migrated`。本次 Host/预设/客户端改动需要完全重启 DSH 后才会加载；重启前旧面板与新员工账本不匹配，重启后请实际打开团队页核对员工分组与岗位管理区。
+
+- 项目级共享工具库（2027-01-01）：SQLite schema 升到 3，新增 `team_tools`（按 `tool_id, version` 保存不可变源码/输入 schema/说明/风险/超时/哈希/状态）、`team_tool_grants`（员工 UID × tool_id）和 `team_tool_runs`（运行审计，只存字段名与输入哈希，不存输入原文）。新增 `src/tool-library.mjs`：JSON Schema 校验、单文件 Node ESM 受限执行（系统临时目录、最小环境变量、64KB stdout / 8KB stderr 上限、默认 30 秒超时、数据超 6000 字符截断）。`TeamStore` 新增员工/主 PM/claim token 身份解析、`superteam_tools` 的 list/describe/call/propose，以及仅主 PM 可用的工具库面板 API（保存/发布/删除草稿、启停、按员工授权）；发布新版本会替代旧版本并保留历史，已有授权按工具保留并立即生效。PM 与员工预设只注册 `superteam_tools`，模型侧没有发布或授权动作；草稿不可调用，未授权/停用/未发布分别以 `TOOL_NOT_GRANTED` / `TOOL_DISABLED` / `TOOL_NOT_PUBLISHED` 拒绝并记录。面板新增「工具库」页：上传或从文件读取 `.mjs/.js/.txt` 源码、编辑草稿、查看源码/schema、发布与删除二次确认、按员工勾选授权、启用/禁用、最近 50 条运行记录。新增 `test/tool-library.test.mjs` 5 项、Host 权限/面板测试与客户端结构测试；`npm run check` 全量 225 项通过。当前运行中的 Host/预设/客户端尚未加载本批改动，需要完全重启 DSH 后在主 PM 面板的「工具库」页实际验收；工具库测试使用临时脚本，不会写入项目账本。SQL 写入使用动态占位符 helper，避免长串 `?, ?, ...` 触发上游 DeepSeek 重复检测。
 
 更详细的设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。

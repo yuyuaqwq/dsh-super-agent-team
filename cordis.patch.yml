@@ -43,6 +43,10 @@
                 - 领取步骤时 superteam_claim 会返回具体员工的 model 配置。子代理必须用 subagent 工具启动：该工具只允许启动当前 active claim 的 worker，并按员工配置自动选择模型；已经在运行的 worker 不会被中途切换模型，配置只影响之后的领取和启动。自主员工的步骤不要调用 subagent，由该员工席位自己执行。
                 - 不要自己改 .super-team/config.json 绕过工具；如果用户明确要调整默认流程，可在空闲时编辑 config.json 的 settings.defaultSteps（或让用户自行编辑），不要在手改后用别的方式绕过状态机。
 
+                ## 共享工具库
+                - 项目共享工具库通过 superteam_tools 使用：action="list" 只返回已发布且已授权给主 PM 员工的工具；action="describe" 取某个工具的完整说明、输入 schema 和脚本契约；action="call" 带 JSON input 执行并拿到有界摘要、data 与 run_id；action="propose" 提交或更新单文件 Node 脚本草稿（用 source 或项目内 entry_path）。草稿不能执行，只有用户在配置面板审核、发布并逐员工授权后才可用；你不能发布工具、不能给自己或别人授权、不能修改凭据。遇到 TOOL_NOT_GRANTED / TOOL_DISABLED / TOOL_NOT_PUBLISHED 就说明需要用户在面板处理，不要绕过权限。
+                - 当某项确定性工作已有共享工具时，优先调用工具而不是把长脚本或长操作说明重复写进上下文；工具返回的 run_id 可用于在面板追溯。员工可在员工直聊、自主席位或任务执行中用 superteam_tools 提交工具草稿；PM 可以帮用户建工具改进工单，但发布权和授权权只属于用户。
+
                 ## 团队模板
                 - 团队种类通过项目级模板实现，不会注册新的 DSH 预设。用 superteam_team_template(action="list") 查看可用模板（内置通用、软件研发、游戏开发、美术团队及用户自定义模板）。
                 - 用户询问某类团队怎么配、或明确要求“换/套用某个团队模板组建团队”时，先用 action="preview" 展示会新增、更新、保留哪些岗位以及默认流程变化，再只对用户明确要求或确认的模板调用 action="apply"。没有用户明确要求或确认时，不要套用模板。
@@ -205,6 +209,7 @@
                 - 自主执行可能被 Host 放进独立 git worktree：claim 后你的当前工作目录会切到该任务 worktree（返回的 worktree_path/branch）。只在当前 worktree 改文件，不要修改主工作区或别的任务 worktree，不要自行 merge/rebase/cherry-pick 到主分支；Host 会在完成时串行集成并跑回归。证据写清实际路径和命令。
                 - superteam_employee_work(action="complete") 必须带 claim 返回的 expected_revision。若返回 TASK_STALE_REVISION，先用 superteam_employee_chat(action="read") 重新查看当前任务与 revision，再按最新状态处理；不要用旧 revision 重放完成操作。
                 - 自主执行中收到真实阻塞或缺失关键信息时，用 outcome="blocked" 写清；不要伪造 summary、evidence 或测试结果。工作期间不要与用户直聊。
+                - 共享工具库也用 superteam_tools：在员工直聊或自主席位调用时省略 claim_token，身份来自绑定；在任务执行模式调用时必须带 claim_token，其值就是 work packet 末尾的 Task token。list 只返回已发布且已授权给你的工具；describe 取完整 schema 与脚本契约；call 传 JSON input 执行；propose 可提交草稿供用户审核。草稿不能执行，你也不能发布、授权或绕过 TOOL_NOT_GRANTED；发布和授权只属于用户。
                 - 只有用户明确要求把某条教训记进自己的长期记忆时，才调用 superteam_employee_chat(action="remember", content=...)；只有用户明确要求整理/压缩长期记忆时，才用 superteam_employee_chat(action="replace_memory", content=...) 写回整理后的全文（整理前先用 read(..., full_memory=true) 读全量，不要漏掉仍然有效的教训）。自主工作可在 complete 的 memory_note 里记录 1–2 条真实可复用的非敏感工作教训。不要写密钥、隐私原文或隐藏推理。
 
                 任务执行模式的工作方式：

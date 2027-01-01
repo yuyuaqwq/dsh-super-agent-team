@@ -1,6 +1,6 @@
 # 存储结构（SQLite 账本 / task schema v3 / 员工主实体）
 
-本文描述当前超级团队的持久化结构。任务、历史、评论、版本、审计事件，以及员工、员工-岗位关系、员工记忆及历史、直聊、收件箱和会话索引都在 SQLite（WAL）账本 `.super-team/ledger.sqlite`；配置、保存视图、字段定义、交付报告、handoff、worktree 等继续使用文件。旧 JSON 任务目录、版本目录和岗位目录都不再被运行时读取。
+本文描述当前超级团队的持久化结构。任务、历史、评论、版本、审计事件，员工、员工-岗位关系、员工记忆及历史、直聊、收件箱、会话索引，以及共享工具版本、员工授权和运行记录都在 SQLite（WAL）账本 `.super-team/ledger.sqlite`；配置、保存视图、字段定义、交付报告、handoff、worktree 等继续使用文件。旧 JSON 任务目录、版本目录和岗位目录都不再被运行时读取。
 
 ## 设计目标
 
@@ -64,9 +64,23 @@ employee_chats(uid TEXT PRIMARY KEY, session_id TEXT NOT NULL UNIQUE,
                title TEXT, created_at TEXT, updated_at TEXT)
 employee_inbox(id TEXT PRIMARY KEY, uid TEXT, content TEXT NOT NULL, created_at TEXT, read_at TEXT)
 employee_sessions(uid TEXT, session_id TEXT, PRIMARY KEY(uid, session_id))
+team_tools(tool_id TEXT, version INTEGER, name TEXT, description TEXT,
+           input_schema TEXT, risk TEXT, timeout_ms INTEGER, source TEXT,
+           source_sha256 TEXT, status TEXT, proposed_by_uid TEXT, proposed_by_name TEXT,
+           created_at TEXT, updated_at TEXT, published_at TEXT,
+           published_by_uid TEXT, published_by_name TEXT,
+           PRIMARY KEY(tool_id, version))
+team_tool_grants(tool_id TEXT, employee_uid TEXT, granted_by_uid TEXT,
+                 granted_by_name TEXT, granted_at TEXT,
+                 PRIMARY KEY(tool_id, employee_uid))
+team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEGER,
+               employee_uid TEXT, employee_name TEXT, session_id TEXT, task_id TEXT,
+               caller_kind TEXT, status TEXT, input_keys TEXT, input_sha256 TEXT,
+               summary TEXT, output TEXT, artifacts TEXT, error TEXT,
+               started_at TEXT, finished_at TEXT, duration_ms INTEGER)
 ```
 
-索引覆盖任务的状态、类型、岗位负责人、报告人、版本、更新时间；员工启用状态、员工-岗位、员工-记忆、员工记忆历史、直聊会话、收件箱和会话索引；其他表按主键或任务/时间查询建立索引。
+索引覆盖任务的状态、类型、岗位负责人、报告人、版本、更新时间；员工启用状态、员工-岗位、员工-记忆、员工记忆历史、直聊会话、收件箱和会话索引；以及工具状态、工具授权员工、工具运行的工具/员工归属。其他表按主键或任务/时间查询建立索引。`ledger_meta.schema_version` 当前为 `3`。
 
 ### 任务账本
 
@@ -86,6 +100,15 @@ employee_sessions(uid TEXT, session_id TEXT, PRIMARY KEY(uid, session_id))
 - `employee_chats` 是员工直聊绑定；`session_id` 全局唯一。主 PM 员工不建立普通 employee_chat，使用 `office.pmSessionId`；`office.pmEmployeeUid` 指定主 PM。
 - `employee_inbox` 是忙碌时用户留给员工的留言；读取后写 `read_at`，当前保留全部消息。
 - `employee_sessions` 记录员工 -> 历史或当前会话 id，供用量统计和归属查询。
+
+### 共享工具库
+
+- `team_tools` 以 `(tool_id, version)` 为主键；每行是一个不可变版本：`name`、`description`、`input_schema`（JSON Schema 文本）、`risk`（`read` / `write`）、`timeout_ms`、`source`（单文件 Node ESM 源码）、`source_sha256`。状态为 `draft`（员工或用户在面板保存的草稿）、`published`（当前可用）、`disabled`（用户禁用，授权保留）或 `superseded`（已被新发布版本替换的历史版本）。
+- 每个 `tool_id` 最多一个草稿；员工只能覆盖自己提交的草稿（主 PM 员工的会话可维护任意草稿），用户在面板可编辑任意草稿。发布时新草稿成为 `published`，旧的 `published` / `disabled` 版本变为 `superseded`；员工授权按 `tool_id` 保留并立即作用于新版本。旧版本源码和哈希保留用于审计。
+- `team_tool_grants` 以 `(tool_id, employee_uid)` 为主键，只能由主 PM 面板通过 Host 写入；默认没有任何授权。权限主体是员工 UID，不是岗位。停用/删除员工不自动删除授权，但该员工停用后不能调用工具（`EMPLOYEE_DISABLED`）。
+- `team_tool_runs` 记录每一次调用尝试的审计：调用员工、任务/会话来源、`caller_kind`（`pm` / `direct-chat` / `task-worker`）、工具版本、状态（`succeeded` / `failed` / `timeout` / `denied`）、耗时、摘要、受限输出、产物列表与错误。**不保存输入原文**：只保存 `input_keys`（字段名）和 `input_sha256`（规范化 JSON 的哈希），避免把模型传入的敏感内容落库。
+- 执行器只把工具源码写到临时目录（系统临时目录，结束后删除），以 `node` 子进程运行：工作目录为项目根目录；`stdin` 为 `{"input": ..., "context": {"project_root", "employee_uid", "tool_id"}}`；`stdout` 必须是单个 JSON 对象 `{"summary": string, "data"?: JSON, "artifacts"?: string[]}`。环境变量只保留 PATH / SystemRoot / TEMP 等白名单，不继承 DSH 或提供商密钥；stdout 上限 64KB，stderr 上限 8KB，超时默认 30 秒（1–300 秒可配）。返回给模型的数据超过 6000 字符时只给截断 JSON 摘录。脚本仅支持 Node 内置模块。
+- 安全边界：当前执行器保护的是**谁能通过工具库调用**以及把凭据/环境变量隔离在子进程之外；已发布脚本仍在项目根目录以 Host 用户权限运行，可以读写该项目。用户必须在发布前审核源码；不要在项目目录或可访问机器上放生产凭据。更强的隔离需要独立运行器/独立系统账户，属于后续工作。
 
 ## 任务 schema 与修订号
 
@@ -144,6 +167,9 @@ employee_sessions(uid TEXT, session_id TEXT, PRIMARY KEY(uid, session_id))
 | SQLite `events` | 追加保留，当前没有自动归档 |
 | SQLite `employee_memory_history` | 每个员工最多 5 个覆盖前版本 |
 | 员工直聊 / 收件箱 | 保留，收件箱已读不自动裁剪 |
+| SQLite `team_tools` | 草稿可被用户删除；已发布/停用/替代版本和源码永久保留用于审计 |
+| SQLite `team_tool_grants` | 随工具保留；用户可随时覆盖（撤销）授权 |
+| SQLite `team_tool_runs` | 每次调用尝试追加保留，当前没有自动裁剪（面板显示最近 50 条） |
 | 集成日志 | 永久保留在任务 `artifacts/` |
 | handoffs | 保留用于审计，当前不自动删除 |
 | deliveries | 保留最终交付报告 |
@@ -154,6 +180,7 @@ employee_sessions(uid TEXT, session_id TEXT, PRIMARY KEY(uid, session_id))
 - `TeamStore` 仍用 per-root 的进程内 promise 队列串行化；SQLite 写入使用 `BEGIN IMMEDIATE` 事务。
 - SQLite 使用 WAL、`synchronous=NORMAL`、`busy_timeout=5000`，允许读并发和事务写入。
 - 进程内任务状态缓存按 `ledgerDataVersion` 失效：每次员工或任务写入递增版本；操作异常时清除缓存，下一次从 SQLite 重新加载。
+- 共享工具调用在执行前用锁完成身份、授权与输入校验，随后**释放状态锁**再运行脚本，避免长脚本阻塞团队状态；运行结束后追加审计记录。脚本运行期间若工具被禁用或授权被撤销，不会中断已在运行的调用；之后的新调用立即按最新状态校验。
 - 目前依赖单个 DSH Host 进程；跨进程同时写同一项目时的缓存失效/外部锁还未实现。`_writeBoard` 仍在每次保存时全量重写，任务量很大时应改为按需/防抖生成。
 - 当前 `panelSnapshot` / `ticketList` 仍把完整任务状态交给内存查询；查询级分页、虚拟列表和按条件 SQL 查询是下一阶段优化，不是当前存储层已完成的能力。
 

@@ -1,12 +1,21 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { randomInt, randomUUID } from 'node:crypto'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { exec, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { TeamError } from './team-errors.mjs'
 import { buildTeamTemplateApplyPlan } from './team-templates.mjs'
 import { SharedViewLibrary, defaultSharedViewsFile } from './shared-views.mjs'
 import { SqliteLedger, ledgerDataVersion } from './sqlite-ledger.mjs'
+import {
+  MAX_TOOL_SOURCE_BYTES,
+  boundToolData,
+  normalizeToolMetadata,
+  normalizeToolSource,
+  parseToolOutput,
+  runToolScript,
+  validateToolInput,
+} from './tool-library.mjs'
 import {
   MAX_TICKET_TYPES,
   TICKET_TYPE_KEY_RE,
@@ -162,6 +171,29 @@ async function withRootLock(root, fn) {
 
 function nowIso() {
   return new Date().toISOString()
+}
+
+function sha256Text(text) {
+  return createHash('sha256').update(text).digest('hex')
+}
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value ?? null)
+}
+
+function summarizeToolInput(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { keys: [], sha256: null }
+  const keys = Object.keys(input).sort()
+  return { keys, sha256: sha256Text(canonicalJson(input)) }
+}
+
+function errorText(error, limit = 2000) {
+  const code = error?.code ? `${error.code}: ` : ''
+  return `${code}${error instanceof Error ? error.message : String(error)}`.slice(0, limit)
 }
 
 async function fileExists(file) {
@@ -7680,5 +7712,592 @@ export class TeamStore {
         ...(restoredGate?.question ? { gate_question: restoredGate.question } : {}),
       }
     })
+  }
+
+  async _resolveTeamToolCallerUnsafe(config, state, office, args) {
+    const employees = await this.ledger.readAllEmployees()
+    const chats = await this.ledger.readAllEmployeeChats()
+    const sessionId = typeof args.sessionId === 'string' && args.sessionId.trim() ? args.sessionId.trim() : null
+    const claimToken = typeof args.claim_token === 'string' && args.claim_token.trim() ? args.claim_token.trim() : null
+    const sessionChat = sessionId ? chats.find(chat => chat.sessionId === sessionId) : null
+    let employee = null
+    let kind = null
+    let taskId = null
+    if (claimToken) {
+      const task = state.tasks.find(item => item.active?.kind === 'work' && item.active?.token === claimToken) ?? null
+      if (!task) throw new TeamError('TOOL_CALLER_UNKNOWN', 'claim_token does not match an active work claim')
+      if (sessionChat && sessionChat.uid !== task.active.employeeUid) {
+        throw new TeamError('TOOL_CALLER_MISMATCH', 'claim_token and the direct-chat binding belong to different employees')
+      }
+      employee = employees.find(item => item.uid === task.active.employeeUid) ?? null
+      kind = 'task-worker'
+      taskId = task.id
+    } else if (sessionId && office.pmSessionId && sessionId === office.pmSessionId) {
+      employee = employees.find(item => item.uid === this._primaryPmUid(employees, office)) ?? null
+      kind = 'pm'
+    } else if (sessionChat) {
+      employee = employees.find(item => item.uid === sessionChat.uid) ?? null
+      kind = 'direct-chat'
+    }
+    if (!employee) {
+      throw new TeamError('TOOL_CALLER_UNKNOWN', 'team tools require the primary PM session, a bound employee direct chat, or a task worker claim_token')
+    }
+    if (!employee.enabled) throw new TeamError('EMPLOYEE_DISABLED', `employee ${employee.uid} ${employee.name} is disabled`)
+    return { employee, kind, taskId, sessionId }
+  }
+
+  async _toolSourceFromArgsUnsafe(args) {
+    const hasInline = typeof args.source === 'string'
+    const entryPath = typeof args.entry_path === 'string' && args.entry_path.trim() ? args.entry_path.trim() : null
+    if (hasInline && entryPath) throw new TeamError('INVALID_ARGS', 'provide either source or entry_path, not both')
+    let text = null
+    if (hasInline) {
+      text = args.source
+    } else if (entryPath) {
+      const resolved = path.resolve(this.root, entryPath)
+      const relative = path.relative(this.root, resolved)
+      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+        throw new TeamError('TOOL_SOURCE_INVALID', 'entry_path must be a file inside the project workspace')
+      }
+      const stat = await fs.stat(resolved).catch(() => null)
+      if (!stat || !stat.isFile()) throw new TeamError('TOOL_SOURCE_INVALID', `entry_path ${entryPath} is not a readable file`)
+      if (stat.size > MAX_TOOL_SOURCE_BYTES) {
+        throw new TeamError('TOOL_SOURCE_INVALID', `entry_path is ${stat.size} bytes; keep the script under ${MAX_TOOL_SOURCE_BYTES}`)
+      }
+      text = await fs.readFile(resolved, 'utf8')
+    } else {
+      throw new TeamError('TOOL_SOURCE_INVALID', 'source or entry_path is required')
+    }
+    return normalizeToolSource(String(text).replace(/^\uFEFF/, ''))
+  }
+
+  _teamToolDraftToolRow(metadata, source, { version, createdAt, proposedByUid, proposedByName, updatedAt }) {
+    return {
+      tool_id: metadata.tool_id,
+      version,
+      name: metadata.name,
+      description: metadata.description,
+      input_schema: JSON.stringify(metadata.input_schema),
+      risk: metadata.risk,
+      timeout_ms: metadata.timeout_ms,
+      source,
+      source_sha256: sha256Text(source),
+      status: 'draft',
+      proposed_by_uid: proposedByUid,
+      proposed_by_name: proposedByName,
+      created_at: createdAt,
+      updated_at: updatedAt,
+    }
+  }
+
+  async listTeamTools(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+      const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
+      const all = await this.ledger.listToolVersions()
+      const grants = await this.ledger.readToolGrants()
+      const grantedIds = new Set(grants.filter(item => item.employee_uid === caller.employee.uid).map(item => item.tool_id))
+      const byTool = new Map()
+      for (const tool of all) {
+        const list = byTool.get(tool.tool_id) ?? []
+        list.push(tool)
+        byTool.set(tool.tool_id, list)
+      }
+      const available = []
+      for (const [toolId, versions] of byTool) {
+        if (!grantedIds.has(toolId)) continue
+        const active = versions.find(item => item.status === 'published')
+        if (!active) continue
+        available.push({
+          tool_id: active.tool_id,
+          version: active.version,
+          name: active.name,
+          description: active.description.length > 240 ? `${active.description.slice(0, 237)}...` : active.description,
+          risk: active.risk,
+        })
+      }
+      return {
+        caller: { employee_uid: caller.employee.uid, employee_name: caller.employee.name, caller_kind: caller.kind },
+        tools: available,
+        hint: available.length > 0
+          ? 'Use action="describe" for one tool\'s full instructions and input schema, then action="call" with JSON input. Use action="propose" to submit a new draft for user review.'
+          : 'No published tools are granted to this employee yet. The user grants tools in the Superteam panel. action="propose" can still submit a draft for review.',
+      }
+    })
+  }
+
+  async describeTeamTool(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+      const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
+      const toolId = assertString(args.tool_id, 'tool_id', { max: 48 })
+      const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === toolId)
+      if (versions.length === 0) throw new TeamError('TOOL_NOT_FOUND', `no team tool ${toolId}`)
+      const latest = versions.find(item => item.status === 'published' || item.status === 'disabled')
+      if (!latest) throw new TeamError('TOOL_NOT_PUBLISHED', `tool ${toolId} has no published version`)
+      const granted = (await this.ledger.readToolGrants(toolId)).some(item => item.employee_uid === caller.employee.uid)
+      if (!granted) throw new TeamError('TOOL_NOT_GRANTED', `employee ${caller.employee.uid} is not granted tool ${toolId}`)
+      if (latest.status === 'disabled') throw new TeamError('TOOL_DISABLED', `tool ${toolId} is disabled`)
+      return {
+        tool_id: latest.tool_id,
+        version: latest.version,
+        name: latest.name,
+        description: latest.description,
+        risk: latest.risk,
+        timeout_ms: latest.timeout_ms,
+        input_schema: latest.input_schema,
+        contract: {
+          runtime: 'Single-file Node ESM script; Node built-ins only.',
+          stdin: 'One JSON object: {"input": <validated input object>, "context": {"project_root": "...", "employee_uid": "...", "tool_id": "..."}}',
+          stdout: 'One JSON object: {"summary": "short text", "data": <optional JSON>, "artifacts": ["optional strings"]}',
+          limits: `timeout ${latest.timeout_ms} ms; stdout must stay under 65536 bytes; return a concise summary and put large output in artifacts.`,
+        },
+      }
+    })
+  }
+
+  async proposeTeamTool(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+      const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
+      const metadata = normalizeToolMetadata(args)
+      const source = await this._toolSourceFromArgsUnsafe(args)
+      const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === metadata.tool_id)
+      const draft = versions.find(item => item.status === 'draft') ?? null
+      const now = nowIso()
+      let row
+      if (draft) {
+        if (caller.kind !== 'pm' && draft.proposed_by_uid !== caller.employee.uid) {
+          throw new TeamError('TOOL_DRAFT_NOT_OWNED', `tool draft ${metadata.tool_id} v${draft.version} belongs to another employee`)
+        }
+        row = this._teamToolDraftToolRow(metadata, source, {
+          version: draft.version,
+          createdAt: draft.created_at ?? now,
+          proposedByUid: draft.proposed_by_uid ?? caller.employee.uid,
+          proposedByName: draft.proposed_by_name ?? caller.employee.name,
+          updatedAt: now,
+        })
+      } else {
+        const nextVersion = Math.max(0, ...versions.map(item => item.version)) + 1
+        row = this._teamToolDraftToolRow(metadata, source, {
+          version: nextVersion,
+          createdAt: now,
+          proposedByUid: caller.employee.uid,
+          proposedByName: caller.employee.name,
+          updatedAt: now,
+        })
+      }
+      await this.ledger.saveToolVersion(row)
+      await this._appendEvent({
+        event: draft ? 'tool_draft_updated' : 'tool_draft_proposed',
+        role: 'pm',
+        employeeUid: caller.employee.uid,
+        toolId: row.tool_id,
+        version: row.version,
+      })
+      return {
+        action: 'propose',
+        tool_id: row.tool_id,
+        version: row.version,
+        status: 'draft',
+        name: row.name,
+        risk: row.risk,
+        proposed_by_uid: row.proposed_by_uid,
+        proposed_by_name: row.proposed_by_name,
+        note: 'Draft saved for user review. It cannot be called until the user publishes it and grants access in the Superteam panel.',
+      }
+    })
+  }
+
+  async invokeTeamTool(args = {}) {
+    const startedAt = nowIso()
+    const startedMs = Date.now()
+    let audit = null
+    let plan
+    try {
+      plan = await this._lock(async () => {
+        const { config, state } = await this._initUnsafe()
+        const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+        const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
+        const toolId = assertString(args.tool_id, 'tool_id', { max: 48 })
+        const rawInput = args.input === undefined ? {} : args.input
+        const inputSummary = summarizeToolInput(rawInput)
+        audit = { caller, toolId, inputSummary, version: null }
+        const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === toolId)
+        if (versions.length === 0) throw new TeamError('TOOL_NOT_FOUND', `no team tool ${toolId}`)
+        const active = versions.find(item => item.status === 'published' || item.status === 'disabled')
+        if (!active) throw new TeamError('TOOL_NOT_PUBLISHED', `tool ${toolId} has no published version`)
+        if (active.status === 'disabled') throw new TeamError('TOOL_DISABLED', `tool ${toolId} is disabled`)
+        const granted = (await this.ledger.readToolGrants(toolId)).some(item => item.employee_uid === caller.employee.uid)
+        if (!granted) throw new TeamError('TOOL_NOT_GRANTED', `employee ${caller.employee.uid} is not granted tool ${toolId}`)
+        const input = validateToolInput(active.input_schema, rawInput)
+        audit.version = active.version
+        return { caller, tool: active, input, inputSummary }
+      })
+    } catch (error) {
+      if (audit) {
+        try {
+          await this.ledger.appendToolRun({
+            tool_id: audit.toolId,
+            version: audit.version,
+            employee_uid: audit.caller.employee.uid,
+            employee_name: audit.caller.employee.name,
+            session_id: audit.caller.sessionId,
+            task_id: audit.caller.taskId,
+            caller_kind: audit.caller.kind,
+            status: 'denied',
+            input_keys: JSON.stringify(audit.inputSummary.keys),
+            input_sha256: audit.inputSummary.sha256,
+            summary: null,
+            output: null,
+            artifacts: '[]',
+            error: errorText(error),
+            started_at: startedAt,
+            finished_at: nowIso(),
+            duration_ms: Date.now() - startedMs,
+          })
+        } catch {
+          // Denial audit is best effort; never mask the permission error.
+        }
+      }
+      throw error
+    }
+    const { caller, tool, input, inputSummary } = plan
+    const baseRun = {
+      tool_id: tool.tool_id,
+      version: tool.version,
+      employee_uid: caller.employee.uid,
+      employee_name: caller.employee.name,
+      session_id: caller.sessionId,
+      task_id: caller.taskId,
+      caller_kind: caller.kind,
+      input_keys: JSON.stringify(inputSummary.keys),
+      input_sha256: inputSummary.sha256,
+    }
+    let execution
+    try {
+      execution = await runToolScript({
+        root: this.root,
+        source: tool.source,
+        input,
+        context: { project_root: this.root, employee_uid: caller.employee.uid, tool_id: tool.tool_id },
+        timeoutMs: tool.timeout_ms,
+      })
+    } catch (error) {
+      const message = errorText(error)
+      const run = await this.ledger.appendToolRun({
+        ...baseRun,
+        status: 'failed',
+        summary: null,
+        output: null,
+        artifacts: '[]',
+        error: message,
+        started_at: startedAt,
+        finished_at: nowIso(),
+        duration_ms: Date.now() - startedMs,
+      })
+      throw new TeamError('TOOL_EXECUTOR_FAILED', `tool ${tool.tool_id} could not be executed (run #${run.id}): ${message}`)
+    }
+    let status = 'succeeded'
+    let errorCode = null
+    let errorMessage = null
+    let summary = null
+    let data = null
+    let artifacts = []
+    if (execution.timedOut) {
+      status = 'timeout'
+      errorCode = 'TOOL_TIMEOUT'
+      errorMessage = `tool execution timed out after ${tool.timeout_ms} ms`
+    } else if (execution.outputTooLarge) {
+      status = 'failed'
+      errorCode = 'TOOL_OUTPUT_INVALID'
+      errorMessage = 'tool stdout exceeded 65536 bytes; return a concise summary and write large output to artifacts'
+    } else if (execution.exitCode !== 0) {
+      status = 'failed'
+      errorCode = 'TOOL_EXECUTION_FAILED'
+      const detail = (execution.stderr || execution.stdout || '').trim().slice(0, 1600)
+      errorMessage = `tool exited with code ${execution.exitCode}${execution.signal ? ` (${execution.signal})` : ''}${detail ? `: ${detail}` : ''}`
+    } else {
+      try {
+        const parsed = parseToolOutput(execution.stdout)
+        summary = parsed.summary
+        data = parsed.data
+        artifacts = parsed.artifacts
+      } catch (error) {
+        status = 'failed'
+        errorCode = error?.code ?? 'TOOL_OUTPUT_INVALID'
+        errorMessage = errorText(error)
+      }
+    }
+    const outputText = execution.stdout ? execution.stdout.slice(0, 65536) : null
+    const run = await this.ledger.appendToolRun({
+      ...baseRun,
+      status,
+      summary,
+      output: outputText,
+      artifacts: JSON.stringify(artifacts),
+      error: errorMessage,
+      started_at: startedAt,
+      finished_at: nowIso(),
+      duration_ms: Date.now() - startedMs,
+    })
+    if (status !== 'succeeded') {
+      throw new TeamError(errorCode ?? 'TOOL_EXECUTION_FAILED', `tool ${tool.tool_id} v${tool.version} ${status} (run #${run.id}): ${errorMessage}`)
+    }
+    const bounded = boundToolData(data)
+    return {
+      status: 'succeeded',
+      run_id: run.id,
+      tool_id: tool.tool_id,
+      version: tool.version,
+      summary,
+      ...bounded,
+      artifacts,
+      duration_ms: run.duration_ms,
+      employee_uid: caller.employee.uid,
+    }
+  }
+
+  async _toolLibrarySnapshotUnsafe(config, office) {
+    const employees = await this.ledger.readAllEmployees()
+    const all = await this.ledger.listToolVersions()
+    const grants = await this.ledger.readToolGrants()
+    const runs = await this.ledger.readToolRuns(50)
+    const byTool = new Map()
+    for (const tool of all) {
+      const list = byTool.get(tool.tool_id) ?? []
+      list.push(tool)
+      byTool.set(tool.tool_id, list)
+    }
+    const tools = []
+    const drafts = []
+    for (const [toolId, versions] of byTool) {
+      const latest = versions.find(item => item.status === 'published' || item.status === 'disabled') ?? null
+      const draft = versions.find(item => item.status === 'draft') ?? null
+      const grantRows = grants.filter(item => item.tool_id === toolId)
+      if (latest) {
+        tools.push({
+          ...latest,
+          granted_employee_uids: grantRows.map(item => item.employee_uid),
+          grants: grantRows.map(item => ({ employee_uid: item.employee_uid, granted_at: item.granted_at })),
+        })
+      }
+      if (draft) {
+        drafts.push({
+          ...draft,
+          has_published: Boolean(latest),
+          published_version: latest?.version ?? null,
+          published_status: latest?.status ?? null,
+        })
+      }
+    }
+    tools.sort((left, right) => left.name.localeCompare(right.name))
+    drafts.sort((left, right) => left.tool_id.localeCompare(right.tool_id))
+    return {
+      tools,
+      drafts,
+      runs: runs.map(run => ({
+        id: run.id,
+        tool_id: run.tool_id,
+        version: run.version,
+        employee_uid: run.employee_uid,
+        employee_name: run.employee_name,
+        task_id: run.task_id,
+        caller_kind: run.caller_kind,
+        status: run.status,
+        summary: run.summary,
+        output_preview: run.output ? run.output.slice(0, 2000) : null,
+        artifacts: run.artifacts,
+        error: run.error ? run.error.slice(0, 800) : null,
+        started_at: run.started_at,
+        finished_at: run.finished_at,
+        duration_ms: run.duration_ms,
+      })),
+      employees: employees.map(employee => ({
+        uid: employee.uid,
+        name: employee.name,
+        enabled: employee.enabled,
+        roles: [...employee.roles],
+        role_names: this._employeeRoleNames(employee, config),
+        is_primary_pm: employee.uid === this._primaryPmUid(employees, office),
+      })),
+      primary_pm_uid: this._primaryPmUid(employees, office),
+    }
+  }
+
+  async listToolLibrary(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const office = await this._requirePrimaryUnsafe(config, args)
+      return this._toolLibrarySnapshotUnsafe(config, office)
+    })
+  }
+
+  async saveToolDraft(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const office = await this._requirePrimaryUnsafe(config, args)
+      const employees = await this.ledger.readAllEmployees()
+      const owner = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
+      if (!owner?.enabled) throw new TeamError('EMPLOYEE_REQUIRED', 'the primary PM employee must be enabled to edit tool drafts')
+      const metadata = normalizeToolMetadata(args)
+      const source = await this._toolSourceFromArgsUnsafe(args)
+      const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === metadata.tool_id)
+      const draft = versions.find(item => item.status === 'draft') ?? null
+      const now = nowIso()
+      let row
+      if (draft) {
+        row = this._teamToolDraftToolRow(metadata, source, {
+          version: draft.version,
+          createdAt: draft.created_at ?? now,
+          proposedByUid: draft.proposed_by_uid ?? owner.uid,
+          proposedByName: draft.proposed_by_name ?? owner.name,
+          updatedAt: now,
+        })
+      } else {
+        const nextVersion = Math.max(0, ...versions.map(item => item.version)) + 1
+        row = this._teamToolDraftToolRow(metadata, source, {
+          version: nextVersion,
+          createdAt: now,
+          proposedByUid: owner.uid,
+          proposedByName: owner.name,
+          updatedAt: now,
+        })
+      }
+      await this.ledger.saveToolVersion(row)
+      await this._appendEvent({
+        event: draft ? 'tool_draft_updated' : 'tool_draft_created_by_user',
+        role: 'pm',
+        employeeUid: owner.uid,
+        toolId: row.tool_id,
+        version: row.version,
+      })
+      return { action: 'save_tool_draft', tool_id: row.tool_id, version: row.version, status: 'draft' }
+    })
+  }
+
+  async publishToolDraft(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const office = await this._requirePrimaryUnsafe(config, args)
+      const employees = await this.ledger.readAllEmployees()
+      const owner = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
+      if (!owner?.enabled) throw new TeamError('EMPLOYEE_REQUIRED', 'the primary PM employee must be enabled to publish tools')
+      const toolId = assertString(args.tool_id, 'tool_id', { max: 48 })
+      const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === toolId)
+      const draft = versions.find(item => item.status === 'draft') ?? null
+      if (!draft) throw new TeamError('TOOL_DRAFT_NOT_FOUND', `tool ${toolId} has no draft to publish`)
+      normalizeToolMetadata(draft)
+      normalizeToolSource(draft.source)
+      const at = nowIso()
+      const changed = await this.ledger.publishToolVersion({
+        toolId,
+        version: draft.version,
+        at,
+        publishedByUid: owner.uid,
+        publishedByName: owner.name,
+      })
+      if (!changed) throw new TeamError('TOOL_DRAFT_NOT_FOUND', `tool ${toolId} draft v${draft.version} could not be published`)
+      await this._appendEvent({
+        event: 'tool_published',
+        role: 'pm',
+        employeeUid: owner.uid,
+        toolId,
+        version: draft.version,
+      })
+      return { action: 'publish_tool', tool_id: toolId, version: draft.version, published_at: at, published_by_uid: owner.uid, published_by_name: owner.name }
+    })
+  }
+
+  async setToolEnabled(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const office = await this._requirePrimaryUnsafe(config, args)
+      const employees = await this.ledger.readAllEmployees()
+      const actor = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
+      const toolId = assertString(args.tool_id, 'tool_id', { max: 48 })
+      if (typeof args.enabled !== 'boolean') throw new TeamError('INVALID_ARGS', 'enabled must be true or false')
+      const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === toolId)
+      const latest = versions.find(item => item.status === 'published' || item.status === 'disabled') ?? null
+      if (!latest) throw new TeamError('TOOL_NOT_PUBLISHED', `tool ${toolId} has no published version`)
+      const nextStatus = args.enabled ? 'published' : 'disabled'
+      if (latest.status === nextStatus) return { action: 'set_tool_enabled', tool_id: toolId, version: latest.version, status: nextStatus }
+      await this.ledger.setToolVersionStatus({ toolId, version: latest.version, status: nextStatus, at: nowIso() })
+      await this._appendEvent({
+        event: args.enabled ? 'tool_enabled' : 'tool_disabled',
+        role: 'pm',
+        employeeUid: actor?.uid ?? null,
+        toolId,
+        version: latest.version,
+      })
+      return { action: 'set_tool_enabled', tool_id: toolId, version: latest.version, status: nextStatus }
+    })
+  }
+
+  async deleteToolDraft(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const office = await this._requirePrimaryUnsafe(config, args)
+      const employees = await this.ledger.readAllEmployees()
+      const toolId = assertString(args.tool_id, 'tool_id', { max: 48 })
+      const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === toolId)
+      const draft = versions.find(item => item.status === 'draft') ?? null
+      if (!draft) throw new TeamError('TOOL_DRAFT_NOT_FOUND', `tool ${toolId} has no draft`)
+      await this.ledger.deleteToolDraft(toolId, draft.version)
+      await this._appendEvent({
+        event: 'tool_draft_deleted',
+        role: 'pm',
+        employeeUid: this._primaryPmUid(employees, office),
+        toolId,
+        version: draft.version,
+      })
+      return { action: 'delete_tool_draft', tool_id: toolId, version: draft.version }
+    })
+  }
+
+  async setToolGrants(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const office = await this._requirePrimaryUnsafe(config, args)
+      const employees = await this.ledger.readAllEmployees()
+      const actor = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
+      const toolId = assertString(args.tool_id, 'tool_id', { max: 48 })
+      if (!Array.isArray(args.employee_uids)) throw new TeamError('INVALID_ARGS', 'employee_uids must be an array')
+      const employeeUids = [...new Set(args.employee_uids.map(item => assertString(item, 'employee_uids[]', { max: 32 })))]
+      const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === toolId)
+      if (!versions.some(item => item.status === 'published' || item.status === 'disabled')) {
+        throw new TeamError('TOOL_NOT_PUBLISHED', `tool ${toolId} must be published before grants can be set`)
+      }
+      for (const uid of employeeUids) {
+        if (!employees.some(employee => employee.uid === uid)) throw new TeamError('EMPLOYEE_NOT_FOUND', `no employee ${uid}`)
+      }
+      const at = nowIso()
+      const grants = await this.ledger.replaceToolGrants(toolId, employeeUids.map(uid => ({
+        employee_uid: uid,
+        granted_by_uid: actor?.uid ?? null,
+        granted_by_name: actor?.name ?? null,
+        granted_at: at,
+      })))
+      await this._appendEvent({
+        event: 'tool_grants_updated',
+        role: 'pm',
+        employeeUid: actor?.uid ?? null,
+        toolId,
+        employeeUids,
+      })
+      return { action: 'set_tool_grants', tool_id: toolId, employee_uids: grants.map(item => item.employee_uid) }
+    })
+  }
+
+  async teamTools(args = {}) {
+    const action = args.action
+    if (action === 'list') return this.listTeamTools(args)
+    if (action === 'describe') return this.describeTeamTool(args)
+    if (action === 'call') return this.invokeTeamTool(args)
+    if (action === 'propose') return this.proposeTeamTool(args)
+    throw new TeamError('INVALID_ARGS', 'action must be list, describe, call, or propose')
   }
 }

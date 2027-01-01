@@ -2515,6 +2515,50 @@ export function apply(ctx, options = {}) {
         return success({ panel, saved })
       }
 
+      if (endpoint === 'getToolLibrary') {
+        const { store, sessionId } = await resolveContext(ctx, payload.sessionId, signal)
+        return success(await store.listToolLibrary({ sessionId }))
+      }
+
+      if (endpoint === 'saveToolDraft') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const args = { sessionId }
+        for (const field of ['tool_id', 'name', 'description', 'risk', 'timeout_ms', 'input_schema', 'source', 'entry_path']) {
+          if (payload[field] !== undefined) args[field] = payload[field]
+        }
+        const saved = await store.saveToolDraft(args)
+        return success({ tool_library: await store.listToolLibrary({ sessionId }), saved })
+      }
+
+      if (endpoint === 'publishToolDraft') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const published = await store.publishToolDraft({ sessionId, tool_id: payload.tool_id })
+        return success({ tool_library: await store.listToolLibrary({ sessionId }), published })
+      }
+
+      if (endpoint === 'setToolEnabled') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.setToolEnabled({ sessionId, tool_id: payload.tool_id, enabled: payload.enabled })
+        return success({ tool_library: await store.listToolLibrary({ sessionId }), tool: result })
+      }
+
+      if (endpoint === 'deleteToolDraft') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const deleted = await store.deleteToolDraft({ sessionId, tool_id: payload.tool_id })
+        return success({ tool_library: await store.listToolLibrary({ sessionId }), deleted })
+      }
+
+      if (endpoint === 'setToolGrants') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const grants = await store.setToolGrants({ sessionId, tool_id: payload.tool_id, employee_uids: payload.employee_uids })
+        return success({ tool_library: await store.listToolLibrary({ sessionId }), grants })
+      }
+
       if (endpoint === 'setTick') {
         const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
         await requireWritable(ctx, store, sessionId, preset)

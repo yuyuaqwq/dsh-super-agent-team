@@ -348,3 +348,17 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - 员工表、员工-岗位关系、员工记忆及历史、直聊、收件箱和会话索引已经进入 SQLite（见 §10）；`ticket-fields.json`、`task-views.json` 和 `config.json` 仍是文件。
 
 **下一阶段目标：** 为 `ticketList` / `panelSnapshot` / 员工统计增加 SQL 条件查询、分页和索引；前端做虚拟列表/分页；看板改为按需生成；增加跨进程版本检测。只有这些完成后，才能真正支持“数据很多、团队很大”的长期运行。
+
+## 12. 项目级共享工具库（2027-01-01 最小版本）
+
+**定位。** 员工之间共享的是“经过审核的工具合约”：工具源码、输入 schema、说明、风险级别、超时和版本由员工提交草稿，用户在面板审核后发布并逐员工授权。模型只拿到调用入口，不把长脚本或长操作说明重复塞进每个员工上下文，确定性工作由工具在模型外执行，只返回有界摘要和数据。
+
+- **存储。** SQLite `team_tools`（按 `tool_id, version` 保存不可变源码、schema、说明、风险、超时、哈希、状态和提出/发布员工）、`team_tool_grants`（`tool_id × employee_uid`）、`team_tool_runs`（每次调用尝试的审计，不保存输入原文）。账本 `schema_version` 升到 3；`docs/STORAGE.md` 有完整字段和保留策略。
+- **模型入口。** PM 与员工预设都只有 `superteam_tools`，支持 `list` / `describe` / `call` / `propose`。`list` 只返回已发布且授权给当前员工的工具；`describe` 才给完整说明、schema 和脚本契约；`call` 校验输入并执行；`propose` 提交草稿（`source` 或项目内 `entry_path` 快照）。草稿不可调用；模型侧没有发布、启停、删除草稿或授权动作。
+- **身份。** 任务 worker 通过 `claim_token`（work packet 末尾的 Task token）；直聊/自主席位通过 `employee_chats` 绑定；主 PM 通过 `office.pmSessionId`。授权始终按员工 UID 判定；`claim_token` 与直聊绑定属于不同员工时报 `TOOL_CALLER_MISMATCH`。
+- **执行。** `src/tool-library.mjs` 把单文件 Node ESM 源码写入系统临时目录，在项目根目录以子进程运行；仅继承 PATH/SystemRoot/TEMP 等白名单环境变量，不继承密钥。stdin 为 `{input, context}`，stdout 必须是 `{summary, data?, artifacts?}`；stdout 上限 64KB、stderr 上限 8KB、超时默认 30 秒（1–300 秒可配）。返回给模型的数据超过 6000 字符时截断为摘录；完整 stdout 只进运行记录。
+- **权限与失败。** 默认零授权；未发布 `TOOL_NOT_PUBLISHED`、未授权 `TOOL_NOT_GRANTED`、停用 `TOOL_DISABLED`、输入不合法 `TOOL_INPUT_INVALID`、脚本输出不合法 `TOOL_OUTPUT_INVALID`、超时 `TOOL_TIMEOUT`、非零退出 `TOOL_EXECUTION_FAILED`。拒绝和失败都记录运行（`status=denied/failed/timeout`），模型只能看到错误信息。
+- **发布与版本。** 一名员工只能修改自己提交的草稿（主 PM 会话可维护任意草稿），用户可在面板编辑任意草稿、发布或删除草稿。发布新版本会把旧的 `published`/`disabled` 版本标为 `superseded`，已有授权按 `tool_id` 保留并立即作用于新版本，因此发布前要求用户二次确认。用户可禁用/重新启用当前版本，禁用时调用报 `TOOL_DISABLED`，授权保留。
+- **面板。** 主 PM 面板新增「工具库」页：上传/新建与编辑草稿（可从文件读取 .mjs/.js/.txt 源码）、待审核草稿（源码/schema 可展开、发布/删除二次确认）、已发布工具（状态、源码/schema、启停、按员工勾选授权）、运行记录（最近 50 条，含拒绝/失败/耗时/摘要/输出预览/产物）。非主 PM 会话只显示只读说明；Host 工具库端点全部要求主 PM 会话写权限。
+- **边界。** 工具库保护“员工能否调用工具”和执行环境变量隔离，不把已发布脚本与 Host 文件系统隔离；脚本以 Host 用户权限、项目根目录运行，用户发布前必须审核源码。生产凭据不要放在 agent 可读环境；更强隔离需要独立运行器/独立凭据，属于后续工作。当前不做任意远端执行器、运行前审批流、跨项目工具市场或模型自助发布。
+- **测试。** 新增 `test/tool-library.test.mjs`（5 项：草稿不可调用/授权/撤销/启停/运行审计、claim token 与直聊身份、草稿归属与版本替代、输出截断/失败契约、schema 与 agent 入口无发布授权路径）和 Host/客户端断言；`npm run check` 全量 225 项通过。

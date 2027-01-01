@@ -11,6 +11,7 @@ Current version: `0.4.0`, targeting DSH `0.4.0-rc.1` and verified on `0.4.0-rc.2
 - **Employees are the identity layer**: every employee has a permanent UID (`E0001`…, never reused), a team-unique name (trimmed, NFKC-normalized, case-insensitive; renaming keeps the UID), one or more `roles`, a charter, an optional model, wake settings and an enabled flag. One employee can hold several roles (cross-role), and one role can have several employees. The PM is an employee too; the primary PM is selected by `office.pmEmployeeUid`.
 - **Roles are capability groups**: `.super-team/config.json` stores only `{ name, assignable }` per role. Charters, models, wake settings, memory, direct chats and inboxes live on employees and are stored in SQLite.
 - **Private employee data by UID**: memory and its last 5 replacement versions, chat binding, inbox messages and historical session ids belong to the employee UID, so moving or adding a role keeps the same memory. Different employees never share private data.
+- **Shared tool library and permission isolation**: employees may submit single-file Node script drafts with an input schema, description, risk level and timeout; only the user reviews, edits, publishes, enables/disables and grants tools per employee UID from the primary PM panel. Models use one `superteam_tools` entry to discover and call granted tools on demand, so long scripts and instructions need not be repeated in context. Access starts empty; ungranted, disabled or unpublished tools are rejected and audited.
 - **One long-term PM per project**: the first PM call binds the session as the headquarters (`office.json`) and renames it to `PM · <project name>`. Other sessions are read-only for team mutations.
 - **Tickets, versions and autonomous iteration**: features, bugs, tasks, research, chores, epics and custom types are all tickets in the ledger. Versions reference real tickets through `ticket_ids`; activation never copies tickets; when every referenced ticket is delivered the Host creates one release-gate ticket. The `superteam` PM preset is the only user-facing entry; `superteam-worker` is the internal employee/worker preset and adds no extra DSH presets.
 - **Two-level UI**: the panel and global page group employees by role (a cross-role employee appears under every role it holds); ticket and version rows show “role · employee”; filters cover both roles and employees. Employee details show profile, activity, work stats, charter, inbox, records and memory.
@@ -46,9 +47,10 @@ The Desktop `desktop` profile is managed by Electron; install through the Plugin
 
 The left-sidebar **Superteam** entry opens a read-only project list discovered from the DSH workspace registry by `.super-team/config.json`. Each card shows PM liveness, watch state, ticket/role/employee counts; selecting a project shows basic info, and **Open PM panel** jumps to the primary PM session and expands the configuration panel. All writes stay in the primary PM session.
 
-The configuration panel has **Overview / Tickets / Releases / Team / Templates / Watch**:
+The configuration panel has **Overview / Tickets / Releases / Team / Tools / Templates / Watch**:
 
 - **Team**: employees grouped by role, with a compact **Role management** section at the bottom for adding/editing/deleting roles. Employee details show UID, name, roles, enabled state, model, wake, charter, activity, work stats, inbox, current/recent tickets, work records and memory. The employee form supports unique name, multi-select roles, charter, inherit/explicit model, wake and enabled state. Role deletion errors (for example holders still attached) are shown in the confirmation card.
+- **Tools**: upload/create or edit drafts (inline source or `.mjs/.js/.txt` file), inspect source and input schema, confirm before publish/delete, enable/disable published tools, tick employees to grant (immediate save and immediate revoke), and review the latest 50 runs (succeeded, denied, failed, timed out, duration, summary/output preview). Only the primary PM session can write; other sessions show a read-only note.
 - **Tickets**: search, status/type/role/employee/label/custom-field filters, list/board views, saved/shared views, safe board transitions, ticket details and comments. New tickets can assign a specific employee per step (`step_assignees`).
 - **Releases**: autonomy state, version queue, ticket references, release gate, approval and release records.
 - **Templates**: preview and apply diffs, save the current team as a template, duplicate/edit custom templates.
@@ -72,6 +74,7 @@ PM tools live only in the `superteam` preset. The main ones:
 | `superteam_memory` | Read, search, append or replace one employee's private memory; omit `employee_uid` for the primary PM. |
 | `superteam_role_config` | Manage role capabilities only (`list` / `set`: role id, name, `assignable`). Rejects charter/model/codename/wake fields. |
 | `superteam_employees` | Manage employees (`list` / `set` / `set_primary_pm`: UID, unique name, cross-role `roles`, charter, model, wake, enabled). |
+| `superteam_tools` | Shared tool library: `list` returns only published tools granted to this employee; `describe` returns full instructions, input schema and script contract; `call` runs with a JSON `input` and returns bounded `summary`/`data`/`artifacts`/`run_id`; `propose` submits or updates a draft (`source` or project-relative `entry_path`). Drafts are never executable; publishing, enable/disable, draft deletion and grants happen only in the primary PM panel. |
 | `superteam_team_settings` | Parallel settings (`max_parallel_workers`, `integration_command`, ...). Only on explicit user request. |
 | `superteam_team_template` | List, preview or apply templates; save the current team as a template. |
 | `superteam_tick` | Manage the project watch schedule. |
@@ -96,7 +99,8 @@ Employee-bound tools (only in a session bound to that employee's direct chat): `
   ledger.sqlite                 tasks, task_history, task_comments, versions, events,
                                 employees, employee_roles, employee_memory,
                                 employee_memory_history, employee_chats,
-                                employee_inbox, employee_sessions
+                                employee_inbox, employee_sessions, team_tools,
+                                team_tool_grants, team_tool_runs
   config.json                   project, role capabilities (name/assignable), ticket_types, iteration settings
   office.json                   PM headquarters binding, primary PM employee UID, tick mirror
   BOARD.md                      generated read-only board
@@ -139,7 +143,9 @@ It imports the old JSON task ledger if needed, then migrates the role model to e
 npm run check
 ```
 
-As of 2027-01-01, `npm run check` passes **218 tests**: syntax checks plus ledger/state machine, autonomous iteration and versions, ticket types/fields/colors, multi-assignee and employee assignment, employee UID/name/cross-role/step-assignee rules, employee migration and archival, Host RPCs and permissions, templates, direct chats/meetings/autonomous wakes, client structure (26 tests), storage and real temporary-git parallel/integration/lease/budget tests.
+As of 2027-01-01, `npm run check` passes **225 tests**: syntax checks plus ledger/state machine, autonomous iteration and versions, ticket types/fields/colors, multi-assignee and employee assignment, employee UID/name/cross-role/step-assignee rules, employee migration and archival, shared tool library (non-callable drafts, publish/disable/revoke, per-employee and claim-token identity, panel and run audit, input/output contract), Host RPCs and permissions, templates, direct chats/meetings/autonomous wakes, client structure (27 tests), storage and real temporary-git parallel/integration/lease/budget tests.
+
+The shared tool library was added on 2027-01-01: SQLite schema v3 adds `team_tools` (immutable source/schema/metadata per `tool_id, version`), `team_tool_grants` (`employee_uid × tool_id`) and `team_tool_runs` (audit without raw input). `src/tool-library.mjs` validates JSON Schema input and runs single-file Node ESM in a child process with a minimal environment, 64KB stdout limit, 30s default timeout and bounded return data. PM and employee presets expose only `superteam_tools`; models have no publish, enable/disable or grant action. New Host endpoints and the Tools tab require a full DSH restart and have not yet been clicked through live after that restart.
 
 The current project and `mygame` were migrated on 2027-01-01 after full backups:
 

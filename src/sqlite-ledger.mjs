@@ -3,7 +3,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { TeamError } from './team-errors.mjs'
 
-export const LEDGER_SCHEMA_VERSION = 2
+export const LEDGER_SCHEMA_VERSION = 3
 const DATA_VERSIONS = new Map()
 
 export function ledgerDataVersion(root) {
@@ -129,6 +129,58 @@ CREATE TABLE IF NOT EXISTS employee_sessions (
   PRIMARY KEY (uid, session_id)
 );
 CREATE INDEX IF NOT EXISTS idx_employee_sessions_session ON employee_sessions(session_id);
+CREATE TABLE IF NOT EXISTS team_tools (
+  tool_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  input_schema TEXT NOT NULL,
+  risk TEXT NOT NULL,
+  timeout_ms INTEGER NOT NULL DEFAULT 30000,
+  source TEXT NOT NULL,
+  source_sha256 TEXT NOT NULL,
+  status TEXT NOT NULL,
+  proposed_by_uid TEXT,
+  proposed_by_name TEXT,
+  created_at TEXT,
+  updated_at TEXT,
+  published_at TEXT,
+  published_by_uid TEXT,
+  published_by_name TEXT,
+  PRIMARY KEY (tool_id, version)
+);
+CREATE INDEX IF NOT EXISTS idx_team_tools_status ON team_tools(status, tool_id);
+CREATE TABLE IF NOT EXISTS team_tool_grants (
+  tool_id TEXT NOT NULL,
+  employee_uid TEXT NOT NULL,
+  granted_by_uid TEXT,
+  granted_by_name TEXT,
+  granted_at TEXT,
+  PRIMARY KEY (tool_id, employee_uid)
+);
+CREATE INDEX IF NOT EXISTS idx_team_tool_grants_employee ON team_tool_grants(employee_uid, tool_id);
+CREATE TABLE IF NOT EXISTS team_tool_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tool_id TEXT NOT NULL,
+  version INTEGER,
+  employee_uid TEXT,
+  employee_name TEXT,
+  session_id TEXT,
+  task_id TEXT,
+  caller_kind TEXT,
+  status TEXT NOT NULL,
+  input_keys TEXT,
+  input_sha256 TEXT,
+  summary TEXT,
+  output TEXT,
+  artifacts TEXT,
+  error TEXT,
+  started_at TEXT,
+  finished_at TEXT,
+  duration_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_team_tool_runs_tool ON team_tool_runs(tool_id, id);
+CREATE INDEX IF NOT EXISTS idx_team_tool_runs_employee ON team_tool_runs(employee_uid, id);
 `
 
 function parseJson(text, code, message) {
@@ -163,6 +215,81 @@ function employeeFromRow(row, roles = []) {
     createdAt: row.created_at ?? null,
     updatedAt: row.updated_at ?? null,
   }
+}
+
+function toolVersionFromRow(row) {
+  if (!row) return null
+  return {
+    tool_id: row.tool_id,
+    version: row.version,
+    name: row.name,
+    description: row.description,
+    input_schema: parseJson(row.input_schema, 'TOOL_INVALID', `tool ${row.tool_id} v${row.version} input_schema is malformed`),
+    risk: row.risk,
+    timeout_ms: row.timeout_ms,
+    source: row.source,
+    source_sha256: row.source_sha256,
+    status: row.status,
+    proposed_by_uid: row.proposed_by_uid ?? null,
+    proposed_by_name: row.proposed_by_name ?? null,
+    created_at: row.created_at ?? null,
+    updated_at: row.updated_at ?? null,
+    published_at: row.published_at ?? null,
+    published_by_uid: row.published_by_uid ?? null,
+    published_by_name: row.published_by_name ?? null,
+  }
+}
+
+function toolGrantFromRow(row) {
+  return {
+    tool_id: row.tool_id,
+    employee_uid: row.employee_uid,
+    granted_by_uid: row.granted_by_uid ?? null,
+    granted_by_name: row.granted_by_name ?? null,
+    granted_at: row.granted_at ?? null,
+  }
+}
+
+function toolRunFromRow(row) {
+  if (!row) return null
+  const parse = (value, fallback) => {
+    if (!value) return fallback
+    try { return JSON.parse(value) } catch { return fallback }
+  }
+  return {
+    id: row.id,
+    tool_id: row.tool_id,
+    version: row.version ?? null,
+    employee_uid: row.employee_uid ?? null,
+    employee_name: row.employee_name ?? null,
+    session_id: row.session_id ?? null,
+    task_id: row.task_id ?? null,
+    caller_kind: row.caller_kind ?? null,
+    status: row.status,
+    input_keys: parse(row.input_keys, []),
+    input_sha256: row.input_sha256 ?? null,
+    summary: row.summary ?? null,
+    output: row.output ?? null,
+    artifacts: parse(row.artifacts, []),
+    error: row.error ?? null,
+    started_at: row.started_at ?? null,
+    finished_at: row.finished_at ?? null,
+    duration_ms: row.duration_ms ?? null,
+  }
+}
+
+function writeLedgerRow(db, table, values, { insertOnly = false, keyColumns = [] } = {}) {
+  const columns = Object.keys(values)
+  const placeholders = columns.map(() => '?').join(', ')
+  let sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`
+  if (!insertOnly && keyColumns.length > 0) {
+    const updates = columns
+      .filter(column => !keyColumns.includes(column))
+      .map(column => `${column} = excluded.${column}`)
+      .join(', ')
+    sql += ` ON CONFLICT(${keyColumns.join(', ')}) DO UPDATE SET ${updates}`
+  }
+  return db.prepare(sql).run(...columns.map(column => values[column]))
 }
 
 export class SqliteLedger {
@@ -577,5 +704,85 @@ export class SqliteLedger {
   async readEvents() {
     return this._withReadDb(db => db.prepare('SELECT data FROM events ORDER BY seq').all()
       .map(row => parseJson(row.data, 'LEDGER_INVALID', 'event data is malformed')), [])
+  }
+
+  async listToolVersions() {
+    return this._withReadDb(db => db.prepare('SELECT * FROM team_tools ORDER BY tool_id, version DESC').all()
+      .map(toolVersionFromRow), [])
+  }
+
+  async getToolVersion(toolId, version) {
+    return this._withReadDb(db => toolVersionFromRow(db.prepare('SELECT * FROM team_tools WHERE tool_id = ? AND version = ?').get(toolId, version)), null)
+  }
+
+  async saveToolVersion(tool, { insertOnly = false } = {}) {
+    const result = await this._writeTransaction(db => writeLedgerRow(db, 'team_tools', tool, {
+      insertOnly,
+      keyColumns: ['tool_id', 'version'],
+    }))
+    bumpDataVersion(this.root)
+    return tool
+  }
+
+  async deleteToolDraft(toolId, version) {
+    return this._withDb(db => db.prepare("DELETE FROM team_tools WHERE tool_id = ? AND version = ? AND status = 'draft'").run(toolId, version))
+  }
+
+  async publishToolVersion({ toolId, version, at, publishedByUid, publishedByName }) {
+    const result = await this._writeTransaction(db => {
+      db.prepare("UPDATE team_tools SET status = 'superseded', updated_at = ? WHERE tool_id = ? AND version <> ? AND status IN ('published', 'disabled')")
+        .run(at, toolId, version)
+      const changed = db.prepare("UPDATE team_tools SET status = 'published', published_at = ?, published_by_uid = ?, published_by_name = ?, updated_at = ? WHERE tool_id = ? AND version = ? AND status = 'draft'")
+        .run(at, publishedByUid, publishedByName, at, toolId, version)
+      return Number(changed.changes ?? 0)
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async setToolVersionStatus({ toolId, version, status, at }) {
+    const result = await this._writeTransaction(db => {
+      const changed = db.prepare('UPDATE team_tools SET status = ?, updated_at = ? WHERE tool_id = ? AND version = ?')
+        .run(status, at, toolId, version)
+      return Number(changed.changes ?? 0)
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async readToolGrants(toolId = null) {
+    return this._withReadDb(db => {
+      const rows = toolId
+        ? db.prepare('SELECT * FROM team_tool_grants WHERE tool_id = ? ORDER BY employee_uid').all(toolId)
+        : db.prepare('SELECT * FROM team_tool_grants ORDER BY tool_id, employee_uid').all()
+      return rows.map(toolGrantFromRow)
+    }, [])
+  }
+
+  async replaceToolGrants(toolId, grants) {
+    const result = await this._writeTransaction(db => {
+      db.prepare('DELETE FROM team_tool_grants WHERE tool_id = ?').run(toolId)
+      for (const grant of grants) {
+        writeLedgerRow(db, 'team_tool_grants', { tool_id: toolId, ...grant }, { insertOnly: true })
+      }
+      return db.prepare('SELECT * FROM team_tool_grants WHERE tool_id = ? ORDER BY employee_uid').all(toolId).map(toolGrantFromRow)
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async appendToolRun(run) {
+    const result = await this._withDb(db => writeLedgerRow(db, 'team_tool_runs', run, { insertOnly: true }))
+    bumpDataVersion(this.root)
+    return this.readToolRun(Number(result.lastInsertRowid))
+  }
+
+  async readToolRun(id) {
+    return this._withReadDb(db => toolRunFromRow(db.prepare('SELECT * FROM team_tool_runs WHERE id = ?').get(id)), null)
+  }
+
+  async readToolRuns(limit = 50) {
+    const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 200) : 50
+    return this._withReadDb(db => db.prepare('SELECT * FROM team_tool_runs ORDER BY id DESC LIMIT ?').all(safeLimit).map(toolRunFromRow), [])
   }
 }

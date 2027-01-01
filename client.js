@@ -626,6 +626,73 @@ window.__ModuleLoader__.load({
       effortCurrentUnavailable: '当前配置（该推理强度不可用）',
       currentConfigPending: '当前配置（待核对）',
       tabTemplates: '模板',
+      tabTools: '工具库',
+      toolsIntro: '员工共享工具库：员工只能看到并调用已发布且已授权给本人的工具；员工可提交草稿，只有你可以审核、编辑、发布、启停和按员工授权。',
+      toolsReadOnly: '只有主 PM 会话可以查看和管理共享工具库。',
+      toolsLoading: '正在读取工具库…',
+      toolsRefresh: '刷新工具库',
+      toolsUpload: '上传工具',
+      toolsDrafts: '待审核草稿',
+      toolsDraftsEmpty: '没有待审核草稿。',
+      toolsPublished: '已发布工具',
+      toolsNone: '还没有已发布工具。你可以上传一个，或让员工用 superteam_tools 提交草稿。',
+      toolsRuns: '运行记录',
+      toolsNoRuns: '还没有工具运行记录。',
+      toolsNewTitle: '上传 / 新建工具草稿',
+      toolsEditTitle: '编辑工具草稿',
+      toolsToolId: '工具 id',
+      toolsToolIdHelp: '小写字母开头，可含数字、_、-；建议发布前定好，避免改名造成混乱。',
+      toolsName: '名称',
+      toolsDescription: '说明（员工会看到）',
+      toolsRisk: '风险级别',
+      toolsRiskRead: '只读',
+      toolsRiskWrite: '可写入',
+      toolsTimeout: '超时（毫秒）',
+      toolsInputSchema: '输入 JSON Schema',
+      toolsSource: 'Node 脚本源码（单文件 ESM）',
+      toolsChooseFile: '从文件读取源码',
+      toolsScriptHint: '脚本从 stdin 读取 {"input": {...}, "context": {...}}，向 stdout 打印 {"summary": "...", "data": ..., "artifacts": [...]}；只能使用 Node 内置模块，单次输出不超过 64KB。',
+      toolsSaveDraft: '保存草稿',
+      toolsDraftBy: '提交人',
+      toolsHasPublished: '已有已发布版本；发布后将替换为新版本。',
+      toolsPublish: '发布',
+      toolsPublishConfirm: '确认发布',
+      toolsPublishWarn: '发布后，现有员工授权会立即作用于新版本。请确认源码、说明与输入 schema 都已经审核。',
+      toolsEditDraft: '编辑草稿',
+      toolsDeleteDraft: '删除草稿',
+      toolsDeleteConfirm: '确认删除草稿',
+      toolsDeleteWarn: '删除草稿不可恢复；已发布版本不受影响。',
+      toolsVersionLabel: '版本',
+      toolsStatusPublished: '已发布',
+      toolsStatusDisabled: '已禁用',
+      toolsDisable: '禁用',
+      toolsEnable: '启用',
+      toolsGrants: '授权员工',
+      toolsGrantsHelp: '勾选即保存；只有被授权的员工可以调用。新员工作用时立即生效，取消勾选立即收回。',
+      toolsNoGrants: '尚未授权任何员工。',
+      toolsViewSource: '查看源码',
+      toolsViewSchema: '查看输入 schema',
+      toolsRunSucceeded: '成功',
+      toolsRunFailed: '失败',
+      toolsRunDenied: '已拒绝',
+      toolsRunTimeout: '超时',
+      toolsRunSummary: '摘要',
+      toolsRunError: '错误',
+      toolsCaller: '调用者',
+      toolsDuration: '耗时',
+      toolsRunArtifacts: '产物',
+      toolsRunOutput: '输出预览',
+      toolsSavedNotice: '工具草稿已保存。',
+      toolsPublishedNotice: '工具已发布。',
+      toolsEnabledNotice: '工具已启用。',
+      toolsDisabledNotice: '工具已禁用。',
+      toolsDeletedNotice: '工具草稿已删除。',
+      toolsGrantsSavedNotice: '工具授权已更新。',
+      toolsInvalidToolId: '工具 id 需为小写字母开头，仅含小写字母、数字、_ 或 -。',
+      toolsMissingFields: '请填写工具 id、名称和说明。',
+      toolsInvalidSchema: '输入 schema 必须是有效的 JSON 对象。',
+      toolsSourceRequired: '请填写或读取 Node 脚本源码。',
+      toolsActionFailed: '工具库操作失败：',
       templatesTitle: '团队模板',
       templatesEmpty: '暂无模板',
       templatesIntro: '模板只决定岗位编制、职责和默认流程，不会新增 DSH 预设。套用后项目配置独立演化，之后改模板不会回写已套用的项目。',
@@ -1404,6 +1471,73 @@ window.__ModuleLoader__.load({
       effortCurrentUnavailable: 'current setting (effort unavailable)',
       currentConfigPending: 'current setting (pending verification)',
       tabTemplates: 'Templates',
+      tabTools: 'Tools',
+      toolsIntro: 'Shared team tool library: employees see and call only published tools granted to them. Employees may submit drafts; only you review, edit, publish, enable/disable and grant tools per employee.',
+      toolsReadOnly: 'Only the primary PM session can view and manage the shared tool library.',
+      toolsLoading: 'Reading the tool library…',
+      toolsRefresh: 'Refresh tools',
+      toolsUpload: 'Upload tool',
+      toolsDrafts: 'Drafts awaiting review',
+      toolsDraftsEmpty: 'No drafts.',
+      toolsPublished: 'Published tools',
+      toolsNone: 'No published tools yet. Upload one, or let an employee submit a draft with superteam_tools.',
+      toolsRuns: 'Run records',
+      toolsNoRuns: 'No tool runs yet.',
+      toolsNewTitle: 'Upload / create tool draft',
+      toolsEditTitle: 'Edit tool draft',
+      toolsToolId: 'Tool id',
+      toolsToolIdHelp: 'Start with a lowercase letter; use lowercase letters, digits, _ or -. Keep it stable after publishing.',
+      toolsName: 'Name',
+      toolsDescription: 'Description (shown to employees)',
+      toolsRisk: 'Risk level',
+      toolsRiskRead: 'Read-only',
+      toolsRiskWrite: 'Writes',
+      toolsTimeout: 'Timeout (ms)',
+      toolsInputSchema: 'Input JSON Schema',
+      toolsSource: 'Node script source (single-file ESM)',
+      toolsChooseFile: 'Read source from file',
+      toolsScriptHint: 'Reads {"input": {...}, "context": {...}} from stdin and prints {"summary": "...", "data": ..., "artifacts": [...]} to stdout. Node built-ins only; stdout must stay under 64KB.',
+      toolsSaveDraft: 'Save draft',
+      toolsDraftBy: 'Proposed by',
+      toolsHasPublished: 'A published version exists; publishing replaces it with this new version.',
+      toolsPublish: 'Publish',
+      toolsPublishConfirm: 'Confirm publish',
+      toolsPublishWarn: 'Existing employee grants immediately apply to the new version. Confirm you reviewed the source, description and input schema.',
+      toolsEditDraft: 'Edit draft',
+      toolsDeleteDraft: 'Delete draft',
+      toolsDeleteConfirm: 'Confirm delete draft',
+      toolsDeleteWarn: 'Deleting a draft is irreversible; published versions are not affected.',
+      toolsVersionLabel: 'Version',
+      toolsStatusPublished: 'Published',
+      toolsStatusDisabled: 'Disabled',
+      toolsDisable: 'Disable',
+      toolsEnable: 'Enable',
+      toolsGrants: 'Granted employees',
+      toolsGrantsHelp: 'Changes save immediately. Only granted employees can call this tool; unchecking revokes access immediately.',
+      toolsNoGrants: 'No employees are granted yet.',
+      toolsViewSource: 'View source',
+      toolsViewSchema: 'View input schema',
+      toolsRunSucceeded: 'Succeeded',
+      toolsRunFailed: 'Failed',
+      toolsRunDenied: 'Denied',
+      toolsRunTimeout: 'Timed out',
+      toolsRunSummary: 'Summary',
+      toolsRunError: 'Error',
+      toolsCaller: 'Caller',
+      toolsDuration: 'Duration',
+      toolsRunArtifacts: 'Artifacts',
+      toolsRunOutput: 'Output preview',
+      toolsSavedNotice: 'Tool draft saved.',
+      toolsPublishedNotice: 'Tool published.',
+      toolsEnabledNotice: 'Tool enabled.',
+      toolsDisabledNotice: 'Tool disabled.',
+      toolsDeletedNotice: 'Tool draft deleted.',
+      toolsGrantsSavedNotice: 'Tool grants updated.',
+      toolsInvalidToolId: 'Tool id must start with a lowercase letter and use only lowercase letters, digits, _ or -.',
+      toolsMissingFields: 'Enter a tool id, name and description.',
+      toolsInvalidSchema: 'Input schema must be a valid JSON object.',
+      toolsSourceRequired: 'Enter or load the Node script source.',
+      toolsActionFailed: 'Tool library action failed: ',
       templatesTitle: 'Team templates',
       templatesEmpty: 'No templates',
       templatesIntro: 'Templates define role rosters, charters, and default flows without adding DSH presets. A project gets its own copy when applied; later template edits do not rewrite it.',
@@ -2192,6 +2326,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
   .st-progress.is-active .st-progress-bar{width:100%;opacity:.5}
   .st-btn,.st-input,.st-trigger,.st-role-row,.st-tab,.st-progress-bar{transition:none}
 }
+.st-tool-section{display:flex;flex-direction:column;gap:10px}
+.st-tool-card{display:flex;flex-direction:column;gap:10px}
+.st-tool-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.st-tool-source{margin:0}
+.st-tool-source summary{cursor:pointer;font-size:12px;color:var(--st-sub);user-select:none}
+.st-tool-pre{margin:8px 0 0;max-height:260px;overflow:auto;padding:10px 12px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+.st-tool-grants{display:flex;flex-wrap:wrap;gap:8px 14px}
+.st-tool-grant{display:inline-flex;align-items:center;gap:6px;font-size:13px}
 `
 
     function Icon({ name, size = 16 }) {
@@ -2411,7 +2553,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
     function apply(ctx) {
       const fallbackText = (key) => zh[key] ?? en[key] ?? key
-      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'templates', 'watch']
+      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'tools', 'templates', 'watch']
       const DETAIL_TAB_IDS = ['overview', 'records', 'memory']
       const TICKET_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle', 'teal', 'violet']
       const TICKET_TYPE_DEFAULT_TONES = { feature: 'success', bug: 'error', task: 'accent', research: 'violet', chore: 'idle', epic: 'warn', incident: 'error' }
@@ -4211,6 +4353,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [templateNotice, setTemplateNotice] = React.useState('')
         const [templateActionError, setTemplateActionError] = React.useState('')
         const [showTemplateBeforeInit, setShowTemplateBeforeInit] = React.useState(false)
+        const [toolLibrary, setToolLibrary] = React.useState(null)
+        const [toolLibraryLoading, setToolLibraryLoading] = React.useState(false)
+        const [toolLibraryError, setToolLibraryError] = React.useState('')
+        const [toolForm, setToolForm] = React.useState(null)
+        const [toolFormError, setToolFormError] = React.useState('')
+        const [toolNotice, setToolNotice] = React.useState('')
+        const [toolActionError, setToolActionError] = React.useState('')
+        const [toolBusy, setToolBusy] = React.useState('')
+        const [toolConfirm, setToolConfirm] = React.useState(null)
 
         const uidRef = React.useRef(null)
         if (!uidRef.current) uidRef.current = `st-${Math.random().toString(36).slice(2, 10)}`
@@ -4500,6 +4651,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setRoleFormError('')
           focusAfterLoadMoreRef.current = null
           setTicketTaskId(null)
+          setToolLibrary(null)
+          setToolLibraryError('')
+          setToolForm(null)
+          setToolFormError('')
+          setToolNotice('')
+          setToolActionError('')
+          setToolBusy('')
+          setToolConfirm(null)
         }, [sessionId])
 
         React.useEffect(() => {
@@ -4752,6 +4911,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (ticketMove) return
           if (roleResetConfirm) {
             setRoleResetConfirm(null)
+            return
+          }
+          if (toolConfirm) {
+            setToolConfirm(null)
+            return
+          }
+          if (toolForm) {
+            setToolForm(null)
+            setToolFormError('')
             return
           }
           if (deleteConfirmRole) {
@@ -6630,6 +6798,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (!open || !data?.initialized || activeTab !== 'versions') return
           void loadVersions()
         }, [open, activeTab, data?.initialized, sessionId])
+
+        React.useEffect(() => {
+          if (!open || !data?.initialized || activeTab !== 'tools' || !canWrite) return
+          if (toolLibrary) return
+          void loadToolLibrary()
+        }, [open, activeTab, data?.initialized, sessionId, canWrite, toolLibrary])
 
         React.useEffect(() => {
           if (activeTab !== 'versions') return
@@ -8691,6 +8865,177 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTemplateRoleError('')
         }
 
+        async function loadToolLibrary(force = false) {
+          if (!sessionId || toolLibraryLoading && !force) return
+          const requestSession = sessionId
+          setToolLibraryLoading(true)
+          setToolLibraryError('')
+          try {
+            const result = await call('getToolLibrary', { sessionId })
+            if (currentSessionRef.current === requestSession) setToolLibrary(result)
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setToolLibraryError(`${t('toolsActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setToolLibraryLoading(false)
+          }
+        }
+
+        function newToolForm() {
+          setToolNotice('')
+          setToolActionError('')
+          setToolConfirm(null)
+          setToolFormError('')
+          setToolForm({
+            originalId: null,
+            tool_id: '',
+            name: '',
+            description: '',
+            risk: 'read',
+            timeout_ms: 30000,
+            input_schema_text: JSON.stringify({ type: 'object', properties: {}, required: [], additionalProperties: false }, null, 2),
+            source: '',
+          })
+        }
+
+        function editToolDraft(draft) {
+          setToolNotice('')
+          setToolActionError('')
+          setToolConfirm(null)
+          setToolFormError('')
+          setToolForm({
+            originalId: draft.tool_id,
+            tool_id: draft.tool_id,
+            name: draft.name ?? '',
+            description: draft.description ?? '',
+            risk: draft.risk ?? 'read',
+            timeout_ms: draft.timeout_ms ?? 30000,
+            input_schema_text: JSON.stringify(draft.input_schema ?? { type: 'object', properties: {} }, null, 2),
+            source: draft.source ?? '',
+          })
+        }
+
+        function updateToolFormField(key, value) {
+          setToolForm(previous => previous ? { ...previous, [key]: value } : previous)
+          setToolFormError('')
+        }
+
+        async function readToolSourceFile(event) {
+          const file = event?.target?.files?.[0]
+          if (!file) return
+          if (file.size > 200000) {
+            setToolFormError(t('toolsActionFailed') + '200000 bytes max')
+            return
+          }
+          try {
+            const text = await file.text()
+            setToolForm(previous => {
+              if (!previous) return previous
+              const base = file.name.replace(/\.[^.]+$/, '')
+              const slug = base.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^[^a-z]+/, '').slice(0, 48)
+              return {
+                ...previous,
+                source: text,
+                name: previous.name || base.slice(0, 80),
+                tool_id: previous.tool_id || slug,
+              }
+            })
+            setToolFormError('')
+          } catch (err) {
+            setToolFormError(t('toolsActionFailed') + (err instanceof Error ? err.message : String(err)))
+          }
+        }
+
+        async function saveToolForm() {
+          if (!sessionId || !toolForm || toolBusy) return
+          const toolId = toolForm.tool_id.trim()
+          const name = toolForm.name.trim()
+          const description = toolForm.description.trim()
+          const timeoutMs = Number(toolForm.timeout_ms)
+          if (!/^[a-z][a-z0-9_-]{0,47}$/.test(toolId)) {
+            setToolFormError(t('toolsInvalidToolId'))
+            return
+          }
+          if (!name || !description) {
+            setToolFormError(t('toolsMissingFields'))
+            return
+          }
+          if (!toolForm.source.trim()) {
+            setToolFormError(t('toolsSourceRequired'))
+            return
+          }
+          if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 300000) {
+            setToolFormError(t('toolsActionFailed') + 'timeout_ms 1000-300000')
+            return
+          }
+          let schema
+          try {
+            schema = JSON.parse(toolForm.input_schema_text)
+            if (!schema || typeof schema !== 'object' || Array.isArray(schema)) throw new Error('not an object')
+          } catch {
+            setToolFormError(t('toolsInvalidSchema'))
+            return
+          }
+          setToolBusy('save')
+          setToolFormError('')
+          setToolActionError('')
+          setToolNotice('')
+          const requestSession = sessionId
+          try {
+            const result = await call('saveToolDraft', {
+              sessionId,
+              tool_id: toolId,
+              name,
+              description,
+              risk: toolForm.risk === 'write' ? 'write' : 'read',
+              timeout_ms: timeoutMs,
+              input_schema: schema,
+              source: toolForm.source,
+            })
+            if (currentSessionRef.current !== requestSession) return
+            if (result?.tool_library) setToolLibrary(result.tool_library)
+            setToolForm(null)
+            setToolNotice(t('toolsSavedNotice'))
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setToolFormError(t('toolsActionFailed') + friendlyHostError(err instanceof Error ? err.message : String(err), t))
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setToolBusy('')
+          }
+        }
+
+        async function runToolAction(busyKey, endpoint, payload, noticeKey) {
+          if (!sessionId || toolBusy) return
+          setToolBusy(busyKey)
+          setToolActionError('')
+          setToolNotice('')
+          const requestSession = sessionId
+          try {
+            const result = await call(endpoint, { sessionId, ...payload })
+            if (currentSessionRef.current !== requestSession) return
+            if (result?.tool_library) setToolLibrary(result.tool_library)
+            setToolConfirm(null)
+            setToolNotice(t(noticeKey))
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setToolActionError(`${t('toolsActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setToolBusy('')
+          }
+        }
+
+        async function toggleToolGrant(tool, employeeUid, checked) {
+          if (!sessionId || toolBusy) return
+          const current = Array.isArray(tool.granted_employee_uids) ? tool.granted_employee_uids : []
+          const next = checked
+            ? [...new Set([...current, employeeUid])]
+            : current.filter(uid => uid !== employeeUid)
+          await runToolAction('grant', 'setToolGrants', { tool_id: tool.tool_id, employee_uids: next }, 'toolsGrantsSavedNotice')
+        }
+
         async function loadTemplates() {
           const requestId = ++templateLoadRequestRef.current
           setTemplatesLoading(true)
@@ -9569,9 +9914,196 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           return items
         }
 
+        function toolRiskBadge(risk) {
+          return h(Badge, { tone: risk === 'write' ? 'warn' : 'success' }, risk === 'write' ? t('toolsRiskWrite') : t('toolsRiskRead'))
+        }
+
+        function renderToolForm() {
+          const editing = Boolean(toolForm.originalId)
+          return h('section', { key: 'tool-form', className: 'st-card st-tool-card', 'aria-label': editing ? t('toolsEditTitle') : t('toolsNewTitle') },
+            h('div', { className: 'st-card-head' },
+              h('h3', { className: 'st-card-title' }, h(Icon, { name: 'folder', size: 16 }), editing ? t('toolsEditTitle') : t('toolsNewTitle'))),
+            h('div', { className: 'st-form-grid' },
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('toolsToolId')),
+                h('input', { type: 'text', className: 'st-input', value: toolForm.tool_id, readOnly: editing, disabled: editing, maxLength: 48, onChange: (event) => updateToolFormField('tool_id', event.target.value) }),
+                h('span', { className: 'st-help' }, t('toolsToolIdHelp'))),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('toolsName')),
+                h('input', { type: 'text', className: 'st-input', value: toolForm.name, maxLength: 80, onChange: (event) => updateToolFormField('name', event.target.value) })),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('toolsRisk')),
+                h('select', { className: 'st-input st-select', value: toolForm.risk, onChange: (event) => updateToolFormField('risk', event.target.value) },
+                  h('option', { value: 'read' }, t('toolsRiskRead')),
+                  h('option', { value: 'write' }, t('toolsRiskWrite')))),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('toolsTimeout')),
+                h('input', { type: 'number', className: 'st-input', min: 1000, max: 300000, step: 1000, value: toolForm.timeout_ms, onChange: (event) => updateToolFormField('timeout_ms', event.target.value) })),
+              h('label', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('toolsDescription')),
+                h('textarea', { className: 'st-input', rows: 3, value: toolForm.description, onChange: (event) => updateToolFormField('description', event.target.value) })),
+              h('label', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('toolsInputSchema')),
+                h('textarea', { className: 'st-input', rows: 7, spellCheck: false, value: toolForm.input_schema_text, onChange: (event) => updateToolFormField('input_schema_text', event.target.value) })),
+              h('label', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('toolsSource')),
+                h('textarea', { className: 'st-input', rows: 10, spellCheck: false, value: toolForm.source, onChange: (event) => updateToolFormField('source', event.target.value) }),
+                h('span', { className: 'st-help' }, t('toolsScriptHint'))),
+              h('label', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('toolsChooseFile')),
+                h('input', { type: 'file', accept: '.mjs,.js,.txt', onChange: (event) => { void readToolSourceFile(event) } }))),
+            toolFormError ? h('div', { className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, toolFormError)) : null,
+            h('div', { className: 'st-form-actions' },
+              h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void saveToolForm() }, disabled: Boolean(toolBusy) }, toolBusy === 'save' ? t('saving') : t('toolsSaveDraft')),
+              h('button', { type: 'button', className: 'st-btn st-btn--secondary', onClick: () => { setToolForm(null); setToolFormError('') }, disabled: Boolean(toolBusy) }, t('cancel'))))
+        }
+
+        function renderToolConfirm() {
+          const isPublish = toolConfirm.type === 'publish'
+          return h('div', { key: 'tool-confirm', className: 'st-card st-tool-card', role: 'alertdialog', 'aria-label': isPublish ? t('toolsPublishConfirm') : t('toolsDeleteConfirm') },
+            h('p', { className: 'st-muted' }, isPublish ? t('toolsPublishWarn') : t('toolsDeleteWarn')),
+            h('div', { className: 'st-form-actions' },
+              h('button', {
+                type: 'button',
+                className: isPublish ? 'st-btn st-btn--primary' : 'st-btn st-btn--danger',
+                disabled: Boolean(toolBusy),
+                onClick: () => {
+                  if (isPublish) void runToolAction('publish', 'publishToolDraft', { tool_id: toolConfirm.tool_id }, 'toolsPublishedNotice')
+                  else void runToolAction('delete', 'deleteToolDraft', { tool_id: toolConfirm.tool_id }, 'toolsDeletedNotice')
+                },
+              }, isPublish ? t('toolsPublishConfirm') : t('toolsDeleteConfirm')),
+              h('button', { type: 'button', className: 'st-btn st-btn--secondary', onClick: () => setToolConfirm(null), disabled: Boolean(toolBusy) }, t('cancel'))))
+        }
+
+        function renderToolGrants(tool, employees) {
+          const granted = Array.isArray(tool.granted_employee_uids) ? tool.granted_employee_uids : []
+          return h('div', { className: 'st-tool-grants' },
+            ...employees.map(employee => h('label', { key: `${tool.tool_id}-${employee.uid}`, className: 'st-check st-tool-grant' },
+              h('input', {
+                type: 'checkbox',
+                checked: granted.includes(employee.uid),
+                disabled: Boolean(toolBusy),
+                onChange: (event) => { void toggleToolGrant(tool, employee.uid, event.target.checked) },
+              }),
+              h('span', {}, `${employee.name} ${employee.uid}${employee.enabled === false ? ` (${t('employeeDisabled')})` : ''}`))))
+        }
+
+        function renderTools() {
+          if (!canWrite) {
+            return [
+              banner('neutral', 'shield', readOnlyText(canAdopt, true), 'readonly'),
+              h('div', { key: 'tools-readonly', className: 'st-card' }, h('p', { className: 'st-muted' }, t('toolsReadOnly'))),
+            ]
+          }
+          const lib = toolLibrary
+          const drafts = lib?.drafts ?? []
+          const tools = lib?.tools ?? []
+          const runs = lib?.runs ?? []
+          const employees = lib?.employees ?? []
+          const children = [
+            h('div', { key: 'tools-head', className: 'st-section-head' },
+              h('div', {},
+                h('h3', { className: 'st-section-title' }, h(Icon, { name: 'folder', size: 16 }), t('tabTools')),
+                h('p', { className: 'st-section-desc' }, t('toolsIntro'))),
+              h('div', { className: 'st-card-actions' },
+                h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => { void loadToolLibrary(true) }, disabled: Boolean(toolBusy) || toolLibraryLoading },
+                  h(Icon, { name: 'refresh', size: 14 }), toolLibraryLoading ? t('refreshing') : t('toolsRefresh')),
+                h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: newToolForm, disabled: Boolean(toolBusy) || Boolean(toolForm) },
+                  h(Icon, { name: 'plus', size: 14 }), t('toolsUpload')))),
+          ]
+          if (toolNotice) children.push(h('p', { key: 'tool-notice', className: 'st-muted', role: 'status' }, toolNotice))
+          if (toolActionError) children.push(h('div', { key: 'tool-action-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, toolActionError)))
+          if (toolLibraryError) children.push(h('div', { key: 'tool-load-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, toolLibraryError)))
+          if (toolConfirm) children.push(renderToolConfirm())
+          if (toolForm) children.push(renderToolForm())
+          if (toolLibraryLoading && !lib) children.push(h('p', { key: 'tools-loading', className: 'st-muted' }, t('toolsLoading')))
+          if (!lib && !toolLibraryLoading) return children
+
+          children.push(h('section', { key: 'tools-drafts', className: 'st-tool-section' },
+            h('h4', { className: 'st-section-title' }, t('toolsDrafts')),
+            drafts.length === 0
+              ? h('p', { className: 'st-muted' }, t('toolsDraftsEmpty'))
+              : drafts.map(draft => h('div', { key: `tool-draft-${draft.tool_id}-${draft.version}`, className: 'st-card st-tool-card' },
+                  h('div', { className: 'st-card-head' },
+                    h('div', { className: 'st-tool-meta' },
+                      h('h3', { className: 'st-card-title' }, draft.name),
+                      h('span', { className: 'st-id' }, `${draft.tool_id}@v${draft.version}`),
+                      toolRiskBadge(draft.risk)),
+                    h(Badge, { tone: 'warn' }, t('toolsDrafts'))),
+                  h('p', { className: 'st-muted' }, draft.description),
+                  h('div', { className: 'st-tool-meta' },
+                    h('span', { className: 'st-muted' }, `${t('toolsDraftBy')}: ${draft.proposed_by_name ?? '-'} (${draft.proposed_by_uid ?? '-'})`),
+                    draft.has_published ? h('span', { className: 'st-muted' }, t('toolsHasPublished')) : null),
+                  h('details', { className: 'st-tool-source' }, h('summary', {}, t('toolsViewSource')), h('pre', { className: 'st-tool-pre' }, draft.source)),
+                  h('details', { className: 'st-tool-source' }, h('summary', {}, t('toolsViewSchema')), h('pre', { className: 'st-tool-pre' }, JSON.stringify(draft.input_schema, null, 2))),
+                  h('div', { className: 'st-form-actions' },
+                    h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: () => { setToolActionError(''); setToolConfirm({ type: 'publish', tool_id: draft.tool_id }) }, disabled: Boolean(toolBusy) }, t('toolsPublish')),
+                    h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => editToolDraft(draft), disabled: Boolean(toolBusy) }, t('toolsEditDraft')),
+                    h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { setToolActionError(''); setToolConfirm({ type: 'delete', tool_id: draft.tool_id }) }, disabled: Boolean(toolBusy) }, t('toolsDeleteDraft')))))))
+
+          children.push(h('section', { key: 'tools-published', className: 'st-tool-section' },
+            h('h4', { className: 'st-section-title' }, t('toolsPublished')),
+            tools.length === 0
+              ? h('p', { className: 'st-muted' }, t('toolsNone'))
+              : tools.map(tool => {
+                  const disabled = tool.status === 'disabled'
+                  return h('div', { key: `tool-${tool.tool_id}`, className: 'st-card st-tool-card' },
+                    h('div', { className: 'st-card-head' },
+                      h('div', { className: 'st-tool-meta' },
+                        h('h3', { className: 'st-card-title' }, tool.name),
+                        h('span', { className: 'st-id' }, `${tool.tool_id}@v${tool.version}`),
+                        toolRiskBadge(tool.risk)),
+                      h('div', { className: 'st-tool-meta' },
+                        h(Badge, { tone: disabled ? 'neutral' : 'success' }, disabled ? t('toolsStatusDisabled') : t('toolsStatusPublished')),
+                        h('button', {
+                          type: 'button',
+                          className: `st-btn st-btn--sm ${disabled ? 'st-btn--secondary' : 'st-btn--danger-ghost'}`,
+                          disabled: Boolean(toolBusy),
+                          onClick: () => { void runToolAction('status', 'setToolEnabled', { tool_id: tool.tool_id, enabled: disabled }, disabled ? 'toolsEnabledNotice' : 'toolsDisabledNotice') },
+                        }, disabled ? t('toolsEnable') : t('toolsDisable')))),
+                    h('p', { className: 'st-muted' }, tool.description),
+                    h('div', { className: 'st-tool-meta' },
+                      h('span', { className: 'st-muted' }, `${t('toolsVersionLabel')} v${tool.version}`),
+                      h('span', { className: 'st-muted' }, `${tool.timeout_ms} ms`),
+                      tool.published_by_name ? h('span', { className: 'st-muted' }, `${t('toolsDraftBy')}: ${tool.published_by_name}`) : null),
+                    h('details', { className: 'st-tool-source' }, h('summary', {}, t('toolsViewSource')), h('pre', { className: 'st-tool-pre' }, tool.source)),
+                    h('details', { className: 'st-tool-source' }, h('summary', {}, t('toolsViewSchema')), h('pre', { className: 'st-tool-pre' }, JSON.stringify(tool.input_schema, null, 2))),
+                    h('div', { className: 'st-field st-field--full' },
+                      h('span', { className: 'st-label' }, t('toolsGrants')),
+                      h('span', { className: 'st-help' }, t('toolsGrantsHelp')),
+                      employees.length === 0
+                        ? h('p', { className: 'st-muted' }, t('toolsNoGrants'))
+                        : renderToolGrants(tool, employees)))
+                })))
+
+          children.push(h('section', { key: 'tools-runs', className: 'st-tool-section' },
+            h('h4', { className: 'st-section-title' }, t('toolsRuns')),
+            runs.length === 0
+              ? h('p', { className: 'st-muted' }, t('toolsNoRuns'))
+              : runs.map(run => {
+                  const tone = run.status === 'succeeded' ? 'success' : run.status === 'denied' ? 'warn' : 'error'
+                  const label = run.status === 'succeeded' ? t('toolsRunSucceeded')
+                    : run.status === 'denied' ? t('toolsRunDenied')
+                      : run.status === 'timeout' ? t('toolsRunTimeout') : t('toolsRunFailed')
+                  return h('div', { key: `tool-run-${run.id}`, className: 'st-card st-tool-card' },
+                    h('div', { className: 'st-card-head' },
+                      h('h3', { className: 'st-card-title' }, `#${run.id} ${run.tool_id}@v${run.version ?? '-'}`),
+                      h(Badge, { tone }, label)),
+                    h('div', { className: 'st-tool-meta' },
+                      h('span', { className: 'st-muted' }, `${t('toolsCaller')}: ${run.employee_name ?? '-'} ${run.employee_uid ?? ''}${run.task_id ? ` · ${run.task_id}` : ''}`),
+                      run.duration_ms !== null && run.duration_ms !== undefined ? h('span', { className: 'st-muted' }, `${t('toolsDuration')}: ${formatDurationMs(run.duration_ms)}`) : null),
+                    run.summary ? h('p', { className: 'st-muted' }, `${t('toolsRunSummary')}: ${run.summary}`) : null,
+                    run.error ? h('div', { className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, run.error)) : null,
+                    run.output_preview ? h('details', { className: 'st-tool-source' }, h('summary', {}, t('toolsRunOutput')), h('pre', { className: 'st-tool-pre' }, run.output_preview)) : null,
+                    (run.artifacts ?? []).length > 0 ? h('div', { className: 'st-tool-meta' }, h('span', { className: 'st-muted' }, `${t('toolsRunArtifacts')}: ${run.artifacts.join(', ')}`)) : null)
+                })))
+          return children
+        }
+
         function renderMainTabContent(tabId) {
           if (tabId === 'overview') return renderOverview()
           if (tabId === 'team') return renderTeam()
+          if (tabId === 'tools') return renderTools()
           if (tabId === 'templates') return renderTemplatesTab()
           if (tabId === 'watch') return renderWatch()
           if (tabId === 'versions') return renderVersions()
@@ -9650,6 +10182,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               setTemplateActionError('')
             }
             void load()
+            if (activeTab === 'tools') void loadToolLibrary(true)
           }
         }
 
@@ -9767,6 +10300,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           ['versions', t('tabVersions'), Array.isArray(versionsData?.versions) ? versionsData.versions.length : null,
             data?.iteration?.state === 'active' ? 'success' : data?.iteration?.state === 'paused' ? 'warn' : null],
           ['team', t('tabTeam'), (data?.employees ?? []).length, null],
+          ['tools', t('tabTools'), toolLibrary ? (toolLibrary.tools ?? []).length : null, (toolLibrary?.drafts ?? []).length > 0 ? 'warn' : null],
           ['templates', t('tabTemplates'), templates ? templates.length : null, null],
           ['watch', t('tabWatch'), null, tickDotTone],
         ]

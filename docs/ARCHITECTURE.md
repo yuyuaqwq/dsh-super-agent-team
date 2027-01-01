@@ -20,6 +20,7 @@
 - `superteam_memory`（按 `employee_uid`；省略即主 PM 员工）
 - `superteam_role_config`（只管岗位能力：name / assignable）
 - `superteam_employees`（list / set / set_primary_pm；UID、唯一姓名、跨岗位 roles、职责、模型、唤醒、启用）
+- `superteam_tools`（list / describe / call / propose；见 §6.1）
 - `superteam_ticket` / `superteam_ticket_fields` / `superteam_ticket_types` / `superteam_version`
 - `superteam_autonomy` / `superteam_team_settings` / `superteam_team_template` / `superteam_tick` / `superteam_adopt_session`
 
@@ -32,6 +33,7 @@
 - `superteam_employee_chat`：按会话绑定的员工 UID 读取员工身份、职责、私有记忆、近期记录、活动与未读留言；`remember` / `replace_memory` 只写本人记忆。
 - `superteam_employee_work`：仅正式绑定了员工直聊且该员工开启 wake 的席位使用；`claim` 只领取该员工有资格、且未被指派给别人的当前步骤，`complete` 只接受本人 seat claim 的 token/revision。
 - `superteam_ticket_submit`：以绑定员工身份提交工单；reporter 固定为该员工 UID，流程来自项目工单类型。
+- `superteam_tools`：在直聊/自主席位按绑定员工、在任务执行模式按 `claim_token` 识别员工；只能看到并调用已发布且授权给该员工的工具，可提交工具草稿，不能发布或授权。
 
 ## 3. 工单状态机与数据
 
@@ -89,18 +91,27 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 
 ## 6. 存储与账本
 
-- SQLite 文件 `.super-team/ledger.sqlite`（WAL）。表：`tasks`、`task_history`、`task_comments`、`versions`、`events`、`employees`、`employee_roles`、`employee_memory`、`employee_memory_history`、`employee_chats`、`employee_inbox`、`employee_sessions`、`ledger_meta`。
+- SQLite 文件 `.super-team/ledger.sqlite`（WAL）。表：`tasks`、`task_history`、`task_comments`、`versions`、`events`、`employees`、`employee_roles`、`employee_memory`、`employee_memory_history`、`employee_chats`、`employee_inbox`、`employee_sessions`、`team_tools`、`team_tool_grants`、`team_tool_runs`、`ledger_meta`。
 - 任务与历史在 `BEGIN IMMEDIATE` 事务中提交；任务列表/状态缓存按账本数据版本失效。详见 [STORAGE.md](STORAGE.md)。
 - `config.json`（项目设置、岗位能力、ticket_types、iteration 策略）、`task-views.json`、`ticket-fields.json`、`office.json`、`iteration/state.json` 仍是文件；`office.json` 含 `pmEmployeeUid`。
 - 交付报告、handoff、meeting 记录、worktree 和 `versions/Vxxxx/release.md` 保持文件形态。
 - `BOARD.md` 仍是生成物；每次保存重写，任务量大时应改为按需/防抖生成。
+
+### 6.1 共享工具库
+
+- **分层**：`team_tools` 是版本化工具包（单文件 Node ESM 源码 + 输入 JSON Schema + 说明 + 风险级别 + 超时 + 源码哈希）；`team_tool_grants` 是 `员工 UID × tool_id` 授权；`team_tool_runs` 是调用审计。工具与授权都属于项目，不跨项目共享。
+- **生命周期**：员工可用 `superteam_tools(action="propose")` 提交或更新自己的草稿，主 PM 员工可维护任意草稿；草稿不能调用。只有用户在主 PM 面板可以编辑任意草稿、发布、禁用/启用、删除草稿，以及逐员工授权或撤销；模型侧没有任何发布或授权动作。发布新版本会替代旧 `published`/`disabled` 版本（旧版本标为 `superseded`），已有授权立即作用于新版本，因此面板在发布前二次确认。
+- **模型入口**：PM 与员工预设都只注册 `superteam_tools`（`list` / `describe` / `call` / `propose`）。`list` 只返回当前调用员工已发布且被授权的工具（description 截断）；`describe` 才返回完整说明、输入 schema 和 stdin/stdout 契约；`call` 校验输入、执行并返回有界 `summary` / `data` / `artifacts` / `run_id`；`propose` 只写草稿。没有授权、停用或未发布的工具在 `call` 时分别以 `TOOL_NOT_GRANTED`、`TOOL_DISABLED`、`TOOL_NOT_PUBLISHED` 拒绝并记录 `denied` 运行。
+- **身份解析**：`TeamStore._resolveTeamToolCallerUnsafe` 在任务状态里用 `claim_token` 匹配 active work claim 的员工（`task-worker`）；否则用主 PM 会话绑定（`pm`）；否则用 `employee_chats` 中的会话绑定（`direct-chat`）。`claim_token` 与直聊绑定属于不同员工时报 `TOOL_CALLER_MISMATCH`。自主席位使用直聊绑定，PM 不占用员工直聊。
+- **执行**：`src/tool-library.mjs` 校验 schema 和输入，把源码写到系统临时目录并以 `node` 子进程执行，工作目录是项目根目录；只继承 PATH/SystemRoot/TEMP 等白名单环境变量，不继承密钥。stdout 上限 64KB、stderr 上限 8KB、超时默认 30 秒（1–300 秒可配），要求 stdout 是一个 JSON `{summary, data?, artifacts?}`。数据超过 6000 字符时只返回截断摘录，完整 stdout 留在运行记录里（面板预览前 2000 字符）。工具调用不在状态锁内执行，运行结束后再写审计。
+- **安全边界**：工具库控制“员工能否调用某工具”并隔离执行环境，但不能阻止已发布脚本以 Host 用户权限读写项目目录；发布前的人工审核是核心闸门。项目凭据不要放在 agent 可读环境；需要更强边界时使用独立运行器和独立凭据。
 
 ## 7. 与 DSH 平台能力的对接
 
 - **子代理**：PM 预设不挂内置 `subagent`；插件注册同名工具有限入口，按 claim 和员工模型配置创建 worker，并记录 dispatchedAt、worker session 与员工会话归属。
 - **完成通知**：DSH 子代理运行时通知 PM；PM 解析后 complete，不轮询 worker。
 - **Session/标题**：`office.pmSessionId` 绑定主 PM；员工直聊在 `superteam-worker` preset 下运行，并由 Host 注入【员工直聊绑定】。员工直聊会话标题来自员工姓名 + 岗位 + 项目名。
-- **Web 面板**：`client.js` 注册 composer dock、sidebar 入口和全局 `main` 页面。面板包含无障碍键盘操作、移动端适配、主题 token；全局页按 workspace 只读展示项目、岗位分组员工、工单、版本和模板。员工管理在项目会话面板中完成。
+- **Web 面板**：`client.js` 注册 composer dock、sidebar 入口和全局 `main` 页面。面板包含无障碍键盘操作、移动端适配、主题 token，包含概况/工单/版本/团队/工具库/模板/值班；工具库页支持上传或编辑草稿、查看源码与 schema、发布前二次确认、启用/禁用、按员工勾选授权、查看最近 50 条运行记录。全局页按 workspace 只读展示项目、岗位分组员工、工单、版本和模板；只有主 PM 会话可以管理工具库。员工管理在项目会话面板中完成。
 - **会议**：`startEmployeeMeeting` 接受员工 UID 列表（2–5 名），为每名员工创建临时代表，使用其职责、记忆和模型；可选中强制中断在岗工作（单独确认）。记录写入 `.super-team/meetings/`。
 - **定时**：`superteam_tick` 管理主 PM 的唯一长期调度；员工自主 wake 是 Host 侧对空闲员工直聊席位的条件唤醒，不用 DSH schedule 创建重复任务。
 
@@ -111,10 +122,11 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 - 集成/并行仍按 worktree、write_scopes、serial roles 和 integration_command 执行；冲突/主工作区脏进入 needs_human。
 - 未获用户明确批准，不得 push、部署、重发布、重启生产、删除生产数据、花钱、修改凭据/密钥、绕过测试或改冻结验收。
 - 不读取或泄漏其他员工/主 PM 的私有记忆；不把密钥、隐私原文或隐藏推理写入记忆。
+- 共享工具默认零授权；模型侧没有发布、启用/禁用、删除草稿或授权动作。工具运行前校验员工绑定/claim token、授权、发布状态和输入 schema；脚本不继承密钥环境变量，输出有上限，审计不保存输入原文。
 
 ## 9. 验证与测试
 
-当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/留言队列/自主 wake、Host 上下文注入与模型应用、会议、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移。当前 result 见 README 变更记录。
+当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/留言队列/自主 wake、Host 上下文注入与模型应用、会议、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、共享工具库（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）。当前 result 见 README 变更记录。
 
 ## 10. 二次开发指引
 
@@ -123,3 +135,4 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 - 修改员工迁移：`src/employee-migration.mjs`、`src/sqlite-migration.mjs`；任何新字段都要在当前项目与 `mygame` 的迁移脚本中补齐并加回归测试。
 - 修改模板：`src/team-templates.mjs`（模板只定义岗位能力、默认流程和默认员工种子；套用不改已有员工职责/模型/记忆）。
 - 修改 worker 直聊/自主工作：`worker.js` 与 `index.js` 的注入/会话修复/唤醒扫描；不要恢复岗位级记忆、岗位级直聊或单岗位限制。
+- 修改共享工具库：`src/tool-library.mjs`（schema/输入校验、受限执行器）、`src/sqlite-ledger.mjs`（`team_tools` / `team_tool_grants` / `team_tool_runs`）、`src/team-store.mjs`（`_resolveTeamToolCallerUnsafe`、`teamTools`、`invokeTeamTool`、面板 `*Tool*` 方法）、`index.js`（工具库 RPC）与 `client.js`（工具库页）。模型侧只有 list/describe/call/propose；不要把发布或授权暴露给 PM/员工工具。SQL 写入占位符很多时用动态生成或命名参数，避免连续长串 `?, ?, ...` 触发 DeepSeek 上游 repetition 检测。

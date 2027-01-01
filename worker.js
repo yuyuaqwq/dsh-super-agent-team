@@ -239,4 +239,38 @@ export function apply(ctx) {
     },
   }
   ctx.effect(() => ctx.tools.register(submitTool))
+
+  const teamToolsTool = {
+    name: 'superteam_tools',
+    description: 'Use the project shared tool library as this employee. In a bound direct chat or autonomous seat the employee identity comes from the chat binding. A PM-dispatched task worker must pass claim_token equal to the Task token in its work packet. Only tools published by the user AND granted to this employee are visible/callable. action="list" returns compact granted tools; action="describe" gives full instructions and input schema; action="call" runs a granted tool with a JSON input object and returns a bounded summary/data plus run_id; action="propose" submits or updates a draft single-file Node ESM script for user review (source or project-relative entry_path). Drafts are NOT executable; only the human user publishes, disables and grants tools in the Superteam panel. Never invent permissions, pass another employee\'s token, or bypass TOOL_NOT_GRANTED.',
+    parameters: objectSchema({
+      action: { type: 'string', enum: ['list', 'describe', 'call', 'propose'], description: 'list = granted tools; describe = full schema and contract; call = invoke with input; propose = submit a draft for user review.' },
+      tool_id: { type: 'string', description: 'Tool key for describe/call/propose (lowercase letters, digits, underscore, hyphen; max 48).' },
+      input: { type: 'object', additionalProperties: true, description: 'For action=call: JSON input object matching the tool input_schema.' },
+      claim_token: { type: 'string', description: 'Only for a PM-dispatched task worker: the Task token from the work packet. Omit in direct chat or an autonomous seat.' },
+      name: { type: 'string', description: 'For action=propose: short display name (max 80 chars).' },
+      description: { type: 'string', description: 'For action=propose: what the tool does, when to use it and its output contract (max 4000 chars). Keep it concise.' },
+      risk: { type: 'string', enum: ['read', 'write'], description: 'For action=propose: read = no side effects; write = may change project data or external state.' },
+      timeout_ms: { type: 'integer', minimum: 1000, maximum: 300000, description: 'For action=propose: execution timeout in milliseconds; default 30000.' },
+      input_schema: { type: 'object', additionalProperties: true, description: 'For action=propose: JSON Schema object with type "object" describing input fields.' },
+      source: { type: 'string', description: 'For action=propose: complete single-file Node ESM script source. Use Node built-ins only. Read stdin JSON {input, context}; print one JSON object {summary, data?, artifacts?}.' },
+      entry_path: { type: 'string', description: 'For action=propose: alternative to source; path to a script file inside the project workspace. The file is snapshotted into the draft.' },
+    }, ['action']),
+    output: toolOutput(),
+    async execute(args, exec) {
+      try {
+        const agent = exec.agent
+        if (!agent) throw new Error('superteam_tools requires an agent context')
+        const root = await resolveProjectRoot(ctx, agent, exec.signal)
+        const store = new TeamStore(root)
+        const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+        const sessionId = agent.session?.id ?? agent.id
+        return await store.teamTools({ ...input, sessionId })
+      } catch (error) {
+        if (error instanceof TeamError) throw new Error(error.message)
+        throw error
+      }
+    },
+  }
+  ctx.effect(() => ctx.tools.register(teamToolsTool))
 }

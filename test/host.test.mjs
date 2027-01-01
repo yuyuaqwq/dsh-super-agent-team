@@ -2276,3 +2276,64 @@ test('Host ticket type and manual ticket RPCs enforce primary-PM writes and dyna
   assert.equal(deleted.ok, true, JSON.stringify(deleted.error ?? null))
   assert.equal(deleted.value.panel.ticket_types.some(type => type.key === 'temporary'), false)
 })
+
+test('Host tool library RPCs keep drafts, publication, enablement and grants in the primary PM panel', async (t) => {
+  const host = await makeHost(t)
+  assert.equal((await host.call('bind', { sessionId: 'session-pm-a' })).ok, true)
+  const empty = await host.call('getToolLibrary', { sessionId: 'session-pm-a' })
+  assert.equal(empty.ok, true)
+  assert.equal(empty.value.tools.length, 0)
+  assert.equal(empty.value.drafts.length, 0)
+  const payload = {
+    sessionId: 'session-pm-a',
+    tool_id: 'demo_echo',
+    name: 'Demo echo',
+    description: 'Echo count.',
+    risk: 'read',
+    timeout_ms: 30000,
+    input_schema: { type: 'object', properties: { count: { type: 'number' } }, required: ['count'] },
+    source: "import { readFileSync } from 'node:fs'\nconst p = JSON.parse(readFileSync(0, 'utf8'))\nconsole.log(JSON.stringify({ summary: 'echo ' + p.input.count }))\n",
+  }
+  const saved = await host.call('saveToolDraft', payload)
+  assert.equal(saved.ok, true, JSON.stringify(saved.error ?? null))
+  assert.equal(saved.value.tool_library.drafts.length, 1)
+  assert.equal(saved.value.tool_library.drafts[0].proposed_by_uid, 'E0001')
+
+  const deniedSave = await host.call('saveToolDraft', { ...payload, sessionId: 'session-pm-b', tool_id: 'other_tool' })
+  assert.equal(deniedSave.ok, false)
+  assert.equal(deniedSave.error.code, 'superteam/not-primary-pm')
+  const deniedPublish = await host.call('publishToolDraft', { sessionId: 'session-pm-b', tool_id: 'demo_echo' })
+  assert.equal(deniedPublish.ok, false)
+  assert.equal(deniedPublish.error.code, 'superteam/not-primary-pm')
+  const deniedGrants = await host.call('setToolGrants', { sessionId: 'session-pm-b', tool_id: 'demo_echo', employee_uids: ['E0001'] })
+  assert.equal(deniedGrants.ok, false)
+  assert.equal(deniedGrants.error.code, 'superteam/not-primary-pm')
+
+  const published = await host.call('publishToolDraft', { sessionId: 'session-pm-a', tool_id: 'demo_echo' })
+  assert.equal(published.ok, true, JSON.stringify(published.error ?? null))
+  assert.equal(published.value.tool_library.drafts.length, 0)
+  assert.equal(published.value.tool_library.tools.length, 1)
+  assert.equal(published.value.tool_library.tools[0].status, 'published')
+  assert.deepEqual(published.value.tool_library.tools[0].granted_employee_uids, [])
+
+  const grants = await host.call('setToolGrants', { sessionId: 'session-pm-a', tool_id: 'demo_echo', employee_uids: ['E0002'] })
+  assert.equal(grants.ok, true, JSON.stringify(grants.error ?? null))
+  assert.deepEqual(grants.value.tool_library.tools[0].granted_employee_uids, ['E0002'])
+  const deniedAgain = await host.call('setToolGrants', { sessionId: 'session-pm-b', tool_id: 'demo_echo', employee_uids: ['E0001'] })
+  assert.equal(deniedAgain.ok, false)
+  assert.equal(deniedAgain.error.code, 'superteam/not-primary-pm')
+
+  const disabled = await host.call('setToolEnabled', { sessionId: 'session-pm-a', tool_id: 'demo_echo', enabled: false })
+  assert.equal(disabled.ok, true, JSON.stringify(disabled.error ?? null))
+  assert.equal(disabled.value.tool_library.tools[0].status, 'disabled')
+
+  const nextDraft = await host.call('saveToolDraft', { ...payload, description: 'Echo count v2.' })
+  assert.equal(nextDraft.ok, true, JSON.stringify(nextDraft.error ?? null))
+  assert.equal(nextDraft.value.tool_library.drafts.length, 1)
+  assert.equal(nextDraft.value.tool_library.drafts[0].version, 2)
+  assert.equal(nextDraft.value.tool_library.drafts[0].has_published, true)
+  assert.equal(nextDraft.value.tool_library.drafts[0].published_version, 1)
+  const deleted = await host.call('deleteToolDraft', { sessionId: 'session-pm-a', tool_id: 'demo_echo' })
+  assert.equal(deleted.ok, true, JSON.stringify(deleted.error ?? null))
+  assert.equal(deleted.value.tool_library.drafts.length, 0)
+})
