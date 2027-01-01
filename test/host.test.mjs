@@ -2269,10 +2269,13 @@ test('Host version plan RPCs create, edit, activate and cancel only for the prim
     action: 'update_plan',
     version_id: versionId,
     expected_revision: revision,
-    title: 'Too late',
+    title: 'Edited while active',
   })
-  assert.equal(activatedUpdate.ok, false)
-  assert.equal(activatedUpdate.error.code, 'superteam/version-not-planned')
+  assert.equal(activatedUpdate.ok, true, JSON.stringify(activatedUpdate.error ?? null))
+  assert.equal(activatedUpdate.value.version_result.updated, true)
+  assert.equal(activatedUpdate.value.version_result.version.title, 'Edited while active')
+  assert.equal(activatedUpdate.value.version_result.version.status, 'active')
+  revision = activatedUpdate.value.version_result.revision
 
   const cancelled = await host.call('versionAction', {
     sessionId: 'session-pm-a',
@@ -2287,6 +2290,16 @@ test('Host version plan RPCs create, edit, activate and cancel only for the prim
   const detached = cancelled.value.panel.tasks.find(task => task.id === firstTicket.task_id)
   assert.equal(detached.status, 'pending')
   assert.equal(detached.version_id, null)
+
+  const cancelledUpdate = await host.call('versionAction', {
+    sessionId: 'session-pm-a',
+    action: 'update_plan',
+    version_id: versionId,
+    expected_revision: cancelled.value.version_result.revision,
+    title: 'Cannot edit after cancel',
+  })
+  assert.equal(cancelledUpdate.ok, false)
+  assert.equal(cancelledUpdate.error.code, 'superteam/version-plan-locked')
 
   const invalid = await host.call('versionAction', {
     sessionId: 'session-pm-a',
@@ -2335,6 +2348,29 @@ test('Host repository RPCs register member repos and tickets carry repo_id', asy
   const removed = await host.call('removeRepo', { sessionId: 'session-pm-a', repo_id: 'design' })
   assert.equal(removed.ok, false)
   assert.equal(removed.error.code, 'superteam/repo-in-use')
+})
+
+test('Host saveEmployee auto-creates a direct-chat seat when enabling dispatch_via_chat', async (t) => {
+  const host = await makeHost(t)
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a')
+  const saved = await host.call('saveEmployee', {
+    sessionId: 'session-pm-a',
+    employee_uid: 'E0005',
+    dispatch_via_chat: true,
+  })
+  assert.equal(saved.ok, true, JSON.stringify(saved.error ?? null))
+  assert.equal(saved.value.chat_seat?.ok, true)
+  assert.equal(saved.value.chat_seat?.created, true)
+  const employee = saved.value.panel.employees.find(item => item.uid === 'E0005')
+  assert.equal(employee.dispatch_via_chat, true)
+  assert.equal(employee.wake.enabled, false)
+  const chat = await host.store.getEmployeeChat({ employee_uid: 'E0005' })
+  assert.ok(chat.chat?.session_id)
+  assert.ok(host.createdSessions.some(item => item.sessionId === chat.chat.session_id && item.request.agentPreset === 'superteam-worker'))
+  assert.equal(host.followups.length, 0, 'auto-created seat must not spend a kickoff model turn')
+  assert.ok(host.injected.some(item => item.sessionId === chat.chat.session_id), 'the employee context should be injected into the new seat')
 })
 
 test('Host ticket type and manual ticket RPCs enforce primary-PM writes and dynamic types', async (t) => {

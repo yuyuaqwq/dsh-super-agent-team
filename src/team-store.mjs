@@ -8216,8 +8216,10 @@ export class TeamStore {
       const version = context.versions.find(item => item.id === versionId)
       if (!version) throw new TeamError('VERSION_NOT_FOUND', `no version ${versionId}`)
       this._assertVersionRevision(version, args.expected_revision)
-      if (version.status !== 'planned') {
-        throw new TeamError('VERSION_NOT_PLANNED', `version ${versionId} is ${version.status}; its plan can only be edited while planned`)
+      const wasPlanned = version.status === 'planned'
+      const statusBefore = version.status
+      if (!wasPlanned && !['active', 'verifying', 'release_ready'].includes(version.status)) {
+        throw new TeamError('VERSION_PLAN_LOCKED', `version ${versionId} is ${version.status}; released and cancelled versions cannot change their plan`)
       }
       const next = {}
       if (args.title !== undefined) next.title = assertString(args.title, 'title', { max: 300 })
@@ -8226,7 +8228,13 @@ export class TeamStore {
       if (args.label !== undefined) next.label = this._parseVersionLabel(args.label)
       if (args.target_at !== undefined) next.target_at = this._parseTargetAt(args.target_at)
       if (args.ticket_ids !== undefined) {
-        const ticketIds = this._normalizeVersionTicketIdsUnsafe(config, state, args.ticket_ids)
+        const limit = wasPlanned
+          ? config.iteration.scope.max_items_per_version
+          : (version.policy?.max_items_per_version ?? config.iteration.scope.max_items_per_version)
+        const ticketIds = this._normalizeVersionTicketIdsUnsafe(config, state, args.ticket_ids, { maxTickets: limit })
+        if (!wasPlanned && ticketIds.length === 0) {
+          throw new TeamError('VERSION_EMPTY', `version ${versionId} is ${version.status}; remove every ticket only by cancelling the version`)
+        }
         this._assertVersionTicketsAttachableUnsafe(state, version, ticketIds, context.versions)
         next.ticket_ids = ticketIds
       }
@@ -8234,26 +8242,77 @@ export class TeamStore {
       if (fields.length === 0) {
         return { updated: false, version_id: versionId, revision: version.revision, fields: [] }
       }
+      const planChanged = fields.some(key => key !== 'target_at')
+      const gate = state.tasks.find(task => task.version_id === version.id && task.version_gate === true) ?? null
+      if (!wasPlanned && planChanged && gate?.status === 'active' && gate.active?.kind === 'work') {
+        throw new TeamError('VERSION_HAS_ACTIVE_TASKS', `release gate ${gate.id} is running; stop it with superteam_worker_control before changing version ${versionId}'s plan`)
+      }
+      const at = nowIso()
       let links = { attached: [], detached: [] }
       if (next.ticket_ids !== undefined) {
-        links = this._applyVersionTicketLinksUnsafe(state, version, next.ticket_ids)
-        if (links.attached.length > 0 || links.detached.length > 0) await this._saveState(config, state)
+        links = this._applyVersionTicketLinksUnsafe(state, version, next.ticket_ids, at)
       }
+      let retiredGateTaskId = null
+      const resetCurrent = !wasPlanned && planChanged && ['verifying', 'release_ready'].includes(statusBefore)
+      if (!wasPlanned && planChanged && gate) {
+        if (!['delivered', 'cancelled'].includes(gate.status)) {
+          gate.status = 'cancelled'
+          gate.active = null
+          gate.gate = null
+          gate.cancelled_at = at
+          gate.cancel_reason = `version ${versionId} plan changed: ${fields.join(', ')}`.slice(0, 1000)
+          gate.resolution = 'cancelled'
+          gate.closed_by = 'version'
+          gate.updatedAt = at
+          gate.history = Array.isArray(gate.history) ? gate.history : []
+          gate.history.push({ at, index: null, role: 'pm', outcome: 'cancelled', summary: `Version ${versionId} plan changed (${fields.join(', ')})` })
+        }
+        // Detach the retired gate so reconciliation can create a fresh gate for the edited plan.
+        gate.version_id = null
+        gate.updatedAt = at
+        retiredGateTaskId = gate.id
+      }
+      if (resetCurrent) {
+        version.status = 'active'
+        version.gate_requested_at = null
+        version.release_approval = (version.policy?.release_approval === 'human')
+          ? { state: 'not_requested', asked_at: null, approved_at: null }
+          : { state: 'not_required' }
+      }
+      if (links.attached.length > 0 || links.detached.length > 0 || retiredGateTaskId) await this._saveState(config, state)
       Object.assign(version, Object.fromEntries(fields.map(key => [key, next[key]])))
       version.revision += 1
-      version.updated_at = nowIso()
+      version.updated_at = at
       await this._writeVersionUnsafe(version)
-      await this._appendEvent({ event: 'version_plan_updated', role: 'pm', versionId, fields })
-      const updatedVersions = context.versions.map(item => item.id === versionId ? version : item)
+      await this._appendEvent({
+        event: 'version_plan_updated',
+        role: 'pm',
+        versionId,
+        fields,
+        retiredGateTaskId,
+        gateReset: resetCurrent,
+      })
+      let updatedVersions = context.versions
+      let iterationForView = context.iteration
+      let iterationSummary = buildIterationSummary({ policy: config.iteration, iteration: context.iteration, versions: updatedVersions, tasks: state.tasks })
+      let latestVersion = version
+      if (!wasPlanned) {
+        const after = await this._reconcileIterationUnsafe(config, state)
+        updatedVersions = after.versions
+        iterationForView = after.iteration
+        iterationSummary = after.summary
+        latestVersion = after.versions.find(item => item.id === versionId) ?? version
+      }
       return {
         updated: true,
         version_id: versionId,
-        revision: version.revision,
+        revision: latestVersion.revision,
         fields,
         attached_ticket_ids: links.attached,
         detached_ticket_ids: links.detached,
-        version: summarizeVersion(version, { versions: context.versions, tasks: state.tasks, iteration: context.iteration }),
-        iteration: buildIterationSummary({ policy: config.iteration, iteration: context.iteration, versions: updatedVersions, tasks: state.tasks }),
+        retired_gate_task_id: retiredGateTaskId,
+        version: summarizeVersion(latestVersion, { versions: updatedVersions, tasks: state.tasks, iteration: iterationForView }),
+        iteration: iterationSummary,
       }
     })
   }

@@ -372,6 +372,160 @@ test('editing a planned version only changes ticket references and leaves ticket
   assert.deepEqual(activated.ticket_ids, [replacement.task_id])
 })
 
+test('an active version plan remains editable and updates ticket links without cancelling the version', async (t) => {
+  const { store } = await makeStore(t)
+  await store.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 3 })
+  const created = await createSimpleVersion(store)
+  const activated = await store.versionActivate({ version_id: 'V0001', expected_revision: created.revision })
+  assert.equal(activated.version.status, 'active')
+
+  const added = await store.taskCreate({
+    title: 'Late scope addition',
+    objective: 'Join the already active version.',
+    acceptance: 'Delivered under the same version.',
+    steps: ['developer'],
+  })
+  const before = await store.versionGet({ version_id: 'V0001' })
+  const updated = await store.versionUpdatePlan({
+    version_id: 'V0001',
+    expected_revision: before.version.revision,
+    title: 'Version one edited while active',
+    target_at: '2027-03-01',
+    ticket_ids: ['T0001', added.task_id],
+  })
+  assert.equal(updated.updated, true)
+  assert.equal(updated.version.status, 'active')
+  assert.equal(updated.version.title, 'Version one edited while active')
+  assert.deepEqual(updated.version.ticket_ids, ['T0001', added.task_id])
+  assert.deepEqual(updated.attached_ticket_ids, [added.task_id])
+  const panel = await store.panelSnapshot({ sessionId: 'pm-session' })
+  assert.equal(panel.tasks.find(task => task.id === added.task_id).version_id, 'V0001')
+  assert.equal(panel.tasks.find(task => task.id === 'T0001').version_id, 'V0001')
+  await assert.rejects(
+    () => store.versionUpdatePlan({ version_id: 'V0001', expected_revision: updated.revision, ticket_ids: [] }),
+    (error) => error instanceof TeamError && error.code === 'VERSION_EMPTY',
+  )
+})
+
+test('editing a verifying or release_ready version retires its gate and re-reconciles the edited plan', async (t) => {
+  const { store } = await makeStore(t)
+  await store.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 3 })
+  const created = await createSimpleVersion(store)
+  const activated = await store.versionActivate({ version_id: 'V0001', expected_revision: created.revision })
+  assert.equal(activated.version.status, 'active')
+  await finishTask(store, 'T0001')
+  let view = await store.versionGet({ version_id: 'V0001' })
+  assert.equal(view.version.status, 'verifying')
+  const firstGate = view.version.progress.gate_task_id
+  assert.ok(firstGate)
+
+  const targetOnly = await store.versionUpdatePlan({
+    version_id: 'V0001',
+    expected_revision: view.version.revision,
+    target_at: '2027-03-01',
+  })
+  assert.equal(targetOnly.updated, true)
+  assert.equal(targetOnly.version.status, 'verifying')
+  assert.equal(targetOnly.version.progress.gate_task_id, firstGate)
+  assert.equal(targetOnly.retired_gate_task_id, null)
+
+  const extra = await store.taskCreate({
+    title: 'Added during verification',
+    objective: 'Extend the version before release.',
+    acceptance: 'Delivered before the rebuilt gate.',
+    steps: ['developer'],
+  })
+  const scopeEdit = await store.versionUpdatePlan({
+    version_id: 'V0001',
+    expected_revision: targetOnly.revision,
+    ticket_ids: [...targetOnly.version.ticket_ids, extra.task_id],
+  })
+  assert.equal(scopeEdit.version.status, 'active')
+  assert.equal(scopeEdit.retired_gate_task_id, firstGate)
+  assert.deepEqual(scopeEdit.version.ticket_ids, ['T0001', extra.task_id])
+  const retired = await store.ticketGet({ task_id: firstGate })
+  assert.equal(retired.ticket.status, 'cancelled')
+  assert.equal(retired.ticket.version_id, null)
+  assert.equal(retired.ticket.version_gate, true)
+
+  await finishTask(store, extra.task_id)
+  view = await store.versionGet({ version_id: 'V0001' })
+  assert.equal(view.version.status, 'verifying')
+  const secondGate = view.version.progress.gate_task_id
+  assert.ok(secondGate)
+  assert.notEqual(secondGate, firstGate)
+  await finishTask(store, secondGate)
+  view = await store.versionGet({ version_id: 'V0001' })
+  assert.equal(view.version.status, 'release_ready')
+  assert.equal(view.version.release_approval.state, 'not_required')
+
+  const late = await store.taskCreate({
+    title: 'Added after gate delivery',
+    objective: 'Change the plan while release is pending.',
+    acceptance: 'Delivered before release.',
+    steps: ['developer'],
+  })
+  const readyEdit = await store.versionUpdatePlan({
+    version_id: 'V0001',
+    expected_revision: view.version.revision,
+    ticket_ids: [...view.version.ticket_ids, late.task_id],
+  })
+  assert.equal(readyEdit.version.status, 'active')
+  assert.equal(readyEdit.retired_gate_task_id, secondGate)
+  assert.equal(readyEdit.version.release_approval.state, 'not_required')
+  const deliveredGate = await store.ticketGet({ task_id: secondGate })
+  assert.equal(deliveredGate.ticket.status, 'delivered')
+  assert.equal(deliveredGate.ticket.version_id, null)
+
+  await finishTask(store, late.task_id)
+  view = await store.versionGet({ version_id: 'V0001' })
+  assert.equal(view.version.status, 'verifying')
+  const thirdGate = view.version.progress.gate_task_id
+  assert.ok(thirdGate)
+  assert.notEqual(thirdGate, secondGate)
+  await finishTask(store, thirdGate)
+  view = await store.versionGet({ version_id: 'V0001' })
+  const released = await store.versionRelease({
+    version_id: 'V0001',
+    expected_revision: view.version.revision,
+    report: 'The rebuilt gate passed.',
+  })
+  assert.equal(released.released, true)
+  await assert.rejects(
+    () => store.versionUpdatePlan({
+      version_id: 'V0001',
+      expected_revision: released.revision,
+      title: 'After release',
+    }),
+    (error) => error instanceof TeamError && error.code === 'VERSION_PLAN_LOCKED',
+  )
+})
+
+test('editing goal or release criteria while verifying rebuilds the gate with the new wording', async (t) => {
+  const { store } = await makeStore(t)
+  await store.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 2 })
+  const created = await createSimpleVersion(store)
+  await store.versionActivate({ version_id: 'V0001', expected_revision: created.revision })
+  await finishTask(store, 'T0001')
+  const before = await store.versionGet({ version_id: 'V0001' })
+  const firstGate = before.version.progress.gate_task_id
+  assert.ok(firstGate)
+  const edited = await store.versionUpdatePlan({
+    version_id: 'V0001',
+    expected_revision: before.version.revision,
+    objective: 'Revised version goal',
+    release_criteria: 'Revised release criteria',
+  })
+  assert.equal(edited.version.status, 'verifying')
+  assert.equal(edited.retired_gate_task_id, firstGate)
+  const secondGate = edited.version.progress.gate_task_id
+  assert.ok(secondGate)
+  assert.notEqual(secondGate, firstGate)
+  const gate = await store.ticketDetail({ task_id: secondGate })
+  assert.match(gate.ticket.objective, /Revised version goal/)
+  assert.equal(gate.ticket.acceptance, 'Revised release criteria')
+})
+
 test('active version gate roles are protected from deletion or disabling', async (t) => {
   const { store } = await makeStore(t)
   await store.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 2 })

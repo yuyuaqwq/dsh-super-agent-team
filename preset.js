@@ -10,6 +10,7 @@ import {
 import { createEmployeeGuard } from './src/employee-guard.mjs'
 import { stageInterruptedWorkerMemory } from './src/memory-candidate.mjs'
 import { syncLiveEmployeeChatModel } from './src/employee-chat-model.mjs'
+import { ensureEmployeeChatSeat } from './src/employee-chat-seat.mjs'
 
 export const name = 'superteam'
 export const inject = ['tools', 'workingDirectory']
@@ -500,9 +501,9 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_version',
-      description: 'Manage planned versions above the single ticket ledger. A version references real existing tickets through ticket_ids; create those requirement/bug/task tickets first with superteam_task_create (or a role submits them), then reference their T ids here. Unversioned tickets are backlog only: they cannot be claimed, dispatched or woken; attach them to a planned version and activate that version to start work. iteration.backlog reports how many tickets are waiting outside versions. Activating a version does not create or copy tickets; it starts the referenced tickets under the version policy. When every referenced ticket is delivered the Host auto-creates one release-gate ticket; its delivery makes the version release_ready. release records the final report and marks the version released (this is NOT push/deploy). Cancelling a version only detaches its referenced tickets and cancels an unfinished gate; it does not cancel ordinary tickets. Actions: list/get are read-only; create/update_plan/activate/approve_release/cancel are user-requested writes; release and activation may also be invoked by the PM tick only when iteration.next_action explicitly asks for it and the grant is active. approve_release requires the user to have explicitly approved. Keep changes to referenced tickets out of an active version unless the user asks; new scope goes to a planned next version.',
+      description: 'Manage planned versions above the single ticket ledger. A version references real existing tickets through ticket_ids; create those requirement/bug/task tickets first with superteam_task_create (or a role submits them), then reference their T ids here. Unversioned tickets are backlog only: they cannot be claimed, dispatched or woken; attach them to a planned version and activate that version to start work. iteration.backlog reports how many tickets are waiting outside versions. Activating a version does not create or copy tickets; it starts the referenced tickets under the version policy. update_plan can edit any unreleased version (planned, active, verifying, or release_ready): changing title, label, objective, release_criteria, or ticket_ids retires the current release gate and reconciliation creates a new one against the edited plan; changing only target_at keeps the gate. Remove every ticket from an activated version only by cancelling the version. Released and cancelled versions are final and cannot be edited. When every referenced ticket is delivered the Host auto-creates one release-gate ticket; its delivery makes the version release_ready. release records the final report and marks the version released (this is NOT push/deploy). Cancelling a version only detaches its referenced tickets and cancels an unfinished gate; it does not cancel ordinary tickets. Actions: list/get are read-only; create/update_plan/activate/approve_release/cancel are user-requested writes; release and activation may also be invoked by the PM tick only when iteration.next_action explicitly asks for it and the grant is active. approve_release requires the user to have explicitly approved. Prefer update_plan over cancelling and recreating a version when the user changes scope or criteria before release.',
       parameters: objectSchema({
-        action: { type: 'string', enum: ['list', 'get', 'create', 'update_plan', 'activate', 'release', 'approve_release', 'cancel'], description: 'list/get = inspect; create/update_plan = edit a planned version and its ticket references; activate = start a planned version using its referenced tickets; release = finish a release_ready version (or request human approval); approve_release = record explicit user approval; cancel = cancel an unreleased version and detach its tickets.' },
+        action: { type: 'string', enum: ['list', 'get', 'create', 'update_plan', 'activate', 'release', 'approve_release', 'cancel'], description: 'list/get = inspect; create = propose a planned version; update_plan = edit the fields and ticket references of any unreleased version (editing a gate reset is automatic); activate = start a planned version using its referenced tickets; release = finish a release_ready version (or request human approval); approve_release = record explicit user approval; cancel = cancel an unreleased version and detach its tickets.' },
         version_id: { type: 'string', description: 'Version id such as V0001.' },
         expected_revision: { type: 'integer', minimum: 1, description: 'Required for update_plan, activate, release, approve_release, and cancel; read it from the version or status.' },
         title: stringParam('Version title (create/update_plan).'),
@@ -514,7 +515,7 @@ export function apply(ctx, options = {}) {
         ticket_ids: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Ordered ids of existing tickets (T0001 style) that belong to this version. Create real tickets first; activation will not create or copy tasks. A ticket can be added to a planned/active version only when it is not a gate ticket and not owned by another planned/active/unreleased version.',
+          description: 'Ordered ids of existing tickets (T0001 style) that belong to this version. Create real tickets first; activation or plan edits never create or copy tasks. A ticket can be added to any unreleased version only when it is not a gate ticket and not owned by another planned/active/unreleased version. ticket_ids may be changed on active/verifying/release_ready versions; the change retires the current gate and re-reconciles. An activated version must keep at least one ticket.',
         },
         report: stringParam('Final release report in Markdown. Required when actually releasing; optional for the first approval-request call.'),
         reason: stringParam('Reason for cancelling a version.'),
@@ -896,13 +897,35 @@ export function apply(ctx, options = {}) {
           reasoning_effort: stringParam('Optional provider-supported reasoning effort id.'),
         }, ['provider', 'model']),
           clear_model: { type: 'boolean', description: 'For action=set: clear this employee\'s model so workers inherit the PM/default model.' },
-          dispatch_via_chat: { type: 'boolean', description: 'For action=set: when true, work steps for this employee are dispatched to its bound direct-chat seat instead of a PM-spawned temporary subagent (the employee claims/completes them in its own chat seat); requires an existing direct chat; independent of wake_enabled; not allowed for employees holding the pm role.' },
-        wake_enabled: { type: 'boolean', description: 'For action=set: enable autonomous wake for this employee. Requires an existing employee direct chat and is rejected for any employee holding the pm role.' },
+          dispatch_via_chat: { type: 'boolean', description: 'For action=set: when true, work steps for this employee are dispatched to its bound direct-chat seat instead of a PM-spawned temporary subagent (the employee claims/completes them in its own chat seat). A missing direct chat is created and bound automatically; independent of wake_enabled; not allowed for employees holding the pm role.' },
+          wake_enabled: { type: 'boolean', description: 'For action=set: enable autonomous wake for this employee. A missing employee direct chat is created and bound automatically; rejected for any employee holding the pm role.' },
         wake_every_minutes: { type: 'number', description: 'For action=set with wake: interval in minutes (5-1440, default 30).' },
         enabled: { type: 'boolean', description: 'For action=set: enable or disable the employee. The primary PM must remain enabled; choose another primary PM first.' },
       }, ['action']),
       run: async (store, args) => {
-        const saved = await store.configureEmployee(args)
+        let saved
+        let seatCreation = null
+        const seatRequested = args.dispatch_via_chat === true || args.wake_enabled === true
+          || (args.wake && typeof args.wake === 'object' && args.wake.enabled === true)
+        const requestedUid = typeof args.employee_uid === 'string' && args.employee_uid.trim() ? args.employee_uid.trim() : null
+        if ((args.action ?? 'set') === 'set' && seatRequested) {
+          const existingChat = requestedUid ? await store.getEmployeeChat({ employee_uid: requestedUid }) : null
+          if (!existingChat?.chat?.session_id) {
+            const deferred = { ...args, dispatch_via_chat: false, wake_enabled: false }
+            if (deferred.wake && typeof deferred.wake === 'object') deferred.wake = { ...deferred.wake, enabled: false }
+            saved = await store.configureEmployee(deferred)
+            seatCreation = await ensureEmployeeChatSeat(ctx, store, saved.employee.uid, args.sessionId)
+            if (!seatCreation.ok) {
+              throw new TeamError('EMPLOYEE_CHAT_REQUIRED', `could not create the employee direct chat automatically: ${seatCreation.error}`)
+            }
+            saved = await store.configureEmployee({ ...args, employee_uid: saved.employee.uid })
+          } else {
+            saved = await store.configureEmployee(args)
+          }
+        } else {
+          saved = await store.configureEmployee(args)
+        }
+        if (seatCreation) saved.chat_seat = seatCreation
         if ((args.action ?? 'set') === 'set' && saved?.employee?.uid
           && (args.model !== undefined || args.clear_model === true)) {
           try {

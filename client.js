@@ -762,9 +762,10 @@ window.__ModuleLoader__.load({
       versionPlanObjectivePlaceholder: '这个版本要解决什么问题？',
       versionPlanCriteria: '发版标准',
       versionPlanCriteriaPlaceholder: '满足哪些条件才算可发版？',
-      versionPlanHint: '版本只引用真实工单；已排期版本可以加入或移出工单，激活后版本计划只读；工单本身仍按普通工单流转。',
-      versionPlanReadOnly: '当前版本已激活或已结束，版本计划只读。',
+      versionPlanHint: '版本只引用真实工单；发版前（含已激活、验收中）都可以增删工单或修改计划。修改范围、目标、标准、标题或标签会让当前发版门禁作废并重新对账；只改目标日期不会重置门禁。',
+      versionPlanReadOnly: '已发版或已取消的版本是终态，版本计划只读。',
       versionPlanWriteHint: '只有主 PM 可以修改版本计划。',
+      versionPlanGateResetNotice: '版本计划已保存；原发版门禁已作废，并已按新计划重新对账。',
       versionPlanRequired: '请填写版本标题、版本目标和发版标准。',
       versionPlanSavedNotice: '版本计划已保存。',
       versionPlanCreatedNotice: '版本计划已创建。',
@@ -827,7 +828,7 @@ window.__ModuleLoader__.load({
       versionActivate: '激活版本',
       versionActivating: '正在激活…',
       versionActivateConfirmTitle: '激活这个版本？',
-      versionActivateConfirmText: '激活后会按版本策略开始推进引用的工单并冻结本版本计划；不会创建或复制工单。',
+      versionActivateConfirmText: '激活后会按版本策略开始推进引用的工单；不会创建或复制工单。发版前仍可调整计划，改动范围或标准会重新生成发版门禁。',
       versionActivateConfirm: '确认激活',
       versionActivateNotice: '版本已激活，引用的工单开始按版本策略推进。',
       versionActivatePausedHint: '自主推进已暂停，先恢复自主再激活这个版本。',
@@ -1439,12 +1440,12 @@ window.__ModuleLoader__.load({
       roleWakeEnabled: '允许自主唤醒 / 领活',
       roleWakeEvery: '检查间隔（分钟）',
       roleWakeEveryUnit: '分钟（5–1440；事件优先，间隔只做冷却/补漏）',
-      roleWakeHelp: '默认关闭。开启前先打开一次该员工直聊；只有轮到这个岗位且有可执行步骤时 Host 才会唤醒，空转不调用模型。模型和权限仍只属于该岗位。',
+      roleWakeHelp: '默认关闭。只有轮到这个员工且有可执行步骤时 Host 才会唤醒，空转不调用模型；保存时会自动创建缺失的员工直聊席位。模型和权限仍只属于该员工。',
       roleWakePm: 'PM 由项目值班管理，不使用员工自主唤醒。',
       roleWakeEveryInvalid: '检查间隔必须是 5–1440 的整数分钟。',
-      roleWakeNeedsChat: '开启自主唤醒或会话派活前，请先打开一次该员工的直聊窗口，建立员工席位。',
+      roleWakeNeedsChat: '无法自动创建员工直聊席位，请先打开一次该员工直聊窗口或检查工作区会话服务。',
       roleDispatchViaChat: '派活到员工会话（不走子代理）',
-      roleDispatchHelp: '勾选后，这名员工的待办步骤由 Host 直接发到其直聊席位，由员工在会话里自己领取并完成；PM 不会派出临时子代理。需要先打开一次该员工直聊；与自主唤醒独立，可单独开启。',
+      roleDispatchHelp: '勾选后，这名员工的待办步骤由 Host 直接发到其直聊席位，由员工在会话里自己领取并完成；PM 不会派出临时子代理。缺少直聊席位时保存会自动创建，无需先手动打开；与自主唤醒独立，可单独开启。',
       roleDispatchBadge: '会话派活',
       roleCodenameInUse: '这个代号已被本项目其他岗位使用，请换一个，或留空自动生成。',
       autonomousBadge: '自主唤醒',
@@ -1733,9 +1734,10 @@ window.__ModuleLoader__.load({
       versionPlanObjectivePlaceholder: 'What should this version solve?',
       versionPlanCriteria: 'Release criteria',
       versionPlanCriteriaPlaceholder: 'What makes this version releasable?',
-      versionPlanHint: 'Versions reference real tickets. A planned version can add or remove tickets; once activated the plan is read-only while the referenced tickets continue their normal workflow.',
-      versionPlanReadOnly: 'This version is active or finished, so its plan is read-only.',
+      versionPlanHint: 'Versions reference real tickets. Before release you can edit the plan (including while active or verifying). Changing tickets, goal, criteria, title, or label invalidates the current release gate and re-reconciles it; changing only the target date keeps the gate.',
+      versionPlanReadOnly: 'Released or cancelled versions are final; their plan is read-only.',
       versionPlanWriteHint: 'Only the primary PM can change the version plan.',
+      versionPlanGateResetNotice: 'Version plan saved; the previous release gate was retired and reconciliation restarted against the new plan.',
       versionPlanRequired: 'Fill in the version title, goal, and release criteria.',
       versionPlanSavedNotice: 'Version plan saved.',
       versionPlanCreatedNotice: 'Version plan created.',
@@ -1798,7 +1800,7 @@ window.__ModuleLoader__.load({
       versionActivate: 'Activate version',
       versionActivating: 'Activating…',
       versionActivateConfirmTitle: 'Activate this version?',
-      versionActivateConfirmText: 'Activation starts the referenced tickets under the version policy and freezes this plan; no tickets are created or copied.',
+      versionActivateConfirmText: 'Activation starts the referenced tickets under the version policy; no tickets are created or copied. You can still edit the plan before release; changing scope or criteria regenerates the release gate.',
       versionActivateConfirm: 'Activate',
       versionActivateNotice: 'Version activated; its referenced tickets now run under the version policy.',
       versionActivatePausedHint: 'Autonomy is paused; resume it above before activating this version.',
@@ -2410,12 +2412,12 @@ window.__ModuleLoader__.load({
       roleWakeEnabled: 'Allow autonomous wake / claim',
       roleWakeEvery: 'Check interval (minutes)',
       roleWakeEveryUnit: 'minutes (5–1440; event-first, interval is only cooldown/fallback)',
-      roleWakeHelp: 'Off by default. Open this employee’s direct chat once before enabling. The Host wakes it only when it is this employee’s turn and a step is ready; idle checks do not call the model. Its model and permissions stay scoped to the employee.',
+      roleWakeHelp: 'Off by default. The Host wakes this employee only when it is its turn and a step is ready; idle checks do not call the model. Saving creates the missing direct-chat seat automatically. Its model and permissions stay scoped to the employee.',
       roleWakePm: 'The PM uses the project watch instead of per-role autonomous wake.',
       roleWakeEveryInvalid: 'Check interval must be a whole number of minutes between 5 and 1440.',
-      roleWakeNeedsChat: 'Open this employee’s direct chat once to create its seat before enabling autonomous wake or direct-chat dispatch.',
+      roleWakeNeedsChat: 'Could not create the employee direct-chat seat automatically; open the chat once or check the workspace session service.',
       roleDispatchViaChat: 'Dispatch to employee chat (no subagent)',
-      roleDispatchHelp: 'When checked, work steps for this employee are sent by the Host directly into its bound direct-chat seat, where the employee claims and completes them; the PM does not spawn a temporary subagent. Open the employee’s direct chat once first. Independent from autonomous wake.',
+      roleDispatchHelp: 'When checked, work steps for this employee are sent by the Host directly into its bound direct-chat seat, where the employee claims and completes them; the PM does not spawn a temporary subagent. Saving creates a missing direct-chat seat automatically, so you do not need to open it first. Independent from autonomous wake.',
       roleDispatchBadge: 'Chat dispatch',
       roleCodenameInUse: 'Another role in this project already uses that codename. Choose another, or leave it blank to generate one.',
       autonomousBadge: 'Autonomous',
@@ -2900,6 +2902,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-version-ticket-list{display:flex;flex-direction:column;gap:8px;min-width:0}
 .st-version-item-row{display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px 14px;border:1px solid var(--st-line-soft);border-radius:12px;background:color-mix(in srgb,var(--st-card) 88%,var(--st-surface));transition:border-color .15s ease,background-color .15s ease}
 .st-version-item-row:hover{border-color:color-mix(in srgb,var(--st-accent) 28%,var(--st-line));background:color-mix(in srgb,var(--st-card) 78%,var(--st-surface))}
+.st-version-item-row.is-expanded{border-color:color-mix(in srgb,var(--st-accent) 34%,var(--st-line));background:color-mix(in srgb,var(--st-card) 82%,var(--st-surface))}
 .st-version-ticket-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-width:0}
 .st-version-item-main{display:flex;flex-direction:column;gap:3px;min-width:0}
 .st-version-item-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:13.5px;font-weight:600;line-height:1.5;color:var(--st-text);overflow-wrap:anywhere}
@@ -5049,6 +5052,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [versionsBusy, setVersionsBusy] = React.useState('')
         const [selectedVersionId, setSelectedVersionId] = React.useState(null)
         const [versionExpanded, setVersionExpanded] = React.useState(true)
+        const [expandedVersionTicketIds, setExpandedVersionTicketIds] = React.useState([])
         const [versionPlanCreating, setVersionPlanCreating] = React.useState(false)
         const [versionPlanForm, setVersionPlanForm] = React.useState({ label: '', title: '', objective: '', release_criteria: '', target_at: '' })
         const [versionPlanEditingId, setVersionPlanEditingId] = React.useState(null)
@@ -5150,6 +5154,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskDetailLoadingIds([])
           setTaskDetailErrors({})
           setVersionExpanded(true)
+          setExpandedVersionTicketIds([])
         }, [sessionId])
         const [templates, setTemplates] = React.useState(null)
         const [templatesLoading, setTemplatesLoading] = React.useState(false)
@@ -6427,7 +6432,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             const result = await call('versionAction', { sessionId, action, ...payload })
             if (currentSessionRef.current !== requestSession) return
             if (result?.panel) setData(result.panel)
-            if (noticeKey) setVersionsNotice(t(noticeKey))
+            if (noticeKey) {
+              setVersionsNotice(t(
+                action === 'update_plan' && result?.version_result?.retired_gate_task_id
+                  ? 'versionPlanGateResetNotice'
+                  : noticeKey,
+              ))
+            }
             if (typeof onSuccess === 'function') onSuccess(result)
             await loadVersions(true)
           } catch (err) {
@@ -6601,6 +6612,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const cached = taskDetailCache[taskId]
           if (cached?.ticket?.revision === task?.revision) return
           void ensureTaskDetail(task)
+        }
+
+        function toggleVersionTicketExpanded(versionId, ticket) {
+          if (!versionId || !ticket?.ticket_id) return
+          const key = `${versionId}:${ticket.ticket_id}`
+          const opening = !expandedVersionTicketIds.includes(key)
+          setExpandedVersionTicketIds(previous => opening ? [...previous, key] : previous.filter(id => id !== key))
+          if (!opening) return
+          void ensureTaskDetail({ id: ticket.ticket_id, revision: ticket.revision })
         }
 
         async function ensureTaskDetail(task) {
@@ -7443,20 +7463,22 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('span', {}, task.question)) : null)
         }
 
-        function renderTaskRow(task) {
-          const expanded = expandedTaskIds.includes(task.id)
+        function renderTicketExpandedContent(task, options = {}) {
+          const showVersionLink = options.showVersionLink !== false
           const cached = taskDetailCache[task.id] ?? null
           const detail = cached?.ticket ?? null
           const detailError = taskDetailErrors[task.id] ?? ''
           const detailLoading = taskDetailLoadingIds.includes(task.id)
-          const workflowSteps = Array.isArray(task.steps) ? task.steps : []
-          const assignees = ticketAssigneeRoles(task)
-          const reporter = task.reporter_role ?? 'pm'
-          const currentStepIndex = Number.isInteger(task.current_index) ? task.current_index : -1
-          const showCurrentStep = !['delivered', 'cancelled'].includes(task.status)
-          const openVersion = task.version_id
+          const merged = { ...task, ...(detail ?? {}), id: task.id }
+          const workflowSteps = Array.isArray(merged.steps) ? merged.steps : []
+          const assignees = ticketAssigneeRoles(merged)
+          const reporter = merged.reporter_role ?? 'pm'
+          const currentStepIndex = Number.isInteger(merged.current_index) ? merged.current_index : -1
+          const showCurrentStep = !['delivered', 'cancelled'].includes(merged.status)
+          const versionId = merged.version_id ?? null
+          const openVersion = versionId && showVersionLink
             ? () => {
-                setSelectedVersionId(task.version_id)
+                setSelectedVersionId(versionId)
                 setVersionExpanded(true)
                 setVersionPlanEditingId(null)
                 setVersionPlanCreating(false)
@@ -7468,9 +7490,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 switchTab('versions')
               }
             : null
-          const dependencyText = (task.depends_on ?? []).join(' / ')
-          const relationText = (task.relations ?? []).map(relation => `${relation.type} · ${relation.task_id}`).join(' / ')
-          const customEntries = Object.entries(task.custom_fields ?? {})
+          const dependencyIds = Array.isArray(merged.depends_on) ? merged.depends_on : []
+          const relations = Array.isArray(merged.relations) ? merged.relations : []
+          const customEntries = Object.entries(merged.custom_fields && typeof merged.custom_fields === 'object' ? merged.custom_fields : {})
             .filter(([, value]) => value !== null && value !== undefined)
             .map(([key, value]) => {
               const definition = ticketFieldDefinitions.find(field => field.key === key)
@@ -7484,31 +7506,84 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             metaItem(t('ticketAssignee'), assignees.length > 0
               ? h('div', { className: 'st-assignee-chips' }, ...assignees.map(roleId => h('span', {
                   key: roleId,
-                  className: `st-assignee-chip${roleId === task.assignee_role ? ' st-assignee-chip--primary' : ''}`,
+                  className: `st-assignee-chip${roleId === merged.assignee_role ? ' st-assignee-chip--primary' : ''}`,
                 }, displayName(roleId))))
               : '-'),
-            task.assignee_employee_name || task.current_employee_name
-              ? metaItem(t('taskCurrentEmployee'), task.assignee_employee_name || task.current_employee_name)
+            merged.assignee_employee_name || merged.current_employee_name
+              ? metaItem(t('taskCurrentEmployee'), merged.assignee_employee_name || merged.current_employee_name)
               : null,
             metaItem(t('ticketReporter'), h('span', { className: 'st-assignee-chip' }, displayName(reporter))),
             metaItem(t('ticketPriority'), h('span', {
-              className: `st-version-priority-pill st-version-priority-pill--${task.priority ?? 'normal'}`,
-            }, priorityLabel(task.priority))),
-            ...(task.severity ? [metaItem(t('ticketSeverity'), h('span', {
-              className: `st-version-severity-pill st-version-severity-pill--${task.severity}`,
-            }, ticketSeverityText(task.severity, t)))] : []),
-            ...(task.version_id ? [metaItem(t('ticketVersion'), h('button', {
-              type: 'button',
-              className: 'st-version-tag st-task-version-link',
-              onClick: openVersion,
-            }, task.version_id))] : []),
-            ...(task.parent_id ? [metaItem(t('ticketParent'), task.parent_id)] : []),
-            ...(task.labels?.length ? [metaItem(t('ticketLabels'), h('div', { className: 'st-task-label-list' },
-              ...task.labels.map(label => h('span', { key: label, className: 'st-task-label' }, label))))] : []),
-            metaItem(t('ticketCreatedAt'), dateLabel(task.created_at)),
-            metaItem(t('ticketUpdatedAt'), dateLabel(task.updated_at)),
-            ...(task.delivered_at ? [metaItem(t('ticketDeliveredAt'), dateLabel(task.delivered_at))] : []),
+              className: `st-version-priority-pill st-version-priority-pill--${merged.priority ?? 'normal'}`,
+            }, priorityLabel(merged.priority))),
+            ...(merged.severity ? [metaItem(t('ticketSeverity'), h('span', {
+              className: `st-version-severity-pill st-version-severity-pill--${merged.severity}`,
+            }, ticketSeverityText(merged.severity, t)))] : []),
+            ...(versionId ? [metaItem(t('ticketVersion'), openVersion
+              ? h('button', {
+                  type: 'button',
+                  className: 'st-version-tag st-task-version-link',
+                  onClick: openVersion,
+                }, versionId)
+              : h('span', { className: 'st-version-tag' }, versionId))] : []),
+            ...(merged.parent_id ? [metaItem(t('ticketParent'), merged.parent_id)] : []),
+            ...(Array.isArray(merged.labels) && merged.labels.length > 0 ? [metaItem(t('ticketLabels'), h('div', { className: 'st-task-label-list' },
+              ...merged.labels.map(label => h('span', { key: label, className: 'st-task-label' }, label))))] : []),
+            ...(merged.created_at ? [metaItem(t('ticketCreatedAt'), dateLabel(merged.created_at))] : []),
+            ...(merged.updated_at ? [metaItem(t('ticketUpdatedAt'), dateLabel(merged.updated_at))] : []),
+            ...(merged.delivered_at ? [metaItem(t('ticketDeliveredAt'), dateLabel(merged.delivered_at))] : []),
           ]
+          return h('section', { className: 'st-task-expanded', 'aria-label': t('ticketDetailsSummary') },
+            detailError ? h('p', { className: 'st-gate-error', role: 'alert' }, detailError) : null,
+            detail
+              ? h('div', { className: 'st-task-expanded-grid' },
+                  h('div', { className: 'st-record-field' },
+                    h('span', { className: 'st-record-field-label' }, t('ticketObjective')),
+                    h('p', { className: 'st-record-field-text' }, detail.objective || '-')),
+                  h('div', { className: 'st-record-field' },
+                    h('span', { className: 'st-record-field-label' }, t('ticketAcceptance')),
+                    h('p', { className: 'st-record-field-text' }, detail.acceptance || '-')))
+              : detailLoading
+                ? h('p', { className: 'st-muted' }, t('ticketLoading'))
+                : null,
+            h('div', { className: 'st-meta-grid st-task-expanded-meta' }, ...expandedMeta),
+            workflowSteps.length > 0
+              ? h('div', { className: 'st-task-expanded-block' },
+                  h('span', { className: 'st-record-field-label' }, t('ticketWorkflow')),
+                  h('div', { className: 'st-version-role-flow' },
+                    ...workflowSteps.flatMap((roleId, index) => [
+                      index > 0 ? h('span', { key: `task-arrow-${index}`, className: 'st-version-role-arrow' }, '→') : null,
+                      h('span', {
+                        key: `task-role-${index}-${roleId}`,
+                        className: `st-version-role-chip${showCurrentStep && index === currentStepIndex ? ' is-current' : ''}`,
+                      }, versionRoleName(roleId)),
+                    ])))
+              : null,
+            dependencyIds.length > 0
+              ? h('div', { className: 'st-task-expanded-block' },
+                  h('span', { className: 'st-record-field-label' }, t('ticketDependencies')),
+                  h('div', { className: 'st-task-label-list' },
+                    ...dependencyIds.map(dependencyId => h('span', { key: dependencyId, className: 'st-task-label' }, dependencyId))))
+              : null,
+            relations.length > 0
+              ? h('div', { className: 'st-task-expanded-block' },
+                  h('span', { className: 'st-record-field-label' }, t('ticketRelations')),
+                  h('div', { className: 'st-task-label-list' },
+                    ...relations.map(relation => h('span', { key: `${relation.type}-${relation.task_id}`, className: 'st-task-label' }, `${relation.type} · ${relation.task_id}`))))
+              : null,
+            customEntries.length > 0
+              ? h('div', { className: 'st-task-expanded-block' },
+                  h('span', { className: 'st-record-field-label' }, t('ticketFields')),
+                  h('div', { className: 'st-task-label-list' },
+                    ...customEntries.map(entry => h('span', {
+                      key: entry.key,
+                      className: entry.tone ? `st-tone-pill st-tone-pill--${entry.tone}` : 'st-task-label',
+                    }, entry.text))))
+              : null)
+        }
+
+        function renderTaskRow(task) {
+          const expanded = expandedTaskIds.includes(task.id)
           return h('div', { key: task.id, className: `st-task-row${expanded ? ' is-expanded' : ''}` },
             h('div', { className: 'st-item-head' },
               h('div', { className: 'st-item-title' },
@@ -7544,55 +7619,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             task.question ? h('div', { className: 'st-task-question' },
               h(Icon, { name: 'alert', size: 14 }),
               h('span', {}, task.question)) : null,
-            expanded
-              ? h('section', { className: 'st-task-expanded', 'aria-label': t('ticketDetailsSummary') },
-                  detailError ? h('p', { className: 'st-gate-error', role: 'alert' }, detailError) : null,
-                  detail
-                    ? h('div', { className: 'st-task-expanded-grid' },
-                        h('div', { className: 'st-record-field' },
-                          h('span', { className: 'st-record-field-label' }, t('ticketObjective')),
-                          h('p', { className: 'st-record-field-text' }, detail.objective || '-')),
-                        h('div', { className: 'st-record-field' },
-                          h('span', { className: 'st-record-field-label' }, t('ticketAcceptance')),
-                          h('p', { className: 'st-record-field-text' }, detail.acceptance || '-')))
-                    : detailLoading
-                      ? h('p', { className: 'st-muted' }, t('ticketLoading'))
-                      : null,
-                  h('div', { className: 'st-meta-grid st-task-expanded-meta' }, ...expandedMeta),
-                  workflowSteps.length > 0
-                    ? h('div', { className: 'st-task-expanded-block' },
-                        h('span', { className: 'st-record-field-label' }, t('ticketWorkflow')),
-                        h('div', { className: 'st-version-role-flow' },
-                          ...workflowSteps.flatMap((roleId, index) => [
-                            index > 0 ? h('span', { key: `task-arrow-${index}`, className: 'st-version-role-arrow' }, '→') : null,
-                            h('span', {
-                              key: `task-role-${index}-${roleId}`,
-                              className: `st-version-role-chip${showCurrentStep && index === currentStepIndex ? ' is-current' : ''}`,
-                            }, versionRoleName(roleId)),
-                          ])))
-                    : null,
-                  dependencyText
-                    ? h('div', { className: 'st-task-expanded-block' },
-                        h('span', { className: 'st-record-field-label' }, t('ticketDependencies')),
-                        h('div', { className: 'st-task-label-list' },
-                          ...(task.depends_on ?? []).map(dependencyId => h('span', { key: dependencyId, className: 'st-task-label' }, dependencyId))))
-                    : null,
-                  relationText
-                    ? h('div', { className: 'st-task-expanded-block' },
-                        h('span', { className: 'st-record-field-label' }, t('ticketRelations')),
-                        h('div', { className: 'st-task-label-list' },
-                          ...(task.relations ?? []).map(relation => h('span', { key: `${relation.type}-${relation.task_id}`, className: 'st-task-label' }, `${relation.type} · ${relation.task_id}`))))
-                    : null,
-                  customEntries.length > 0
-                    ? h('div', { className: 'st-task-expanded-block' },
-                        h('span', { className: 'st-record-field-label' }, t('ticketFields')),
-                        h('div', { className: 'st-task-label-list' },
-                          ...customEntries.map(entry => h('span', {
-                            key: entry.key,
-                            className: entry.tone ? `st-tone-pill st-tone-pill--${entry.tone}` : 'st-task-label',
-                          }, entry.text))))
-                    : null)
-              : null)
+            expanded ? renderTicketExpandedContent(task, { showVersionLink: true }) : null)
         }
 
         function renderRecord(record, index) {
@@ -8594,7 +8621,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 const version = selectedVersion
                 const progress = version.progress ?? {}
                 const isPlanned = version.status === 'planned'
-                const canManage = isPrimary && canWrite && isPlanned
+                const isEditable = !['released', 'cancelled'].includes(version.status)
+                const canManage = isPrimary && canWrite && isEditable
                 const approvalInfo = versionApprovalInfo(version)
                 const pendingApproval = isPrimary && version.status === 'release_ready' && approvalInfo.requiresApproval && approvalInfo.approval === 'pending'
                 const ticketsOfVersion = Array.isArray(version.tickets) ? version.tickets : []
@@ -8697,7 +8725,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   h('div', { className: 'st-record-field' },
                     h('span', { className: 'st-record-field-label' }, t('versionPlanCriteria')),
                     h('p', { className: 'st-record-field-text' }, version.release_criteria || '-')))
-                const planHint = !isPlanned
+                const planHint = !isEditable
                   ? t('versionPlanReadOnly')
                   : !isPrimary || !canWrite
                     ? t('versionPlanWriteHint')
@@ -8729,10 +8757,30 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                         }, t('versionTicketRemove')))
                     : h('span', { className: 'st-muted' }, t('versionItemReadOnly'))
                   const priority = ticket.priority ?? 'normal'
-                  return h('article', { key: ticket.ticket_id, className: 'st-version-item-row st-version-ticket' },
+                  const expandKey = `${version.id}:${ticket.ticket_id}`
+                  const expanded = expandedVersionTicketIds.includes(expandKey)
+                  const cachedTicket = taskDetailCache[ticket.ticket_id]?.ticket ?? null
+                  const richTicket = {
+                    ...ticket,
+                    ...(cachedTicket ?? {}),
+                    id: ticket.ticket_id,
+                    ticket_id: ticket.ticket_id,
+                    version_id: ticket.version_id ?? cachedTicket?.version_id ?? version.id,
+                    steps: Array.isArray(cachedTicket?.steps) && cachedTicket.steps.length > 0 ? cachedTicket.steps : steps,
+                    current_index: Number.isInteger(cachedTicket?.current_index) ? cachedTicket.current_index : currentIndex,
+                  }
+                  return h('article', { key: ticket.ticket_id, className: `st-version-item-row st-version-ticket${expanded ? ' is-expanded' : ''}` },
                     h('div', { className: 'st-version-ticket-top' },
                       h('div', { className: 'st-version-item-main' },
                         h('div', { className: 'st-version-item-title', 'aria-label': t('versionTicketColumnTicket') },
+                          h('button', {
+                            type: 'button',
+                            className: 'st-task-expand',
+                            'aria-expanded': expanded,
+                            'aria-label': expanded ? t('collapseDetails') : t('expandDetails'),
+                            title: expanded ? t('collapseDetails') : t('expandDetails'),
+                            onClick: () => toggleVersionTicketExpanded(version.id, ticket),
+                          }, expanded ? '▾' : '▸'),
                           h('button', {
                             type: 'button',
                             className: 'st-id st-version-ticket-id',
@@ -8763,7 +8811,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                               }, displayName(roleId))))),
                       h('div', { className: 'st-version-ticket-field st-version-ticket-field--flow' },
                         h('span', { className: 'st-version-ticket-label' }, t('versionTicketFlow')),
-                        roleFlow)))
+                        roleFlow)),
+                    expanded ? renderTicketExpandedContent(richTicket, { showVersionLink: false }) : null)
                 })
                 const pickerQuery = versionTicketPickerQuery.trim().toLowerCase()
                 const currentTicketIds = new Set(version.ticket_ids ?? [])
