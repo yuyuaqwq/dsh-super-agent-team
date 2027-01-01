@@ -706,4 +706,7 @@ test('client exposes the shared tool library with draft review, publishing, gran
   assert.match(source, /toolsGrantsHelp/)
   assert.match(source, /toolsRunDenied/)
   assert.match(source, /if \(toolForm\) \{\n\s+setToolForm\(null\)/)
+  assert.match(source, /toolsReadOnlyReturn/)
+  assert.match(source, /toolsReadOnlySession/)
+  assert.doesNotMatch(source.slice(source.indexOf('function renderTools()'), source.indexOf('function renderMainTabContent')), /readOnlyText\(/)
 })

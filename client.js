@@ -630,6 +630,9 @@ window.__ModuleLoader__.load({
       tabTools: '工具库',
       toolsIntro: '员工共享工具库：员工只能看到并调用已发布且已授权给本人的工具；员工可提交草稿，只有你可以审核、编辑、发布、启停和按员工授权。',
       toolsReadOnly: '只有主 PM 会话可以查看和管理共享工具库。',
+      toolsReadOnlyReturn: '当前不是项目主 PM 指挥台，工具库只读。请回到主 PM 会话后打开面板的「工具库」页。',
+      toolsReadOnlySession: '主 PM 会话：',
+      toolsReadOnlyNoPrimary: '项目尚未绑定主 PM 会话；请先在项目主 PM 会话里打开面板。',
       toolsLoading: '正在读取工具库…',
       toolsRefresh: '刷新工具库',
       toolsUpload: '上传工具',
@@ -1476,6 +1479,9 @@ window.__ModuleLoader__.load({
       tabTools: 'Tools',
       toolsIntro: 'Shared team tool library: employees see and call only published tools granted to them. Employees may submit drafts; only you review, edit, publish, enable/disable and grant tools per employee.',
       toolsReadOnly: 'Only the primary PM session can view and manage the shared tool library.',
+      toolsReadOnlyReturn: 'This is not the project primary PM headquarters, so the tool library is read-only. Return to the primary PM session and open the Tools page there.',
+      toolsReadOnlySession: 'Primary PM session: ',
+      toolsReadOnlyNoPrimary: 'This project has no bound primary PM session yet; open the panel from the primary PM session first.',
       toolsLoading: 'Reading the tool library…',
       toolsRefresh: 'Refresh tools',
       toolsUpload: 'Upload tool',
@@ -9984,9 +9990,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
         function renderTools() {
           if (!canWrite) {
+            const pmSessionId = data?.office?.pm_session_id
+            const pmTitle = data?.office?.title
             return [
-              banner('neutral', 'shield', readOnlyText(canAdopt, true), 'readonly'),
-              h('div', { key: 'tools-readonly', className: 'st-card' }, h('p', { className: 'st-muted' }, t('toolsReadOnly'))),
+              banner('neutral', 'shield', h(React.Fragment, null,
+                h('span', { className: 'st-banner-line' }, `${t('readOnly')} · ${t('toolsReadOnlyReturn')}`),
+                h('span', { className: 'st-banner-line' }, pmSessionId
+                  ? `${t('toolsReadOnlySession')}${pmTitle ? `${pmTitle} · ` : ''}${pmSessionId}`
+                  : t('toolsReadOnlyNoPrimary'))), 'readonly'),
             ]
           }
           const lib = toolLibrary
