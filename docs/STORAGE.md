@@ -78,9 +78,22 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
                caller_kind TEXT, status TEXT, input_keys TEXT, input_sha256 TEXT,
                summary TEXT, output TEXT, artifacts TEXT, error TEXT,
                started_at TEXT, finished_at TEXT, duration_ms INTEGER)
+team_pipelines(pipeline_id TEXT, version INTEGER, name TEXT, description TEXT,
+               input_schema TEXT, steps TEXT, risk TEXT, status TEXT,
+               proposed_by_uid TEXT, proposed_by_name TEXT, created_at TEXT,
+               updated_at TEXT, published_at TEXT, published_by_uid TEXT,
+               published_by_name TEXT, PRIMARY KEY(pipeline_id, version))
+team_pipeline_grants(pipeline_id TEXT, employee_uid TEXT, granted_by_uid TEXT,
+                     granted_by_name TEXT, granted_at TEXT,
+                     PRIMARY KEY(pipeline_id, employee_uid))
+team_pipeline_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, pipeline_id TEXT, version INTEGER,
+                   employee_uid TEXT, employee_name TEXT, session_id TEXT, task_id TEXT,
+                   caller_kind TEXT, status TEXT, input_keys TEXT, input_sha256 TEXT,
+                   summary TEXT, steps TEXT, error TEXT, started_at TEXT, finished_at TEXT,
+                   duration_ms INTEGER)
 ```
 
-索引覆盖任务的状态、类型、岗位负责人、报告人、版本、更新时间；员工启用状态、员工-岗位、员工-记忆、员工记忆历史、直聊会话、收件箱和会话索引；以及工具状态、工具授权员工、工具运行的工具/员工归属。其他表按主键或任务/时间查询建立索引。`ledger_meta.schema_version` 当前为 `3`。
+索引覆盖任务的状态、类型、岗位负责人、报告人、版本、更新时间；员工启用状态、员工-岗位、员工-记忆、员工记忆历史、直聊会话、收件箱和会话索引；工具/流水线的状态与授权员工，以及工具运行/流水线运行的归属。其他表按主键或任务/时间查询建立索引。`ledger_meta.schema_version` 当前为 `4`。
 
 ### 任务账本
 
@@ -109,6 +122,13 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
 - `team_tool_runs` 记录每一次调用尝试的审计：调用员工、任务/会话来源、`caller_kind`（`pm` / `direct-chat` / `task-worker`）、工具版本、状态（`succeeded` / `failed` / `timeout` / `denied`）、耗时、摘要、受限输出、产物列表与错误。**不保存输入原文**：只保存 `input_keys`（字段名）和 `input_sha256`（规范化 JSON 的哈希），避免把模型传入的敏感内容落库。
 - 执行器只把工具源码写到临时目录（系统临时目录，结束后删除），以 `node` 子进程运行：工作目录为项目根目录；`stdin` 为 `{"input": ..., "context": {"project_root", "employee_uid", "tool_id"}}`；`stdout` 必须是单个 JSON 对象 `{"summary": string, "data"?: JSON, "artifacts"?: string[]}`。环境变量只保留 PATH / SystemRoot / TEMP 等白名单，不继承 DSH 或提供商密钥；stdout 上限 64KB，stderr 上限 8KB，超时默认 30 秒（1–300 秒可配）。返回给模型的数据超过 6000 字符时只给截断 JSON 摘录。脚本仅支持 Node 内置模块。
 - 安全边界：当前执行器保护的是**谁能通过工具库调用**以及把凭据/环境变量隔离在子进程之外；已发布脚本仍在项目根目录以 Host 用户权限运行，可以读写该项目。用户必须在发布前审核源码；不要在项目目录或可访问机器上放生产凭据。更强的隔离需要独立运行器/独立系统账户，属于后续工作。
+
+### 流水线
+
+- `team_pipelines` 与工具表结构类似，以 `(pipeline_id, version)` 为主键；`input_schema` 是流水线级输入 JSON Schema，`steps` 是 JSON 数组 `[{ tool_id, version, input }]`（版本在发布时固定到工具当前 `published` 版本），`risk` 在发布/保存时由步骤工具推导（任一步骤为 `write` 则为 `write`，否则为 `read`）。状态和生命周期与工具相同：`draft` / `published` / `disabled` / `superseded`。
+- `team_pipeline_grants` 以 `(pipeline_id, employee_uid)` 为主键；授权流水线即可运行其已发布版本中固定的步骤工具，**不要求员工额外逐个被授权这些工具**。工具被禁用会使其作为步骤的工具调用失败；工具升级发布不会改变已有流水线固定的旧版本，除非用户重新发布流水线（发布时重新固定当前工具版本）。
+- `team_pipeline_runs` 记录每次 `call` 尝试：员工、会话/任务来源、状态、耗时、摘要、错误、`input_keys` / `input_sha256`（不存输入原文）和 `steps` JSON（每步 `tool_id`、`tool_version`、`tool_run_id`、状态、摘要、耗时、错误）。每个步骤同时通过 `team_tool_runs` 记录一条 `caller_kind='pipeline'` 的工具运行，便于追到完整输出与产物。流水线运行与工具运行一样保留用于审计。
+- 参数映射：步骤 `input` 中的字符串可以是 `{{input.field}}`、`{{steps.N.summary}}`、`{{steps.N.data.field}}`、`{{steps.N.artifacts.N}}`；整个字符串只有单个占位符时保留原值类型，嵌入文本时按字符串/JSON 拼接。缺失路径或危险键（`__proto__` 等）报 `PIPELINE_MAPPING_INVALID`。流水线按顺序执行，任一步失败即停止并保留已完成步骤的记录。
 
 ## 任务 schema 与修订号
 
@@ -170,6 +190,9 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
 | SQLite `team_tools` | 草稿可被用户删除；已发布/停用/替代版本和源码永久保留用于审计 |
 | SQLite `team_tool_grants` | 随工具保留；用户可随时覆盖（撤销）授权 |
 | SQLite `team_tool_runs` | 每次调用尝试追加保留，当前没有自动裁剪（面板显示最近 50 条） |
+| SQLite `team_pipelines` | 草稿可被用户删除；已发布/停用/替代版本和步骤模板永久保留 |
+| SQLite `team_pipeline_grants` | 随流水线保留；用户可随时覆盖（撤销）授权 |
+| SQLite `team_pipeline_runs` | 每次调用尝试追加保留，当前没有自动裁剪（面板显示最近 50 条） |
 | 集成日志 | 永久保留在任务 `artifacts/` |
 | handoffs | 保留用于审计，当前不自动删除 |
 | deliveries | 保留最终交付报告 |

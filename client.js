@@ -697,6 +697,57 @@ window.__ModuleLoader__.load({
       toolsInvalidSchema: '输入 schema 必须是有效的 JSON 对象。',
       toolsSourceRequired: '请填写或读取 Node 脚本源码。',
       toolsActionFailed: '工具库操作失败：',
+      tabPipelines: '流水线',
+      pipelinesIntro: '项目共享流水线：把多个已发布工具按顺序串联，步骤间可用 {{input.x}}、{{steps.N.summary}}、{{steps.N.data.x}} 传参。员工只能看到已发布且授权给本人的流水线；只有主 PM 会话可编辑、发布、启停和授权。',
+      pipelinesReadOnlyReturn: '当前不是项目主 PM 会话：可以只读查看流水线、步骤、授权和运行记录；编辑、发布、启停和授权请在主 PM 会话完成。',
+      pipelinesDrafts: '待审核流水线草稿',
+      pipelinesDraftsEmpty: '没有待审核的流水线草稿。',
+      pipelinesPublished: '已发布流水线',
+      pipelinesNone: '还没有已发布流水线。你可以上传一条，或让员工用 superteam_pipelines 提交草稿。',
+      pipelinesRuns: '流水线运行记录',
+      pipelinesNoRuns: '还没有流水线运行记录。',
+      pipelinesNewTitle: '上传 / 新建流水线草稿',
+      pipelinesEditTitle: '编辑流水线草稿',
+      pipelinesId: '流水线 id',
+      pipelinesIdHelp: '小写字母开头，可含数字、_、-；建议发布前定好。',
+      pipelinesName: '名称',
+      pipelinesDescription: '说明（员工会看到）',
+      pipelinesInputSchema: '流水线输入 JSON Schema',
+      pipelinesSteps: '步骤',
+      pipelinesAddStep: '添加步骤',
+      pipelinesRemoveStep: '移除',
+      pipelinesStepTool: '工具',
+      pipelinesStepInput: '输入模板（JSON，可用 {{input.x}} / {{steps.0.summary}}）',
+      pipelinesStepToolPlaceholder: '选择已发布工具',
+      pipelinesStepsHint: '最多 8 步；步骤输入模板中的字符串可用 {{input.字段}}、{{steps.0.summary}}、{{steps.0.data.字段}}、{{steps.0.artifacts.0}}。整个字符串只有一个占位符时保留原类型，嵌入文本时按字符串/JSON 拼接。',
+      pipelinesSaveDraft: '保存草稿',
+      pipelinesPublish: '发布',
+      pipelinesPublishConfirm: '确认发布',
+      pipelinesPublishWarn: '发布后，现有员工授权会立即作用于新版本；每条步骤会固定引用发布时的工具版本。',
+      pipelinesDeleteDraft: '删除草稿',
+      pipelinesDeleteConfirm: '确认删除草稿',
+      pipelinesDeleteWarn: '删除流水线草稿不可恢复；已发布版本不受影响。',
+      pipelinesEditDraft: '编辑草稿',
+      pipelinesStatusPublished: '已发布',
+      pipelinesStatusDisabled: '已禁用',
+      pipelinesEnable: '启用',
+      pipelinesDisable: '禁用',
+      pipelinesGrants: '授权员工',
+      pipelinesGrantsHelp: '勾选即保存；只有被授权的员工可以调用这条流水线。',
+      pipelinesViewSteps: '查看步骤与模板',
+      pipelinesViewSchema: '查看输入 schema',
+      pipelinesSavedNotice: '流水线草稿已保存。',
+      pipelinesPublishedNotice: '流水线已发布。',
+      pipelinesEnabledNotice: '流水线已启用。',
+      pipelinesDisabledNotice: '流水线已禁用。',
+      pipelinesDeletedNotice: '流水线草稿已删除。',
+      pipelinesGrantsSavedNotice: '流水线授权已更新。',
+      pipelinesInvalidId: '流水线 id 需为小写字母开头，仅含小写字母、数字、_ 或 -。',
+      pipelinesMissingFields: '请填写流水线 id、名称和说明。',
+      pipelinesInvalidSchema: '流水线输入 schema 必须是有效的 JSON 对象。',
+      pipelinesInvalidSteps: '至少需要一个步骤；每个步骤需要选择工具，并填写有效的 JSON 对象作为输入模板。',
+      pipelinesNoTools: '还没有已发布工具；请先到工具库发布至少一个工具。',
+      pipelinesActionFailed: '流水线操作失败：',
       templatesTitle: '团队模板',
       templatesEmpty: '暂无模板',
       templatesIntro: '模板只决定岗位编制、职责和默认流程，不会新增 DSH 预设。套用后项目配置独立演化，之后改模板不会回写已套用的项目。',
@@ -1546,6 +1597,57 @@ window.__ModuleLoader__.load({
       toolsInvalidSchema: 'Input schema must be a valid JSON object.',
       toolsSourceRequired: 'Enter or load the Node script source.',
       toolsActionFailed: 'Tool library action failed: ',
+      tabPipelines: 'Pipelines',
+      pipelinesIntro: 'Shared project pipelines chain several published tools in order. Steps can pass data with {{input.x}}, {{steps.N.summary}} or {{steps.N.data.x}}. Employees see and call only published pipelines granted to them; only the primary PM session can edit, publish, enable/disable and grant.',
+      pipelinesReadOnlyReturn: 'This is not the project primary PM session: you can view pipelines, steps, grants and run records read-only. Edit, publish, enable/disable and grants require the primary PM session.',
+      pipelinesDrafts: 'Pipeline drafts awaiting review',
+      pipelinesDraftsEmpty: 'No pipeline drafts.',
+      pipelinesPublished: 'Published pipelines',
+      pipelinesNone: 'No published pipelines yet. Upload one, or let an employee submit a draft with superteam_pipelines.',
+      pipelinesRuns: 'Pipeline run records',
+      pipelinesNoRuns: 'No pipeline runs yet.',
+      pipelinesNewTitle: 'Upload / create pipeline draft',
+      pipelinesEditTitle: 'Edit pipeline draft',
+      pipelinesId: 'Pipeline id',
+      pipelinesIdHelp: 'Start with a lowercase letter; use lowercase letters, digits, _ or -. Keep it stable after publishing.',
+      pipelinesName: 'Name',
+      pipelinesDescription: 'Description (shown to employees)',
+      pipelinesInputSchema: 'Pipeline input JSON Schema',
+      pipelinesSteps: 'Steps',
+      pipelinesAddStep: 'Add step',
+      pipelinesRemoveStep: 'Remove',
+      pipelinesStepTool: 'Tool',
+      pipelinesStepInput: 'Input template (JSON; may use {{input.x}} / {{steps.0.summary}})',
+      pipelinesStepToolPlaceholder: 'Choose a published tool',
+      pipelinesStepsHint: 'At most 8 steps. Step input template strings may use {{input.field}}, {{steps.0.summary}}, {{steps.0.data.field}} or {{steps.0.artifacts.0}}. A whole-string placeholder keeps its value type; embedded placeholders render strings/JSON.',
+      pipelinesSaveDraft: 'Save draft',
+      pipelinesPublish: 'Publish',
+      pipelinesPublishConfirm: 'Confirm publish',
+      pipelinesPublishWarn: 'Existing employee grants apply to the new version immediately; every step pins the tool version current at publish time.',
+      pipelinesDeleteDraft: 'Delete draft',
+      pipelinesDeleteConfirm: 'Confirm delete draft',
+      pipelinesDeleteWarn: 'Deleting a pipeline draft is irreversible; published versions are not affected.',
+      pipelinesEditDraft: 'Edit draft',
+      pipelinesStatusPublished: 'Published',
+      pipelinesStatusDisabled: 'Disabled',
+      pipelinesEnable: 'Enable',
+      pipelinesDisable: 'Disable',
+      pipelinesGrants: 'Granted employees',
+      pipelinesGrantsHelp: 'Changes save immediately; only granted employees can run this pipeline.',
+      pipelinesViewSteps: 'View steps and templates',
+      pipelinesViewSchema: 'View input schema',
+      pipelinesSavedNotice: 'Pipeline draft saved.',
+      pipelinesPublishedNotice: 'Pipeline published.',
+      pipelinesEnabledNotice: 'Pipeline enabled.',
+      pipelinesDisabledNotice: 'Pipeline disabled.',
+      pipelinesDeletedNotice: 'Pipeline draft deleted.',
+      pipelinesGrantsSavedNotice: 'Pipeline grants updated.',
+      pipelinesInvalidId: 'Pipeline id must start with a lowercase letter and use only lowercase letters, digits, _ or -.',
+      pipelinesMissingFields: 'Enter a pipeline id, name and description.',
+      pipelinesInvalidSchema: 'Pipeline input schema must be a valid JSON object.',
+      pipelinesInvalidSteps: 'Add at least one step; each step needs a tool and a valid JSON object as its input template.',
+      pipelinesNoTools: 'No published tools yet; publish at least one tool in the Tool library first.',
+      pipelinesActionFailed: 'Pipeline action failed: ',
       templatesTitle: 'Team templates',
       templatesEmpty: 'No templates',
       templatesIntro: 'Templates define role rosters, charters, and default flows without adding DSH presets. A project gets its own copy when applied; later template edits do not rewrite it.',
@@ -2561,7 +2663,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
     function apply(ctx) {
       const fallbackText = (key) => zh[key] ?? en[key] ?? key
-      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'templates', 'watch']
+      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'pipelines', 'templates', 'watch']
       const DETAIL_TAB_IDS = ['overview', 'records', 'memory']
       const TICKET_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle', 'teal', 'violet']
       const TICKET_TYPE_DEFAULT_TONES = { feature: 'success', bug: 'error', task: 'accent', research: 'violet', chore: 'idle', epic: 'warn', incident: 'error' }
@@ -4370,6 +4472,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [toolActionError, setToolActionError] = React.useState('')
         const [toolBusy, setToolBusy] = React.useState('')
         const [toolConfirm, setToolConfirm] = React.useState(null)
+        const [pipelineLibrary, setPipelineLibrary] = React.useState(null)
+        const [pipelineLibraryLoading, setPipelineLibraryLoading] = React.useState(false)
+        const [pipelineLibraryError, setPipelineLibraryError] = React.useState('')
+        const [pipelineForm, setPipelineForm] = React.useState(null)
+        const [pipelineFormError, setPipelineFormError] = React.useState('')
+        const [pipelineNotice, setPipelineNotice] = React.useState('')
+        const [pipelineActionError, setPipelineActionError] = React.useState('')
+        const [pipelineBusy, setPipelineBusy] = React.useState('')
+        const [pipelineConfirm, setPipelineConfirm] = React.useState(null)
 
         const uidRef = React.useRef(null)
         if (!uidRef.current) uidRef.current = `st-${Math.random().toString(36).slice(2, 10)}`
@@ -4667,6 +4778,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setToolActionError('')
           setToolBusy('')
           setToolConfirm(null)
+          setPipelineLibrary(null)
+          setPipelineLibraryError('')
+          setPipelineForm(null)
+          setPipelineFormError('')
+          setPipelineNotice('')
+          setPipelineActionError('')
+          setPipelineBusy('')
+          setPipelineConfirm(null)
         }, [sessionId])
 
         React.useEffect(() => {
@@ -4923,6 +5042,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
           if (toolConfirm) {
             setToolConfirm(null)
+            return
+          }
+          if (pipelineConfirm) {
+            setPipelineConfirm(null)
+            return
+          }
+          if (pipelineForm) {
+            setPipelineForm(null)
+            setPipelineFormError('')
             return
           }
           if (toolForm) {
@@ -6812,6 +6940,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (toolLibrary) return
           void loadToolLibrary()
         }, [open, activeTab, data?.initialized, sessionId, canWrite, toolLibrary])
+
+        React.useEffect(() => {
+          if (!open || !data?.initialized || activeTab !== 'pipelines') return
+          if (pipelineLibrary) return
+          void loadPipelineLibrary()
+        }, [open, activeTab, data?.initialized, sessionId, canWrite, pipelineLibrary])
 
         React.useEffect(() => {
           if (activeTab !== 'versions') return
@@ -9036,6 +9170,179 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           await runToolAction('grant', 'setToolGrants', { tool_id: tool.tool_id, employee_uids: next }, 'toolsGrantsSavedNotice')
         }
 
+        async function loadPipelineLibrary(force = false) {
+          if (!sessionId || pipelineLibraryLoading && !force) return
+          const requestSession = sessionId
+          setPipelineLibraryLoading(true)
+          setPipelineLibraryError('')
+          try {
+            const result = await call('getPipelineLibrary', { sessionId })
+            if (currentSessionRef.current === requestSession) setPipelineLibrary(result)
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setPipelineLibraryError(`${t('pipelinesActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setPipelineLibraryLoading(false)
+          }
+        }
+
+        function newPipelineForm() {
+          setPipelineNotice('')
+          setPipelineActionError('')
+          setPipelineConfirm(null)
+          setPipelineFormError('')
+          const firstTool = pipelineLibrary?.tools?.[0]?.tool_id ?? ''
+          setPipelineForm({
+            originalId: null,
+            pipeline_id: '',
+            name: '',
+            description: '',
+            input_schema_text: JSON.stringify({ type: 'object', properties: {}, required: [], additionalProperties: false }, null, 2),
+            steps: [{ tool_id: firstTool, input_text: '{}' }],
+          })
+        }
+
+        function editPipelineDraft(draft) {
+          setPipelineNotice('')
+          setPipelineActionError('')
+          setPipelineConfirm(null)
+          setPipelineFormError('')
+          setPipelineForm({
+            originalId: draft.pipeline_id,
+            pipeline_id: draft.pipeline_id,
+            name: draft.name ?? '',
+            description: draft.description ?? '',
+            input_schema_text: JSON.stringify(draft.input_schema ?? { type: 'object', properties: {} }, null, 2),
+            steps: (draft.steps ?? []).map(step => ({ tool_id: step.tool_id, input_text: JSON.stringify(step.input ?? {}, null, 2) })),
+          })
+        }
+
+        function updatePipelineField(key, value) {
+          setPipelineForm(previous => previous ? { ...previous, [key]: value } : previous)
+          setPipelineFormError('')
+        }
+
+        function updatePipelineStep(index, key, value) {
+          setPipelineForm(previous => previous
+            ? { ...previous, steps: previous.steps.map((step, i) => i === index ? { ...step, [key]: value } : step) }
+            : previous)
+          setPipelineFormError('')
+        }
+
+        function addPipelineStep() {
+          setPipelineForm(previous => {
+            if (!previous || previous.steps.length >= 8) return previous
+            return { ...previous, steps: [...previous.steps, { tool_id: pipelineLibrary?.tools?.[0]?.tool_id ?? '', input_text: '{}' }] }
+          })
+          setPipelineFormError('')
+        }
+
+        function removePipelineStep(index) {
+          setPipelineForm(previous => previous && previous.steps.length > 1
+            ? { ...previous, steps: previous.steps.filter((_step, i) => i !== index) }
+            : previous)
+          setPipelineFormError('')
+        }
+
+        async function savePipelineForm() {
+          if (!sessionId || !pipelineForm || pipelineBusy) return
+          const pipelineId = pipelineForm.pipeline_id.trim()
+          const name = pipelineForm.name.trim()
+          const description = pipelineForm.description.trim()
+          if (!/^[a-z][a-z0-9_-]{0,47}$/.test(pipelineId)) {
+            setPipelineFormError(t('pipelinesInvalidId'))
+            return
+          }
+          if (!name || !description) {
+            setPipelineFormError(t('pipelinesMissingFields'))
+            return
+          }
+          let schema
+          try {
+            schema = JSON.parse(pipelineForm.input_schema_text)
+            if (!schema || typeof schema !== 'object' || Array.isArray(schema)) throw new Error('not an object')
+          } catch {
+            setPipelineFormError(t('pipelinesInvalidSchema'))
+            return
+          }
+          if (!Array.isArray(pipelineForm.steps) || pipelineForm.steps.length === 0) {
+            setPipelineFormError(t('pipelinesInvalidSteps'))
+            return
+          }
+          const steps = []
+          for (const step of pipelineForm.steps) {
+            let input
+            try {
+              input = JSON.parse(step.input_text)
+              if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('not an object')
+            } catch {
+              setPipelineFormError(t('pipelinesInvalidSteps'))
+              return
+            }
+            if (!step.tool_id) {
+              setPipelineFormError(t('pipelinesInvalidSteps'))
+              return
+            }
+            steps.push({ tool_id: step.tool_id, input })
+          }
+          setPipelineBusy('save')
+          setPipelineFormError('')
+          setPipelineActionError('')
+          setPipelineNotice('')
+          const requestSession = sessionId
+          try {
+            const result = await call('savePipelineDraft', {
+              sessionId,
+              pipeline_id: pipelineId,
+              name,
+              description,
+              input_schema: schema,
+              steps,
+            })
+            if (currentSessionRef.current !== requestSession) return
+            if (result?.pipeline_library) setPipelineLibrary(result.pipeline_library)
+            setPipelineForm(null)
+            setPipelineNotice(t('pipelinesSavedNotice'))
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setPipelineFormError(`${t('pipelinesActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setPipelineBusy('')
+          }
+        }
+
+        async function runPipelineAction(busyKey, endpoint, payload, noticeKey) {
+          if (!sessionId || pipelineBusy) return
+          setPipelineBusy(busyKey)
+          setPipelineActionError('')
+          setPipelineNotice('')
+          const requestSession = sessionId
+          try {
+            const result = await call(endpoint, { sessionId, ...payload })
+            if (currentSessionRef.current !== requestSession) return
+            if (result?.pipeline_library) setPipelineLibrary(result.pipeline_library)
+            setPipelineConfirm(null)
+            setPipelineNotice(t(noticeKey))
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setPipelineActionError(`${t('pipelinesActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setPipelineBusy('')
+          }
+        }
+
+        async function togglePipelineGrant(pipeline, employeeUid, checked) {
+          if (!sessionId || pipelineBusy) return
+          const current = Array.isArray(pipeline.granted_employee_uids) ? pipeline.granted_employee_uids : []
+          const next = checked
+            ? [...new Set([...current, employeeUid])]
+            : current.filter(uid => uid !== employeeUid)
+          await runPipelineAction('grant', 'setPipelineGrants', { pipeline_id: pipeline.pipeline_id, employee_uids: next }, 'pipelinesGrantsSavedNotice')
+        }
+
         async function loadTemplates() {
           const requestId = ++templateLoadRequestRef.current
           setTemplatesLoading(true)
@@ -10109,11 +10416,217 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           return children
         }
 
+        function renderPipelineGrants(pipeline, employees) {
+          const granted = Array.isArray(pipeline.granted_employee_uids) ? pipeline.granted_employee_uids : []
+          return h('div', { className: 'st-tool-grants' },
+            ...employees.map(employee => h('label', { key: `${pipeline.pipeline_id}-${employee.uid}`, className: 'st-check st-tool-grant' },
+              h('input', {
+                type: 'checkbox',
+                checked: granted.includes(employee.uid),
+                disabled: Boolean(pipelineBusy) || !canWrite,
+                onChange: (event) => { if (canWrite) void togglePipelineGrant(pipeline, employee.uid, event.target.checked) },
+              }),
+              h('span', {}, `${employee.name} ${employee.uid}${employee.enabled === false ? ` (${t('employeeDisabled')})` : ''}`))))
+        }
+
+        function renderPipelineForm() {
+          const editing = Boolean(pipelineForm.originalId)
+          const tools = pipelineLibrary?.tools ?? []
+          return h('section', { key: 'pipeline-form', className: 'st-card st-tool-card', 'aria-label': editing ? t('pipelinesEditTitle') : t('pipelinesNewTitle') },
+            h('div', { className: 'st-card-head' },
+              h('h3', { className: 'st-card-title' }, h(Icon, { name: 'list', size: 16 }), editing ? t('pipelinesEditTitle') : t('pipelinesNewTitle'))),
+            tools.length === 0
+              ? h('div', { className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, t('pipelinesNoTools')))
+              : null,
+            h('div', { className: 'st-form-grid' },
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('pipelinesId')),
+                h('input', { type: 'text', className: 'st-input', value: pipelineForm.pipeline_id, readOnly: editing, disabled: editing, maxLength: 48, onChange: (event) => updatePipelineField('pipeline_id', event.target.value) }),
+                h('span', { className: 'st-help' }, t('pipelinesIdHelp'))),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('pipelinesName')),
+                h('input', { type: 'text', className: 'st-input', value: pipelineForm.name, maxLength: 80, onChange: (event) => updatePipelineField('name', event.target.value) })),
+              h('label', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('pipelinesDescription')),
+                h('textarea', { className: 'st-input', rows: 3, value: pipelineForm.description, onChange: (event) => updatePipelineField('description', event.target.value) })),
+              h('label', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('pipelinesInputSchema')),
+                h('textarea', { className: 'st-input', rows: 6, spellCheck: false, value: pipelineForm.input_schema_text, onChange: (event) => updatePipelineField('input_schema_text', event.target.value) })),
+              h('div', { className: 'st-field st-field--full' },
+                h('div', { className: 'st-card-head' },
+                  h('span', { className: 'st-label' }, t('pipelinesSteps')),
+                  h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: addPipelineStep, disabled: Boolean(pipelineBusy) || pipelineForm.steps.length >= 8 }, h(Icon, { name: 'plus', size: 14 }), t('pipelinesAddStep'))),
+                h('div', { className: 'st-role-list' },
+                  ...pipelineForm.steps.map((step, index) => h('div', { key: `pipeline-step-${index}`, className: 'st-card st-tool-card' },
+                    h('div', { className: 'st-tool-meta' },
+                      h('span', { className: 'st-id' }, `${index + 1}`),
+                      h('select', { className: 'st-input st-select', value: step.tool_id, onChange: (event) => updatePipelineStep(index, 'tool_id', event.target.value) },
+                        h('option', { value: '' }, t('pipelinesStepToolPlaceholder')),
+                        ...tools.map(tool => h('option', { key: `${index}-${tool.tool_id}`, value: tool.tool_id }, `${tool.name} (${tool.tool_id}@v${tool.version})`))),
+                      pipelineForm.steps.length > 1
+                        ? h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => removePipelineStep(index), disabled: Boolean(pipelineBusy) }, t('pipelinesRemoveStep'))
+                        : null),
+                    h('label', { className: 'st-field' },
+                      h('span', { className: 'st-label' }, t('pipelinesStepInput')),
+                      h('textarea', { className: 'st-input', rows: 3, spellCheck: false, value: step.input_text, onChange: (event) => updatePipelineStep(index, 'input_text', event.target.value) }))))),
+                h('span', { className: 'st-help' }, t('pipelinesStepsHint')))),
+            pipelineFormError ? h('div', { className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, pipelineFormError)) : null,
+            h('div', { className: 'st-form-actions' },
+              h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void savePipelineForm() }, disabled: Boolean(pipelineBusy) || tools.length === 0 }, pipelineBusy === 'save' ? t('saving') : t('pipelinesSaveDraft')),
+              h('button', { type: 'button', className: 'st-btn st-btn--secondary', onClick: () => { setPipelineForm(null); setPipelineFormError('') }, disabled: Boolean(pipelineBusy) }, t('cancel'))))
+        }
+
+        function renderPipelineConfirm() {
+          const isPublish = pipelineConfirm.type === 'publish'
+          return h('div', { key: 'pipeline-confirm', className: 'st-card st-tool-card', role: 'alertdialog', 'aria-label': isPublish ? t('pipelinesPublishConfirm') : t('pipelinesDeleteConfirm') },
+            h('p', { className: 'st-muted' }, isPublish ? t('pipelinesPublishWarn') : t('pipelinesDeleteWarn')),
+            h('div', { className: 'st-form-actions' },
+              h('button', {
+                type: 'button',
+                className: isPublish ? 'st-btn st-btn--primary' : 'st-btn st-btn--danger',
+                disabled: Boolean(pipelineBusy),
+                onClick: () => {
+                  if (isPublish) void runPipelineAction('publish', 'publishPipelineDraft', { pipeline_id: pipelineConfirm.pipelineId }, 'pipelinesPublishedNotice')
+                  else void runPipelineAction('delete', 'deletePipelineDraft', { pipeline_id: pipelineConfirm.pipelineId }, 'pipelinesDeletedNotice')
+                },
+              }, isPublish ? t('pipelinesPublishConfirm') : t('pipelinesDeleteConfirm')),
+              h('button', { type: 'button', className: 'st-btn st-btn--secondary', onClick: () => setPipelineConfirm(null), disabled: Boolean(pipelineBusy) }, t('cancel'))))
+        }
+
+        function renderPipelines() {
+          const lib = pipelineLibrary
+          const drafts = lib?.drafts ?? []
+          const pipelines = lib?.pipelines ?? []
+          const runs = lib?.runs ?? []
+          const employees = lib?.employees ?? []
+          const tools = lib?.tools ?? []
+          const pmSessionId = data?.office?.pm_session_id
+          const pmTitle = data?.office?.title
+          const children = [
+            ...(!canWrite
+              ? [banner('neutral', 'shield', h(React.Fragment, null,
+                  h('span', { className: 'st-banner-line' }, `${t('readOnly')} · ${t('pipelinesReadOnlyReturn')}`),
+                  h('span', { className: 'st-banner-line' }, pmSessionId
+                    ? `${t('toolsReadOnlySession')}${pmTitle ? `${pmTitle} · ` : ''}${pmSessionId}`
+                    : t('toolsReadOnlyNoPrimary'))), 'readonly')]
+              : []),
+            h('div', { key: 'pipelines-head', className: 'st-section-head' },
+              h('div', {},
+                h('h3', { className: 'st-section-title' }, h(Icon, { name: 'list', size: 16 }), t('tabPipelines')),
+                h('p', { className: 'st-section-desc' }, t('pipelinesIntro'))),
+              h('div', { className: 'st-card-actions' },
+                h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => { void loadPipelineLibrary(true) }, disabled: Boolean(pipelineBusy) || pipelineLibraryLoading },
+                  h(Icon, { name: 'refresh', size: 14 }), pipelineLibraryLoading ? t('refreshing') : t('toolsRefresh')),
+                canWrite
+                  ? h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: newPipelineForm, disabled: Boolean(pipelineBusy) || Boolean(pipelineForm) || tools.length === 0 },
+                      h(Icon, { name: 'plus', size: 14 }), t('pipelinesNewTitle'))
+                  : null)),
+          ]
+          if (pipelineNotice) children.push(h('p', { key: 'pipeline-notice', className: 'st-muted', role: 'status' }, pipelineNotice))
+          if (pipelineActionError) children.push(h('div', { key: 'pipeline-action-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, pipelineActionError)))
+          if (pipelineLibraryError) children.push(h('div', { key: 'pipeline-load-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, pipelineLibraryError)))
+          if (canWrite && pipelineConfirm) children.push(renderPipelineConfirm())
+          if (canWrite && pipelineForm) children.push(renderPipelineForm())
+          if (pipelineLibraryLoading && !lib) children.push(h('p', { key: 'pipelines-loading', className: 'st-muted' }, t('toolsLoading')))
+          if (!lib && !pipelineLibraryLoading) return children
+
+          children.push(h('section', { key: 'pipelines-drafts', className: 'st-tool-section' },
+            h('h4', { className: 'st-section-title' }, t('pipelinesDrafts')),
+            drafts.length === 0
+              ? h('p', { className: 'st-muted' }, t('pipelinesDraftsEmpty'))
+              : drafts.map(draft => h('div', { key: `pipeline-draft-${draft.pipeline_id}-${draft.version}`, className: 'st-card st-tool-card' },
+                  h('div', { className: 'st-card-head' },
+                    h('div', { className: 'st-tool-meta' },
+                      h('h3', { className: 'st-card-title' }, draft.name),
+                      h('span', { className: 'st-id' }, `${draft.pipeline_id}@v${draft.version}`),
+                      toolRiskBadge(draft.risk)),
+                    h(Badge, { tone: 'warn' }, t('pipelinesDrafts'))),
+                  h('p', { className: 'st-muted' }, draft.description),
+                  h('div', { className: 'st-tool-meta' },
+                    h('span', { className: 'st-muted' }, `${t('toolsDraftBy')}: ${draft.proposed_by_name ?? '-'} (${draft.proposed_by_uid ?? '-'})`),
+                    draft.has_published ? h('span', { className: 'st-muted' }, t('toolsHasPublished')) : null),
+                  h('div', { className: 'st-flow' }, ...(draft.steps ?? []).flatMap((step, index) => [
+                    index > 0 ? h('span', { key: `d-arrow-${index}`, className: 'st-flow-arrow', 'aria-hidden': true }, '→') : null,
+                    h('span', { key: `d-step-${index}`, className: 'st-flow-chip' }, `${step.tool_id}@v${step.version}`),
+                  ]).filter(Boolean)),
+                  h('details', { className: 'st-tool-source' }, h('summary', {}, t('pipelinesViewSteps')), h('pre', { className: 'st-tool-pre' }, JSON.stringify(draft.steps, null, 2))),
+                  h('details', { className: 'st-tool-source' }, h('summary', {}, t('pipelinesViewSchema')), h('pre', { className: 'st-tool-pre' }, JSON.stringify(draft.input_schema, null, 2))),
+                  canWrite
+                    ? h('div', { className: 'st-form-actions' },
+                        h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: () => { setPipelineActionError(''); setPipelineConfirm({ type: 'publish', pipelineId: draft.pipeline_id }) }, disabled: Boolean(pipelineBusy) }, t('pipelinesPublish')),
+                        h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => editPipelineDraft(draft), disabled: Boolean(pipelineBusy) }, t('pipelinesEditDraft')),
+                        h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { setPipelineActionError(''); setPipelineConfirm({ type: 'delete', pipelineId: draft.pipeline_id }) }, disabled: Boolean(pipelineBusy) }, t('pipelinesDeleteDraft')))
+                    : null))))
+
+          children.push(h('section', { key: 'pipelines-published', className: 'st-tool-section' },
+            h('h4', { className: 'st-section-title' }, t('pipelinesPublished')),
+            pipelines.length === 0
+              ? h('p', { className: 'st-muted' }, t('pipelinesNone'))
+              : pipelines.map(pipeline => {
+                  const disabled = pipeline.status === 'disabled'
+                  return h('div', { key: `pipeline-${pipeline.pipeline_id}`, className: 'st-card st-tool-card' },
+                    h('div', { className: 'st-card-head' },
+                      h('div', { className: 'st-tool-meta' },
+                        h('h3', { className: 'st-card-title' }, pipeline.name),
+                        h('span', { className: 'st-id' }, `${pipeline.pipeline_id}@v${pipeline.version}`),
+                        toolRiskBadge(pipeline.risk)),
+                      h('div', { className: 'st-tool-meta' },
+                        h(Badge, { tone: disabled ? 'neutral' : 'success' }, disabled ? t('pipelinesStatusDisabled') : t('pipelinesStatusPublished')),
+                        canWrite
+                          ? h('button', {
+                              type: 'button',
+                              className: `st-btn st-btn--sm ${disabled ? 'st-btn--secondary' : 'st-btn--danger-ghost'}`,
+                              disabled: Boolean(pipelineBusy),
+                              onClick: () => { void runPipelineAction('status', 'setPipelineEnabled', { pipeline_id: pipeline.pipeline_id, enabled: disabled }, disabled ? 'pipelinesEnabledNotice' : 'pipelinesDisabledNotice') },
+                            }, disabled ? t('pipelinesEnable') : t('pipelinesDisable'))
+                          : null)),
+                    h('p', { className: 'st-muted' }, pipeline.description),
+                    h('div', { className: 'st-tool-meta' },
+                      h('span', { className: 'st-muted' }, `${t('toolsVersionLabel')} v${pipeline.version}`),
+                      pipeline.published_by_name ? h('span', { className: 'st-muted' }, `${t('toolsDraftBy')}: ${pipeline.published_by_name}`) : null),
+                    h('div', { className: 'st-flow' }, ...(pipeline.steps ?? []).flatMap((step, index) => [
+                      index > 0 ? h('span', { key: `p-arrow-${index}`, className: 'st-flow-arrow', 'aria-hidden': true }, '→') : null,
+                      h('span', { key: `p-step-${index}`, className: 'st-flow-chip' }, `${step.tool_id}@v${step.version}`),
+                    ]).filter(Boolean)),
+                    h('details', { className: 'st-tool-source' }, h('summary', {}, t('pipelinesViewSteps')), h('pre', { className: 'st-tool-pre' }, JSON.stringify(pipeline.steps, null, 2))),
+                    h('details', { className: 'st-tool-source' }, h('summary', {}, t('pipelinesViewSchema')), h('pre', { className: 'st-tool-pre' }, JSON.stringify(pipeline.input_schema, null, 2))),
+                    h('div', { className: 'st-field st-field--full' },
+                      h('span', { className: 'st-label' }, t('pipelinesGrants')),
+                      h('span', { className: 'st-help' }, t('pipelinesGrantsHelp')),
+                      employees.length === 0
+                        ? h('p', { className: 'st-muted' }, t('pipelinesGrants'))
+                        : renderPipelineGrants(pipeline, employees)))
+                })))
+
+          children.push(h('section', { key: 'pipelines-runs', className: 'st-tool-section' },
+            h('h4', { className: 'st-section-title' }, t('pipelinesRuns')),
+            runs.length === 0
+              ? h('p', { className: 'st-muted' }, t('pipelinesNoRuns'))
+              : runs.map(run => {
+                  const tone = run.status === 'succeeded' ? 'success' : run.status === 'denied' ? 'warn' : 'error'
+                  const label = run.status === 'succeeded' ? t('toolsRunSucceeded')
+                    : run.status === 'denied' ? t('toolsRunDenied')
+                      : run.status === 'timeout' ? t('toolsRunTimeout') : t('toolsRunFailed')
+                  return h('div', { key: `pipeline-run-${run.id}`, className: 'st-card st-tool-card' },
+                    h('div', { className: 'st-card-head' },
+                      h('h3', { className: 'st-card-title' }, `#${run.id} ${run.pipeline_id}@v${run.version ?? '-'}`),
+                      h(Badge, { tone }, label)),
+                    h('div', { className: 'st-tool-meta' },
+                      h('span', { className: 'st-muted' }, `${t('toolsCaller')}: ${run.employee_name ?? '-'} ${run.employee_uid ?? ''}${run.task_id ? ` · ${run.task_id}` : ''}`),
+                      run.duration_ms !== null && run.duration_ms !== undefined ? h('span', { className: 'st-muted' }, `${t('toolsDuration')}: ${formatDurationMs(run.duration_ms, t)}`) : null),
+                    run.summary ? h('p', { className: 'st-muted' }, `${t('toolsRunSummary')}: ${run.summary}`) : null,
+                    (run.steps ?? []).length > 0 ? h('div', { className: 'st-tool-meta' }, ...(run.steps ?? []).map(step => h('span', { key: `run-${run.id}-step-${step.index}`, className: 'st-version-role-chip' }, `${step.index + 1}. ${step.tool_id}@v${step.tool_version ?? '-'} #${step.run_id ?? '-'} ${step.status}`))) : null,
+                    run.error ? h('div', { className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, run.error)) : null)
+                })))
+          return children
+        }
+
         function renderMainTabContent(tabId) {
           if (tabId === 'overview') return renderOverview()
           if (tabId === 'team') return renderTeam()
           if (tabId === 'roles') return renderRoles()
           if (tabId === 'tools') return renderTools()
+          if (tabId === 'pipelines') return renderPipelines()
           if (tabId === 'templates') return renderTemplatesTab()
           if (tabId === 'watch') return renderWatch()
           if (tabId === 'versions') return renderVersions()
@@ -10193,6 +10706,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             }
             void load()
             if (activeTab === 'tools') void loadToolLibrary(true)
+            if (activeTab === 'pipelines') void loadPipelineLibrary(true)
           }
         }
 
@@ -10312,6 +10826,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           ['team', t('tabTeam'), (data?.employees ?? []).length, null],
           ['roles', t('tabRoles'), (data?.roles ?? []).length, null],
           ['tools', t('tabTools'), toolLibrary ? (toolLibrary.tools ?? []).length : null, (toolLibrary?.drafts ?? []).length > 0 ? 'warn' : null],
+          ['pipelines', t('tabPipelines'), pipelineLibrary ? (pipelineLibrary.pipelines ?? []).length : null, (pipelineLibrary?.drafts ?? []).length > 0 ? 'warn' : null],
           ['templates', t('tabTemplates'), templates ? templates.length : null, null],
           ['watch', t('tabWatch'), null, tickDotTone],
         ]

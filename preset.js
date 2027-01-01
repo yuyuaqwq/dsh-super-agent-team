@@ -862,6 +862,20 @@ export function apply(ctx, options = {}) {
       run: (store, args) => store.teamTools(args),
     }),
     makeTool(ctx, {
+      name: 'superteam_pipelines',
+      description: 'Use project shared pipelines: ordered multi-step compositions of already-published tools. Only pipelines published by the user AND granted to this employee are visible/callable. action="list" returns compact granted pipelines; action="describe" returns one pipeline\'s input schema, ordered steps and input templates; action="call" runs all steps in order with JSON input and returns a bounded summary, last-step data, artifacts, pipeline run_id and per-step tool run_ids; action="propose" submits or updates a pipeline draft for user review. Steps use published tools and may pass data with {{input.field}}, {{steps.0.summary}}, {{steps.0.data.field}} or {{steps.0.artifacts.0}}. Pipeline drafts are NOT executable; only the human user publishes, disables and grants pipelines in the Superteam panel. Use a pipeline when a task needs several deterministic steps; otherwise use superteam_tools.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['list', 'describe', 'call', 'propose'], description: 'list = granted pipelines; describe = schema, steps and templates; call = run with input; propose = submit a draft for user review.' },
+        pipeline_id: { type: 'string', description: 'Pipeline key for describe/call/propose (lowercase letters, digits, underscore, hyphen; max 48).' },
+        input: { type: 'object', additionalProperties: true, description: 'For action=call: JSON input object matching the pipeline input_schema.' },
+        name: { type: 'string', description: 'For action=propose: short display name (max 80 chars).' },
+        description: { type: 'string', description: 'For action=propose: what the pipeline does, when to use it and its output contract (max 4000 chars).' },
+        input_schema: { type: 'object', additionalProperties: true, description: 'For action=propose: JSON Schema object with type "object" describing the pipeline input.' },
+        steps: { type: 'array', minItems: 1, maxItems: 8, description: 'For action=propose: ordered steps. Each step is { tool_id, input } where input is a JSON object; values may use {{input.field}} and {{steps.N.summary|data|artifacts}} placeholders.', items: { type: 'object', additionalProperties: false, required: ['tool_id'], properties: { tool_id: { type: 'string' }, input: { type: 'object', additionalProperties: true } } } },
+      }, ['action']),
+      run: (store, args) => store.teamPipelines(args),
+    }),
+    makeTool(ctx, {
       name: 'superteam_team_settings',
       description: 'Inspect or change project-wide team execution settings, especially parallel safety. Use get to inspect. Use set only when the user explicitly asks for parallel workers / faster throughput. max_parallel_workers > 1 requires a non-empty integration_command and a clean git project whose root is the workspace; the Host creates one worktree and branch per task, enforces write scopes and serial tester/auditor resources, then merges each finished task serially into the main line and runs integration_command as the regression gate before delivery. Without these conditions new claims fall back to the original single-active shared-workspace flow. Never enable parallel mode on your own initiative.',
       parameters: objectSchema({

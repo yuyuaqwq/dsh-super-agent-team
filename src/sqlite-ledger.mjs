@@ -3,7 +3,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { TeamError } from './team-errors.mjs'
 
-export const LEDGER_SCHEMA_VERSION = 3
+export const LEDGER_SCHEMA_VERSION = 4
 const DATA_VERSIONS = new Map()
 
 export function ledgerDataVersion(root) {
@@ -181,6 +181,55 @@ CREATE TABLE IF NOT EXISTS team_tool_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_team_tool_runs_tool ON team_tool_runs(tool_id, id);
 CREATE INDEX IF NOT EXISTS idx_team_tool_runs_employee ON team_tool_runs(employee_uid, id);
+CREATE TABLE IF NOT EXISTS team_pipelines (
+  pipeline_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  input_schema TEXT NOT NULL,
+  steps TEXT NOT NULL,
+  risk TEXT NOT NULL,
+  status TEXT NOT NULL,
+  proposed_by_uid TEXT,
+  proposed_by_name TEXT,
+  created_at TEXT,
+  updated_at TEXT,
+  published_at TEXT,
+  published_by_uid TEXT,
+  published_by_name TEXT,
+  PRIMARY KEY (pipeline_id, version)
+);
+CREATE INDEX IF NOT EXISTS idx_team_pipelines_status ON team_pipelines(status, pipeline_id);
+CREATE TABLE IF NOT EXISTS team_pipeline_grants (
+  pipeline_id TEXT NOT NULL,
+  employee_uid TEXT NOT NULL,
+  granted_by_uid TEXT,
+  granted_by_name TEXT,
+  granted_at TEXT,
+  PRIMARY KEY (pipeline_id, employee_uid)
+);
+CREATE INDEX IF NOT EXISTS idx_team_pipeline_grants_employee ON team_pipeline_grants(employee_uid, pipeline_id);
+CREATE TABLE IF NOT EXISTS team_pipeline_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  pipeline_id TEXT NOT NULL,
+  version INTEGER,
+  employee_uid TEXT,
+  employee_name TEXT,
+  session_id TEXT,
+  task_id TEXT,
+  caller_kind TEXT,
+  status TEXT NOT NULL,
+  input_keys TEXT,
+  input_sha256 TEXT,
+  summary TEXT,
+  steps TEXT,
+  error TEXT,
+  started_at TEXT,
+  finished_at TEXT,
+  duration_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_team_pipeline_runs_pipeline ON team_pipeline_runs(pipeline_id, id);
+CREATE INDEX IF NOT EXISTS idx_team_pipeline_runs_employee ON team_pipeline_runs(employee_uid, id);
 `
 
 function parseJson(text, code, message) {
@@ -271,6 +320,64 @@ function toolRunFromRow(row) {
     summary: row.summary ?? null,
     output: row.output ?? null,
     artifacts: parse(row.artifacts, []),
+    error: row.error ?? null,
+    started_at: row.started_at ?? null,
+    finished_at: row.finished_at ?? null,
+    duration_ms: row.duration_ms ?? null,
+  }
+}
+
+function pipelineVersionFromRow(row) {
+  if (!row) return null
+  return {
+    pipeline_id: row.pipeline_id,
+    version: row.version,
+    name: row.name,
+    description: row.description,
+    input_schema: parseJson(row.input_schema, 'PIPELINE_INVALID', `pipeline ${row.pipeline_id} v${row.version} input_schema is malformed`),
+    steps: parseJson(row.steps, 'PIPELINE_INVALID', `pipeline ${row.pipeline_id} v${row.version} steps are malformed`),
+    risk: row.risk,
+    status: row.status,
+    proposed_by_uid: row.proposed_by_uid ?? null,
+    proposed_by_name: row.proposed_by_name ?? null,
+    created_at: row.created_at ?? null,
+    updated_at: row.updated_at ?? null,
+    published_at: row.published_at ?? null,
+    published_by_uid: row.published_by_uid ?? null,
+    published_by_name: row.published_by_name ?? null,
+  }
+}
+
+function pipelineGrantFromRow(row) {
+  return {
+    pipeline_id: row.pipeline_id,
+    employee_uid: row.employee_uid,
+    granted_by_uid: row.granted_by_uid ?? null,
+    granted_by_name: row.granted_by_name ?? null,
+    granted_at: row.granted_at ?? null,
+  }
+}
+
+function pipelineRunFromRow(row) {
+  if (!row) return null
+  let steps = []
+  if (row.steps) {
+    try { steps = JSON.parse(row.steps) } catch { steps = [] }
+  }
+  return {
+    id: row.id,
+    pipeline_id: row.pipeline_id,
+    version: row.version ?? null,
+    employee_uid: row.employee_uid ?? null,
+    employee_name: row.employee_name ?? null,
+    session_id: row.session_id ?? null,
+    task_id: row.task_id ?? null,
+    caller_kind: row.caller_kind ?? null,
+    status: row.status,
+    input_keys: (() => { try { return JSON.parse(row.input_keys || '[]') } catch { return [] } })(),
+    input_sha256: row.input_sha256 ?? null,
+    summary: row.summary ?? null,
+    steps,
     error: row.error ?? null,
     started_at: row.started_at ?? null,
     finished_at: row.finished_at ?? null,
@@ -784,5 +891,85 @@ export class SqliteLedger {
   async readToolRuns(limit = 50) {
     const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 200) : 50
     return this._withReadDb(db => db.prepare('SELECT * FROM team_tool_runs ORDER BY id DESC LIMIT ?').all(safeLimit).map(toolRunFromRow), [])
+  }
+
+  async listPipelineVersions() {
+    return this._withReadDb(db => db.prepare('SELECT * FROM team_pipelines ORDER BY pipeline_id, version DESC').all()
+      .map(pipelineVersionFromRow), [])
+  }
+
+  async getPipelineVersion(pipelineId, version) {
+    return this._withReadDb(db => pipelineVersionFromRow(db.prepare('SELECT * FROM team_pipelines WHERE pipeline_id = ? AND version = ?').get(pipelineId, version)), null)
+  }
+
+  async savePipelineVersion(pipeline, { insertOnly = false } = {}) {
+    const result = await this._writeTransaction(db => writeLedgerRow(db, 'team_pipelines', pipeline, {
+      insertOnly,
+      keyColumns: ['pipeline_id', 'version'],
+    }))
+    bumpDataVersion(this.root)
+    return pipeline
+  }
+
+  async deletePipelineDraft(pipelineId, version) {
+    return this._withDb(db => db.prepare("DELETE FROM team_pipelines WHERE pipeline_id = ? AND version = ? AND status = 'draft'").run(pipelineId, version))
+  }
+
+  async publishPipelineVersion({ pipelineId, version, at, publishedByUid, publishedByName }) {
+    const result = await this._writeTransaction(db => {
+      db.prepare("UPDATE team_pipelines SET status = 'superseded', updated_at = ? WHERE pipeline_id = ? AND version <> ? AND status IN ('published', 'disabled')")
+        .run(at, pipelineId, version)
+      const changed = db.prepare("UPDATE team_pipelines SET status = 'published', published_at = ?, published_by_uid = ?, published_by_name = ?, updated_at = ? WHERE pipeline_id = ? AND version = ? AND status = 'draft'")
+        .run(at, publishedByUid, publishedByName, at, pipelineId, version)
+      return Number(changed.changes ?? 0)
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async setPipelineVersionStatus({ pipelineId, version, status, at }) {
+    const result = await this._writeTransaction(db => {
+      const changed = db.prepare('UPDATE team_pipelines SET status = ?, updated_at = ? WHERE pipeline_id = ? AND version = ?')
+        .run(status, at, pipelineId, version)
+      return Number(changed.changes ?? 0)
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async readPipelineGrants(pipelineId = null) {
+    return this._withReadDb(db => {
+      const rows = pipelineId
+        ? db.prepare('SELECT * FROM team_pipeline_grants WHERE pipeline_id = ? ORDER BY employee_uid').all(pipelineId)
+        : db.prepare('SELECT * FROM team_pipeline_grants ORDER BY pipeline_id, employee_uid').all()
+      return rows.map(pipelineGrantFromRow)
+    }, [])
+  }
+
+  async replacePipelineGrants(pipelineId, grants) {
+    const result = await this._writeTransaction(db => {
+      db.prepare('DELETE FROM team_pipeline_grants WHERE pipeline_id = ?').run(pipelineId)
+      for (const grant of grants) {
+        writeLedgerRow(db, 'team_pipeline_grants', { pipeline_id: pipelineId, ...grant }, { insertOnly: true })
+      }
+      return db.prepare('SELECT * FROM team_pipeline_grants WHERE pipeline_id = ? ORDER BY employee_uid').all(pipelineId).map(pipelineGrantFromRow)
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async appendPipelineRun(run) {
+    const result = await this._withDb(db => writeLedgerRow(db, 'team_pipeline_runs', run, { insertOnly: true }))
+    bumpDataVersion(this.root)
+    return this.readPipelineRun(Number(result.lastInsertRowid))
+  }
+
+  async readPipelineRun(id) {
+    return this._withReadDb(db => pipelineRunFromRow(db.prepare('SELECT * FROM team_pipeline_runs WHERE id = ?').get(id)), null)
+  }
+
+  async readPipelineRuns(limit = 50) {
+    const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 200) : 50
+    return this._withReadDb(db => db.prepare('SELECT * FROM team_pipeline_runs ORDER BY id DESC LIMIT ?').all(safeLimit).map(pipelineRunFromRow), [])
   }
 }

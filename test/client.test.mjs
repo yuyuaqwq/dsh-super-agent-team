@@ -285,7 +285,7 @@ test('client role form selects models and reasoning effort from the DSH catalog 
 })
 
 test('client template tab exposes preview, guarded apply and custom template editing', () => {
-  assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'templates', 'watch'\]/)
+  assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'pipelines', 'templates', 'watch'\]/)
   assert.match(source, /tabTemplates:/)
   assert.match(source, /function renderTemplatesTab\(\)/)
   assert.match(source, /function renderTemplatePreview\(\)/)
@@ -711,4 +711,24 @@ test('client exposes the shared tool library with draft review, publishing, gran
   assert.match(source, /toolsReadOnlyReturn/)
   assert.match(source, /toolsReadOnlySession/)
   assert.doesNotMatch(source.slice(source.indexOf('function renderTools()'), source.indexOf('function renderMainTabContent')), /readOnlyText\(/)
+})
+
+test('client exposes the pipeline layer with ordered steps, read-only viewing, grants and run records', () => {
+  assert.match(source, /tabPipelines: '流水线'/)
+  assert.match(source, /tabPipelines: 'Pipelines'/)
+  assert.match(source, /const TOP_TAB_IDS = \[[^\]]*'pipelines'/)
+  assert.match(source, /function renderPipelines\(\)/)
+  assert.match(source, /function renderPipelineForm\(\)/)
+  assert.match(source, /function renderPipelineGrants\(pipeline, employees\)/)
+  assert.match(source, /call\('getPipelineLibrary', \{ sessionId \}\)/)
+  assert.match(source, /call\('savePipelineDraft', \{/)
+  assert.match(source, /'publishPipelineDraft'/)
+  assert.match(source, /'setPipelineEnabled'/)
+  assert.match(source, /'deletePipelineDraft'/)
+  assert.match(source, /'setPipelineGrants'/)
+  assert.match(source, /tabId === 'pipelines'\) return renderPipelines\(\)/)
+  assert.match(source, /pipelinesReadOnlyReturn/)
+  assert.match(source, /pipelinesStepsHint/)
+  assert.match(source, /pipelinesViewSteps/)
+  assert.match(source, /formatDurationMs\(run\.duration_ms, t\)/)
 })

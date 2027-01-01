@@ -2342,3 +2342,70 @@ test('Host tool library RPCs keep drafts, publication, enablement and grants in 
   assert.equal(deleted.ok, true, JSON.stringify(deleted.error ?? null))
   assert.equal(deleted.value.tool_library.drafts.length, 0)
 })
+
+test('Host pipeline RPCs require primary PM writes but allow read-only viewing from other sessions', async (t) => {
+  const host = await makeHost(t)
+  assert.equal((await host.call('bind', { sessionId: 'session-pm-a' })).ok, true)
+  const draft = await host.call('saveToolDraft', {
+    sessionId: 'session-pm-a',
+    tool_id: 'host_echo',
+    name: 'Host echo',
+    description: 'Echo value.',
+    risk: 'read',
+    timeout_ms: 30000,
+    input_schema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] },
+    source: "import { readFileSync } from 'node:fs'\nconst p = JSON.parse(readFileSync(0, 'utf8'))\nconsole.log(JSON.stringify({ summary: 'echo ' + p.input.value }))\n",
+  })
+  assert.equal(draft.ok, true)
+  assert.equal((await host.call('publishToolDraft', { sessionId: 'session-pm-a', tool_id: 'host_echo' })).ok, true)
+  const empty = await host.call('getPipelineLibrary', { sessionId: 'session-pm-a' })
+  assert.equal(empty.ok, true)
+  assert.equal(empty.value.pipelines.length, 0)
+  assert.ok(empty.value.tools.some(tool => tool.tool_id === 'host_echo'))
+
+  const pipelinePayload = {
+    sessionId: 'session-pm-a',
+    pipeline_id: 'host_pipe',
+    name: 'Host pipeline',
+    description: 'One host tool step.',
+    input_schema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] },
+    steps: [{ tool_id: 'host_echo', input: { value: '{{input.value}}' } }],
+  }
+  const saved = await host.call('savePipelineDraft', pipelinePayload)
+  assert.equal(saved.ok, true, JSON.stringify(saved.error ?? null))
+  assert.equal(saved.value.pipeline_library.drafts.length, 1)
+  assert.equal(saved.value.pipeline_library.drafts[0].risk, 'read')
+  const denied = await host.call('savePipelineDraft', { ...pipelinePayload, sessionId: 'session-pm-b', pipeline_id: 'other_pipe' })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'superteam/not-primary-pm')
+  const deniedPublish = await host.call('publishPipelineDraft', { sessionId: 'session-pm-b', pipeline_id: 'host_pipe' })
+  assert.equal(deniedPublish.ok, false)
+  assert.equal(deniedPublish.error.code, 'superteam/not-primary-pm')
+
+  const published = await host.call('publishPipelineDraft', { sessionId: 'session-pm-a', pipeline_id: 'host_pipe' })
+  assert.equal(published.ok, true, JSON.stringify(published.error ?? null))
+  assert.equal(published.value.pipeline_library.pipelines.length, 1)
+  assert.equal(published.value.pipeline_library.pipelines[0].steps[0].version, 1)
+  const grants = await host.call('setPipelineGrants', { sessionId: 'session-pm-a', pipeline_id: 'host_pipe', employee_uids: ['E0002'] })
+  assert.equal(grants.ok, true, JSON.stringify(grants.error ?? null))
+  assert.deepEqual(grants.value.pipeline_library.pipelines[0].granted_employee_uids, ['E0002'])
+  const deniedGrants = await host.call('setPipelineGrants', { sessionId: 'session-pm-b', pipeline_id: 'host_pipe', employee_uids: ['E0001'] })
+  assert.equal(deniedGrants.ok, false)
+  assert.equal(deniedGrants.error.code, 'superteam/not-primary-pm')
+  const readOnly = await host.call('getPipelineLibrary', { sessionId: 'session-pm-b' })
+  assert.equal(readOnly.ok, true)
+  assert.equal(readOnly.value.pipelines.length, 1)
+  assert.deepEqual(readOnly.value.pipelines[0].granted_employee_uids, ['E0002'])
+  assert.equal(readOnly.value.pipelines[0].steps[0].tool_id, 'host_echo')
+
+  const disabled = await host.call('setPipelineEnabled', { sessionId: 'session-pm-a', pipeline_id: 'host_pipe', enabled: false })
+  assert.equal(disabled.ok, true, JSON.stringify(disabled.error ?? null))
+  assert.equal(disabled.value.pipeline_library.pipelines[0].status, 'disabled')
+  const nextDraft = await host.call('savePipelineDraft', { ...pipelinePayload, description: 'Host pipeline v2.' })
+  assert.equal(nextDraft.ok, true, JSON.stringify(nextDraft.error ?? null))
+  assert.equal(nextDraft.value.pipeline_library.drafts[0].version, 2)
+  assert.equal(nextDraft.value.pipeline_library.drafts[0].has_published, true)
+  const deleted = await host.call('deletePipelineDraft', { sessionId: 'session-pm-a', pipeline_id: 'host_pipe' })
+  assert.equal(deleted.ok, true, JSON.stringify(deleted.error ?? null))
+  assert.equal(deleted.value.pipeline_library.drafts.length, 0)
+})

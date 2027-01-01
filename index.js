@@ -2559,6 +2559,50 @@ export function apply(ctx, options = {}) {
         return success({ tool_library: await store.listToolLibrary({ sessionId }), grants })
       }
 
+      if (endpoint === 'getPipelineLibrary') {
+        const { store, sessionId } = await resolveContext(ctx, payload.sessionId, signal)
+        return success(await store.getPipelineLibraryView({ sessionId }))
+      }
+
+      if (endpoint === 'savePipelineDraft') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const args = { sessionId }
+        for (const field of ['pipeline_id', 'name', 'description', 'input_schema', 'steps']) {
+          if (payload[field] !== undefined) args[field] = payload[field]
+        }
+        const saved = await store.savePipelineDraft(args)
+        return success({ pipeline_library: await store.listPipelineLibrary({ sessionId }), saved })
+      }
+
+      if (endpoint === 'publishPipelineDraft') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const published = await store.publishPipelineDraft({ sessionId, pipeline_id: payload.pipeline_id })
+        return success({ pipeline_library: await store.listPipelineLibrary({ sessionId }), published })
+      }
+
+      if (endpoint === 'setPipelineEnabled') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const result = await store.setPipelineEnabled({ sessionId, pipeline_id: payload.pipeline_id, enabled: payload.enabled })
+        return success({ pipeline_library: await store.listPipelineLibrary({ sessionId }), pipeline: result })
+      }
+
+      if (endpoint === 'deletePipelineDraft') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const deleted = await store.deletePipelineDraft({ sessionId, pipeline_id: payload.pipeline_id })
+        return success({ pipeline_library: await store.listPipelineLibrary({ sessionId }), deleted })
+      }
+
+      if (endpoint === 'setPipelineGrants') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const grants = await store.setPipelineGrants({ sessionId, pipeline_id: payload.pipeline_id, employee_uids: payload.employee_uids })
+        return success({ pipeline_library: await store.listPipelineLibrary({ sessionId }), grants })
+      }
+
       if (endpoint === 'setTick') {
         const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
         await requireWritable(ctx, store, sessionId, preset)
