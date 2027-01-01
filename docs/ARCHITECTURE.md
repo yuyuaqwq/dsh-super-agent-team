@@ -234,18 +234,17 @@ MEMORY: ... (none if none)
 ## 6. 看板、事件日志与交付
 
 - `.super-team/BOARD.md`：每次保存状态后重新渲染。包含项目名、目标、进行中、待开始、待用户决定、待 PM 交付、最近交付、角色和记忆位置。它是生成物，不要手改。
-- `.super-team/tasks/<id>/task.json`：任务定义、当前流程状态、反馈、worktree 和交付信息；schemaVersion 为 3，`revision` 必填且每次任务变更递增。`history` 与 `results` 不在其中。
+- `.super-team/ledger.sqlite`：SQLite 账本（WAL）；`tasks` 保存任务定义/当前流程/交付信息（`data` 为 task schemaVersion 3 JSON，`revision` 必填且每次变更递增），`task_history` 保存追加式步骤历史，`task_comments` 保存评论，`versions` 保存版本元数据，`events` 保存审计事件；`tasks` 的 `status/type/assignee_role/reporter_role/version_id/updated_at` 有索引。
 - `.super-team/config.json` 的 `ticket_types`：项目工单类型注册表（key、label、description、主题色 `color`、有序 steps）；团队模板携带同一结构（含颜色）并在保存/预览/套用时合并或替换。`.super-team/ticket-fields.json` 的 `select` 字段可带 `option_colors`（选项→主题色名），只影响工单行、展开摘要与详情弹窗的芯片配色。
-- `.super-team/versions/<id>/version.json`：版本 schemaVersion 为 2，用 `ticket_ids` 保序引用真实工单；`progress` 与门禁状态从工单现场实时派生，不再保存版本项规格。
-- `.super-team/tasks/<id>/history.jsonl`：每步尝试的追加式历史；`results` 在读取时由 history 重放。`changes` 和集成失败写入 `rework_target`，集成失败额外写 `integration_failed`。
+- `.super-team/versions/<id>/release.md`：版本发布记录；版本元数据在 SQLite `versions.data` 中（schemaVersion 2，`ticket_ids` 引用真实工单），`progress` 与门禁状态从工单现场实时派生。
 - `.super-team/tasks/<id>/artifacts/`：集成成功/失败日志，任务文件只保存 `output_path` 与 `output_bytes`。
-- `.super-team/events/<YYYY-MM>.jsonl`：按月切分的只追加结构化事件（task_created、claimed、step_completed、escalated、resumed、delivery_claimed、delivered 等）；用于审计和排障，不参与状态决策。
+- SQLite `events` 表：追加式结构化事件（task_created、claimed、step_completed、escalated、resumed、delivery_claimed、delivered 等）；用于审计和排障，不参与状态决策。
 - `.super-team/index/role-sessions.json`：岗位到历史会话 id 的索引，绑定直聊、席位 claim、worker dispatch 和 complete 时更新；`roleSessionIndex()` 不再扫描全量事件或任务历史。
 - `.super-team/index/memory-organized.json`：岗位最近一次记忆整理回执；`roleMemoryOrganizedSince()` 先查索引，索引缺失才回退扫描事件目录。
 - `.super-team/office.json`：项目主 PM 会话的绑定（`pmSessionId`、标题）和值班调度记录（`tick.scheduleId`、`everySeconds`、目标会话）。
 - `.super-team/deliveries/Txxxx.md`：PM 最终交付报告正文，含交付时间、目标、步骤顺序和报告。
 - `.super-team/roles/<role>/memory-history/`：记忆覆盖前的最近 5 个版本。
-- `.super-team/archive/legacy-v1-<timestamp>/`：迁移备份的旧 `state.json` 与 `events.jsonl`。
+- `.super-team/archive/legacy-v1-<timestamp>/` 与 `.super-team/archive/json-ledger-<timestamp>/`：迁移备份的旧 `state.json`/`events.jsonl` 和旧 JSON 任务/版本元数据；`artifacts/`、`release.md` 保留在原路径。
 
 完整存储设计、保留策略和迁移步骤见 [STORAGE.md](STORAGE.md)。
 

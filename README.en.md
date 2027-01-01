@@ -294,11 +294,9 @@ Only the PM preset mounts the PM tools above. Workers receive the complete objec
 ├── config.json          # roles and settings
 ├── office.json          # primary PM session binding and tick schedule record
 ├── BOARD.md             # generated human-readable board
-├── tasks/T0001/
-│   ├── task.json        # task definition, current workflow state and feedback
-│   ├── history.jsonl    # append-only step history
-│   └── artifacts/       # integration success/failure logs
-├── events/YYYY-MM.jsonl # monthly append-only audit events
+├── ledger.sqlite        # SQLite ledger: tasks, history, comments, versions, events
+├── tasks/T0001/artifacts/  # integration success/failure logs (task metadata is in SQLite)
+├── versions/V0001/release.md # release notes (version metadata is in SQLite)
 ├── index/
 │   ├── role-sessions.json
 │   └── memory-organized.json
@@ -311,7 +309,7 @@ Only the PM preset mounts the PM tools above. Workers receive the complete objec
 └── worktrees/<taskId>/      # per-task isolated git worktree; removed on successful delivery after integration
 ```
 
-The full design is in [docs/STORAGE.md](docs/STORAGE.md). Version 2 no longer reads a legacy `.super-team/state.json`; run `node scripts/migrate-storage.mjs <project-root> --dry-run` first, then the same command without `--dry-run`. The old `state.json` and `events.jsonl` are moved into `.super-team/archive/legacy-v1-<timestamp>/`; migration does not delete worktrees, handoffs or memory.
+The full design is in [docs/STORAGE.md](docs/STORAGE.md). The runtime now reads the SQLite ledger (`.super-team/ledger.sqlite`) and no longer reads the old `tasks/Txxxx/task.json`, `versions/Vxxxx/version.json` or `events/*.jsonl` files. Run `node scripts/migrate-to-sqlite.mjs <project-root> --dry-run` first, then the same command without `--dry-run`. Old JSON metadata is archived under `.super-team/archive/json-ledger-<timestamp>/`; artifacts, release notes, deliveries, handoffs, worktrees and role memory remain. Legacy `state.json` or task schema 2 is first converted to task schema 3 and then imported into SQLite.
 
 ## Limitations and safety
 
@@ -361,5 +359,7 @@ Plugin config load fix (2027-01-01): restored 16-space indentation on four worke
 Multiple assignees and version-detail visual polish (2027-01-01): tickets now use a primary assignee plus optional co-assignees. `assignee_role` remains the workflow-driven executor (claiming and handoff are unchanged), while `assignee_roles` attaches up to 8 extra assignable roles. `superteam_task_create` / `superteam_task_update` accept `assignee_roles`, the primary PM can multi-select co-assignees in the new-ticket form and the ticket detail dialog, and assignee filters, role inboxes and version summaries include every assignee. Version details were restyled as layered cards: compact metric cards, a card list of tickets, tinted type/priority/status/assignee pills, and a highlighted current workflow node. `npm run check` runs 211 tests, all passing (1 new backend multi-assignee test and 1 new client UI structure test).
 
 Ticket color customization (2027-01-01): ticket types gained a `color` field using the theme tones `neutral` / `accent` / `success` / `warn` / `error` / `idle` / `teal` / `violet`. Built-in defaults are success/error/accent/violet/idle/warn and custom types default to teal; the demo incident type uses error. For type chips accent maps to the blue business token, violet to the purple done token, teal mixes green and blue, and idle/neutral stay neutral gray. Loading an older config writes missing default colors back to `config.json`. The primary PM can pick it in the type manager panel or through `superteam_ticket_types`, and templates carry and merge type colors. Select custom fields gained `option_colors` (option label → theme tone), editable per option in the field manager and accepted by `superteam_ticket_fields`. Only theme tone names are stored, so colors adapt to DSH's light and dark themes. Type colors apply to ticket title rows, expanded summaries, the ticket dialog, board/version type chips and template cards; option colors apply to option previews, ticket rows/summaries and the ticket dialog. Priority and severity keep their fixed semantic palettes. `npm run check` runs 214 tests, all passing (1 new backend color test, 1 default-color persistence test, 1 Host color assertion and 1 new client UI structure test).
+
+SQLite ledger phase 1 (2027-01-01): added `.super-team/ledger.sqlite` (WAL) and `src/sqlite-ledger.mjs`; tasks, step history, comments, versions and events now live in a transactional database. `TeamStore` uses SQLite for state load/save, comments, versions and events, commits task metadata and history in a `BEGIN IMMEDIATE` transaction, and keeps an in-process state cache invalidated by task data version. Added `scripts/migrate-to-sqlite.mjs` to import the old JSON ledger once (v1 `state.json` / task schema 2 are converted to schema 3 first); old metadata is archived under `archive/json-ledger-<timestamp>/`, while artifacts, release notes, deliveries, handoffs, worktrees and role memory stay in place. The demo project is migrated; `mygame` is not yet. `npm run check` runs 214 tests, all passing. Still pending: query-level pagination, virtualized lists, on-demand board generation, employee tables and cross-process cache invalidation.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Chinese) for the detailed design.

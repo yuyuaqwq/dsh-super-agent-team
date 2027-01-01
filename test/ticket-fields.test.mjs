@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { TeamError, TeamStore } from '../src/team-store.mjs'
+import { readTaskMeta } from './storage-helpers.mjs'
 
 async function makeStore(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-ticket-fields-'))
@@ -100,7 +101,7 @@ test('custom field definitions and values flow through create, update, snapshots
     due: '2027-01-31',
   })
 
-  const diskTask = JSON.parse(await fs.readFile(path.join(root, '.super-team', 'tasks', created.task_id, 'task.json'), 'utf8'))
+  const diskTask = await readTaskMeta(root, created.task_id)
   assert.deepEqual(diskTask.custom_fields, updated.custom_fields)
 
   panel = await store.panelSnapshot({ sessionId: 'pm-session' })

@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { TeamError } from './team-errors.mjs'
 import { buildTeamTemplateApplyPlan } from './team-templates.mjs'
 import { SharedViewLibrary, defaultSharedViewsFile } from './shared-views.mjs'
+import { SqliteLedger, ledgerDataVersion } from './sqlite-ledger.mjs'
 import {
   MAX_TICKET_TYPES,
   TICKET_TYPE_KEY_RE,
@@ -141,6 +142,7 @@ const DEFAULT_ROLE_DEFS = {
 
 const LOCKS = new Map()
 const STATE_SNAPSHOTS = new WeakMap()
+const STATE_CACHE = new Map()
 
 async function withRootLock(root, fn) {
   const key = path.resolve(root)
@@ -1276,10 +1278,16 @@ export class TeamStore {
     this.sharedViewsFile = options.sharedViewsFile
       ? path.resolve(options.sharedViewsFile)
       : defaultSharedViewsFile()
+    this.ledger = new SqliteLedger(this.root)
   }
 
   async _lock(fn) {
-    return withRootLock(this.root, fn)
+    try {
+      return await withRootLock(this.root, fn)
+    } catch (error) {
+      STATE_CACHE.delete(this.root)
+      throw error
+    }
   }
 
   _assertTaskRevision(task, expectedRevision) {
@@ -1345,59 +1353,29 @@ export class TeamStore {
   }
 
   async _readTaskHistoryUnsafe(taskId) {
-    let text = ''
-    try {
-      text = await fs.readFile(this._taskHistoryFile(taskId), 'utf8')
-    } catch (error) {
-      if (error?.code === 'ENOENT') return []
-      throw new TeamError('FILE_READ_FAILED', `cannot read ${path.relative(this.root, this._taskHistoryFile(taskId))}: ${error.message}`)
-    }
-    const history = []
-    for (const line of text.split(/\r?\n/)) {
-      if (!line.trim()) continue
-      try {
-        history.push(JSON.parse(line))
-      } catch (error) {
-        throw new TeamError('TASK_HISTORY_INVALID', `task ${taskId} history contains invalid JSON: ${error.message}`)
-      }
-    }
-    return history
+    const task = await this.ledger.readTask(taskId)
+    return task?.history ?? []
   }
 
   async _readTaskCommentsUnsafe(taskId) {
-    let text = ''
-    try {
-      text = await fs.readFile(this._taskCommentsFile(taskId), 'utf8')
-    } catch (error) {
-      if (error?.code === 'ENOENT') return []
-      throw new TeamError('FILE_READ_FAILED', `cannot read ${path.relative(this.root, this._taskCommentsFile(taskId))}: ${error.message}`)
-    }
-    const comments = []
-    for (const line of text.split(/\r?\n/)) {
-      if (!line.trim()) continue
-      try {
-        const entry = JSON.parse(line)
-        if (entry && typeof entry === 'object' && typeof entry.content === 'string') comments.push(entry)
-      } catch (error) {
-        throw new TeamError('TICKET_COMMENTS_INVALID', `task ${taskId} comments contain invalid JSON: ${error.message}`)
-      }
-    }
-    return comments
+    return this.ledger.readTaskComments(taskId)
   }
 
   async _appendTaskCommentUnsafe(taskId, entry) {
-    await fs.mkdir(this._taskDir(taskId), { recursive: true })
-    await fs.appendFile(this._taskCommentsFile(taskId), `${JSON.stringify(entry)}\n`, 'utf8')
+    await this.ledger.appendTaskComment(taskId, entry)
   }
 
   async _readTaskUnsafe(taskId) {
-    const raw = await this._readJson(this._taskFile(taskId), () => {
-      throw new TeamError('TASK_INVALID', `task ${taskId} is missing its task.json`)
-    })
+    const raw = await this.ledger.readTask(taskId)
+    if (!raw) throw new TeamError('TASK_INVALID', `task ${taskId} is missing from the ledger`)
+    return this._normalizeTaskRecord(raw, taskId)
+  }
+
+  _normalizeTaskRecord(raw, taskId) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)
       || raw.schemaVersion !== TASK_SCHEMA_VERSION || raw.id !== taskId
       || !Number.isInteger(raw.revision) || raw.revision < 1) {
-      throw new TeamError('TASK_INVALID', `.super-team/tasks/${taskId}/task.json is malformed or has an unsupported schemaVersion`)
+      throw new TeamError('TASK_INVALID', `task ${taskId} in the SQLite ledger is malformed or has an unsupported schemaVersion`)
     }
     const { schemaVersion, ...task } = raw
     task.version_id = typeof task.version_id === 'string' && task.version_id.trim() ? task.version_id.trim() : null
@@ -1431,7 +1409,7 @@ export class TeamStore {
     task.closed_gate = task.closed_gate && typeof task.closed_gate === 'object' && !Array.isArray(task.closed_gate)
       ? { ...task.closed_gate }
       : null
-    task.history = await this._readTaskHistoryUnsafe(taskId)
+    task.history = Array.isArray(task.history) ? task.history : []
     rebuildTaskResults(task)
     return task
   }
@@ -1440,22 +1418,15 @@ export class TeamStore {
     if (await fileExists(this.stateFile)) {
       throw new TeamError(
         'STORAGE_MIGRATION_REQUIRED',
-        '.super-team/state.json is a legacy v1 ledger. This version stores each task under .super-team/tasks/. Run the storage migration before using the team.',
+        '.super-team/state.json is a legacy v1 ledger. This version uses the SQLite ledger; migrate the old JSON ledger before using the team.',
       )
     }
+    const dataVersion = ledgerDataVersion(this.root)
+    const cached = STATE_CACHE.get(this.root)
+    if (cached && cached.version === dataVersion) return cached.state
     const state = makeDefaultState()
-    let entries = []
-    try {
-      entries = await fs.readdir(this.tasksDir, { withFileTypes: true })
-    } catch (error) {
-      if (error?.code !== 'ENOENT') throw error
-    }
-    const taskIds = entries
-      .filter(entry => entry.isDirectory() && /^T\d+$/.test(entry.name))
-      .map(entry => entry.name)
-      .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
-    for (const taskId of taskIds) {
-      state.tasks.push(await this._readTaskUnsafe(taskId))
+    for (const raw of await this.ledger.readAllTasks()) {
+      state.tasks.push(this._normalizeTaskRecord(raw, raw.id))
     }
     validateState(state)
     state.nextTaskNumber = state.tasks.reduce((max, task) => Math.max(max, Number(task.id.slice(1))), 0) + 1
@@ -1471,6 +1442,7 @@ export class TeamStore {
       })
     }
     STATE_SNAPSHOTS.set(state, snapshot)
+    STATE_CACHE.set(this.root, { version: dataVersion, state })
     return state
   }
 
@@ -1690,9 +1662,7 @@ export class TeamStore {
 
   async _appendEvent(event) {
     const entry = { at: nowIso(), ...event }
-    const month = String(entry.at).slice(0, 7)
-    await fs.mkdir(this.eventsDir, { recursive: true })
-    await fs.appendFile(path.join(this.eventsDir, `${month}.jsonl`), `${JSON.stringify(entry)}\n`, 'utf8')
+    await this.ledger.appendEvent(entry)
     if (entry.event === 'role_chat_bound' && typeof entry.role === 'string' && typeof entry.sessionId === 'string') {
       await this._rememberRoleSessionUnsafe(entry.role, entry.sessionId)
     }
@@ -1758,8 +1728,8 @@ export class TeamStore {
 
   async _saveState(config, state) {
     state.updatedAt = nowIso()
-    await fs.mkdir(this.tasksDir, { recursive: true })
     const snapshot = STATE_SNAPSHOTS.get(state) ?? new Map()
+    const changedTasks = []
     for (const task of state.tasks) {
       const previous = snapshot.get(task.id)
       let metaText = `${JSON.stringify(taskForStorage(task), null, 2)}\n`
@@ -1773,23 +1743,12 @@ export class TeamStore {
         task.revision += 1
         metaText = `${JSON.stringify(taskForStorage(task), null, 2)}\n`
       }
-      if (!previous || previous.metaText !== metaText) {
-        await this._writeJson(this._taskFile(task.id), taskForStorage(task))
-      }
-      if (!previous || previous.historyText !== nextHistoryText) {
-        const file = this._taskHistoryFile(task.id)
-        if (previous && nextHistoryText.startsWith(previous.historyText)) {
-          await fs.mkdir(path.dirname(file), { recursive: true })
-          await fs.appendFile(file, nextHistoryText.slice(previous.historyText.length), 'utf8')
-        } else if (nextHistoryText) {
-          await this._writeFileAtomic(file, nextHistoryText)
-        } else {
-          await fs.rm(file, { force: true })
-        }
-      }
+      if (!previous || previous.metaText !== metaText || previous.historyText !== nextHistoryText) changedTasks.push(task)
       snapshot.set(task.id, { metaText, historyText: nextHistoryText })
     }
+    await this.ledger.saveTasks(changedTasks, { schemaVersion: TASK_SCHEMA_VERSION })
     STATE_SNAPSHOTS.set(state, snapshot)
+    STATE_CACHE.set(this.root, { version: ledgerDataVersion(this.root), state })
     await this._writeBoard(config, state)
   }
 
@@ -5804,29 +5763,17 @@ export class TeamStore {
   }
 
   async _readVersionUnsafe(versionId) {
-    const raw = await this._readJson(this._versionFile(versionId), () => {
-      throw new TeamError('VERSION_NOT_FOUND', `no version ${versionId}`)
-    })
+    const raw = await this.ledger.readVersion(versionId)
+    if (!raw) throw new TeamError('VERSION_NOT_FOUND', `no version ${versionId}`)
     return normalizeVersion(raw)
   }
 
   async _listVersionsUnsafe() {
-    let entries = []
-    try {
-      entries = await fs.readdir(this.versionsDir, { withFileTypes: true })
-    } catch (error) {
-      if (error?.code !== 'ENOENT') throw error
-    }
-    const versions = []
-    for (const entry of entries) {
-      if (!entry.isDirectory() || !isVersionId(entry.name)) continue
-      versions.push(await this._readVersionUnsafe(entry.name))
-    }
-    return sortVersions(versions)
+    return sortVersions((await this.ledger.readAllVersions()).map(version => normalizeVersion(version)))
   }
 
   async _writeVersionUnsafe(version) {
-    await this._writeJson(this._versionFile(version.id), version)
+    await this.ledger.writeVersion(version)
   }
 
   async _nextVersionIdUnsafe() {

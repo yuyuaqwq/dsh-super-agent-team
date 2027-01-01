@@ -852,16 +852,26 @@ test('Host listTeams isolates broken ledgers and fails clearly without a workspa
   const host = await makeHost(t)
   host.addWorkspace('ws-broken', host.root, 'Broken Team')
   await host.store.status({ sessionId: 'session-pm-a' })
-  const brokenTask = path.join(host.root, '.super-team', 'tasks', 'T0001')
-  await fs.mkdir(brokenTask, { recursive: true })
-  await fs.writeFile(path.join(brokenTask, 'task.json'), '{broken', 'utf8')
+  await host.store.ledger._withDb(db => {
+    db.prepare('INSERT INTO tasks (id, revision, status, type, assignee_role, reporter_role, version_id, version_gate, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run('T0001', 1, 'pending', 'task', 'developer', 'pm', null, 0, new Date().toISOString(), '{broken')
+  })
+  await host.store.ledger.saveTasks([{
+    id: 'T0002',
+    revision: 1,
+    status: 'pending',
+    schemaVersion: 3,
+    title: 'Bump the ledger data version',
+    steps: ['developer'],
+    updatedAt: new Date().toISOString(),
+  }], { schemaVersion: 3 })
 
   const listed = await host.call('listTeams', {})
   assert.equal(listed.ok, true)
   assert.deepEqual(listed.value.teams, [])
   assert.equal(listed.value.errors.length, 1)
   assert.equal(listed.value.errors[0].workspace_id, 'ws-broken')
-  assert.match(listed.value.errors[0].message, /JSON|parse|Unexpected|invalid/i)
+  assert.match(listed.value.errors[0].message, /JSON|parse|Unexpected|invalid|malformed/i)
 
   const noRegistry = await makeHost(t, { withWorkspaceRegistry: false })
   const unavailable = await noRegistry.call('listTeams', {})
@@ -1926,7 +1936,6 @@ test('Host forced meeting interrupts a PM-dispatched worker through the subagent
   assert.equal(forced.value.cancellation.method, 'subagent-interrupt')
   assert.deepEqual(interrupted, ['child-worker-1'])
   assert.equal((await host.store.panelSnapshot({})).tasks[0].status, 'needs_human')
-  await fs.access(path.join(host.root, '.super-team', 'tasks', 'T0001', 'task.json'))
 })
 
 test('Host ticket field RPCs enforce primary PM writes, revision CAS and field lifecycle', async (t) => {

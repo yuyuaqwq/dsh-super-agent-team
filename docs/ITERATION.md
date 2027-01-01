@@ -6,7 +6,7 @@
 ## 1. 核心原则与对象
 ### 1.1 三条硬约束
 1. **统一工单是唯一执行真源。** 需求、缺陷、任务、调研、杂项、史诗以及项目自定义类型，全部是同一种工单（`task` 记录，`T0001` 形式）。类型、流程、负责人、依赖、评论、证据、交付、关闭都只存在这一份记录里。代码和工具保留 `task` / `task_id` 命名，语义就是工单。
-2. **版本只是交付聚合层。** `version.json` 只保存计划元数据、保序的 `ticket_ids` 引用、激活时冻结的策略快照、发版审批和生命周期；工单状态与版本进度全部从工单现场实时派生。没有独立的版本项，也没有第二份任务账本。
+2. **版本只是交付聚合层。** 版本元数据只保存计划元数据、保序的 `ticket_ids` 引用、激活时冻结的策略快照、发版审批和生命周期；工单状态与版本进度全部从工单现场实时派生。没有独立的版本项，也没有第二份任务账本。
 3. **版本激活不物化任务。** `activate` 不创建、不复制任何工单；Host 在版本生命周期中唯一自动创建的 `task` 是发版门禁（`version_gate: true`）。用户明确授权、单主 PM、单值班、paused、预算、看门狗和人工审批约束继续有效；插件内的 `released` 只表示版本验收通过并留下记录，不等于 push / deploy / 对外发布。
 
 ### 1.2 版本闭环
@@ -29,18 +29,15 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
 .super-team/
   config.json                          roles、settings、ticket_types、iteration 策略
   iteration/state.json                 自主授权与运行状态（schemaVersion 1）
-  versions/V0001/version.json          版本（schemaVersion 2）
   versions/V0001/release.md            发版记录
-  tasks/T0001/task.json                工单（task schemaVersion 3）
-  tasks/T0001/history.jsonl            执行历史
-  tasks/T0001/comments.jsonl           工单评论
-  events/YYYY-MM.jsonl                 审计事件（不是状态真源）
+  ledger.sqlite                        SQLite：tasks / task_history / task_comments / versions / events
+  tasks/T0001/artifacts/               任务产物（集成日志等）
 ```
-`versions/Vxxxx/` 本身就是队列，按内部 ID 递增；没有单独的 queue 文件，也不新增第二个任务库。工单 ID 为 `T` 加数字，版本 ID 为 `V` 加四位以上数字。
+SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue 文件，也不新增第二个任务库。工单 ID 为 `T` 加数字，版本 ID 为 `V` 加四位以上数字。`release.md` 仍是文件，版本元数据在 SQLite `versions.data`。
 
 ## 2. 统一工单
 ### 2.1 字段
-工单存于 `tasks/Txxxx/task.json`（`schemaVersion: 3`）。核心字段：
+工单存于 SQLite `tasks` 表（`data` 为 task `schemaVersion: 3` JSON；历史在 `task_history`，评论在 `task_comments`）。核心字段：
 
 | 字段 | 说明 |
 |---|---|
@@ -97,7 +94,7 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
 ```
 约束：
 - `ticket_ids` 中 ID 必须匹配 `^T\d+$`、不重复、对应工单存在；顺序即列表顺序。创建/修改计划时数量受 `config.iteration.scope.max_items_per_version` 限制，超限报 `VERSION_TOO_LARGE`；`activate` 要求非空，否则 `VERSION_EMPTY`。
-- `version.json` 不保存进度。`progress`、`tickets`、`link`、`next_action` 都在 `versionGet` / `versionList` 读取时派生。
+- SQLite `versions` 行不保存进度。`progress`、`tickets`、`link`、`next_action` 都在 `versionGet` / `versionList` 读取时派生。
 - `policy` 不是创建时快照，而是 `activate` 时从当前 `config.iteration` 复制的快照；`configure` 或改策略只影响之后激活的版本（包括队列中尚未激活的 planned 版本），已经 active/verifying/release_ready 的版本保留自己的快照。
 - `release_approval` 激活时初始化：`release_approval="auto"` → `{ state: "not_required" }`；`human` → `{ state: "not_requested", asked_at: null, approved_at: null }`。第一次 `release` 进入 `pending`（写 `asked_at`），用户批准后进入 `approved`（写 `approved_at`）。
 - `update_plan` / `activate` / `release` / `approve_release` / `cancel` 都要 `expected_revision`；不匹配报 `VERSION_STALE_REVISION`。版本 ID 单调递增、不复用（`VERSION_ID_RE = /^V\d{4,}$/`）。
@@ -153,7 +150,7 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
 - **依赖不再区分跨版本作用域**：`superteam_task_create` / `superteam_task_update` 的 `depends_on` 可以引用任何已存在工单，包括版本引用内的工单；版本没有 `depends_on_items`，工单之间直接用 `depends_on`。调度只把 `delivered` 当作依赖满足，前置被关闭为 `cancelled` 不放行。
 
 ### 3.8 进度派生
-`deriveVersionProgress(version, tasks)` 完全从任务现场计算，不写入 `version.json`：
+`deriveVersionProgress(version, tasks)` 完全从任务现场计算，不写入 SQLite 版本行：
 ```jsonc
 "progress": {
   "tickets_total": 3, "tickets_delivered": 2, "tickets_cancelled": 1, "tickets_missing": 0,
@@ -307,9 +304,9 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 
 ## 8. 旧账本
 本稿只描述现行统一工单账本，不提供旧模型兼容层或迁移步骤：
-- `version.json` 仅接受 `schemaVersion: 2`。读到旧的 `schemaVersion: 1`（旧 `items` 结构）会报 `VERSION_INVALID`，不会自动转换、不会补建任务，也不会读取旧版本项。
+- 旧 JSON `version.json` 仅接受 `schemaVersion: 2`。读到旧的 `schemaVersion: 1`（旧 `items` 结构）会报 `VERSION_INVALID`，不会自动转换、不会补建任务，也不会读取旧版本项；当前运行时只读取 SQLite `versions` 表，JSON 版本文件由 `migrate-to-sqlite.mjs` 一次性导入。
 - 现行模型不再使用 `items`、`version_item_id`、`depends_on_items`，也没有“版本激活物化任务”的兼容路径。
-- `mygame`（2027-01-01 只读核对）：已经没有旧 `state.json`，14 个任务文件均为 task schema 3，`scripts/migrate-storage.mjs --dry-run` 报 `already_migrated`；也没有 `versions/` 目录，因此不存在版本 schema 1 待转换。新模型读取这些旧任务时，会对缺失的统一工单字段使用安全默认值（`type=task`、`reporter_role=pm`、`assignee_role=当前步骤岗位`、`co_assignee_roles=[]` 等），不需要结构性迁移。若希望把这些默认字段显式写回、或把旧项目配置的配色更新为新默认色，可另做一次带备份的可选补全，不属于存储结构迁移。
+- `mygame`（2027-01-01 只读核对）：已经没有旧 `state.json`，14 个任务文件均为 task schema 3，旧 `scripts/migrate-storage.mjs --dry-run` 报 `already_migrated`；也没有 `versions/` 目录，因此不存在版本 schema 1 待转换。但当前运行时已改为只读 SQLite，所以 `mygame` 要使用新版本前仍需运行 `node scripts/migrate-to-sqlite.mjs C:\Users\yuyu\Desktop\mygame` 导入 SQLite；旧 JSON 任务元数据会归档，`artifacts/` 等产物保留。缺失的统一工单字段仍按安全默认值处理（`type=task`、`reporter_role=pm`、`assignee_role=当前步骤岗位`、`co_assignee_roles=[]` 等）。
 
 ## 9. 与旧版差异（简述）
 - 版本结构从 `schemaVersion: 1` + `items` 改为 `schemaVersion: 2` + `ticket_ids` 引用真实工单；`activate` 不再为每个计划项创建任务，只在全部引用工单交付后自动创建唯一门禁。
@@ -329,25 +326,15 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **迁移边界。** 不重写 task / version schema，也不改 `ticket_ids` 或版本状态机；只新增员工注册表、可选任务指派字段和员工文件目录。旧项目无需一次性迁移，读取时派生默认员工即可；若要把岗位记忆拆分给默认员工，单独做带备份的可选补全。
 - **待拍板。** 员工是否允许跨岗位、岗位共享记忆与员工私有记忆的初始归属、员工改名/停用/删除规则、同名员工的代号分配，以及 UI 里负责人按员工展示后是否仍保留岗位筛选。
 
-## 11. 存储规模评估（2027-01-01，只读代码核对）
+## 11. 存储规模与 SQLite 账本（2027-01-01，第一阶段已落地）
 
-**结论：当前目录式 JSON/JSONL 账本只适合小团队；未来工单很多、团队很大时不够用，应换成事务型数据库账本。**
+**已完成：** 运行时改为 SQLite（WAL）账本 `.super-team/ledger.sqlite`，`tasks`、`task_history`、`task_comments`、`versions`、`events` 入库；任务元数据与历史通过 `BEGIN IMMEDIATE` 事务一起提交，`tasks` 的 `status/type/assignee_role/reporter_role/version_id/updated_at` 有索引。`TeamStore` 使用进程内状态缓存，按任务写入版本失效；读路径在数据库文件不存在时不会创建账本。`mygame` 和当前演示项目可通过 `scripts/migrate-to-sqlite.mjs` 导入；当前演示项目已完成迁移，旧 JSON 元数据归档到 `archive/json-ledger-<timestamp>/`。
 
-当前实现的规模瓶颈：
+**当前仍有的规模限制（下一阶段）：**
 
-- 每次操作都经过 `_readStateUnsafe()`：扫描 `tasks/` 目录并逐个读取每个 `task.json` 和完整 `history.jsonl`，再在内存里过滤/排序/派生；工单数 N 和历史条数 H 增长时，单次 claim、comment、ticketList、status、panelSnapshot 的成本约为 O(N·H)，没有按状态、负责人、版本、类型的索引。
-- `_lock` 只在 Host 进程内按项目串行化，没有跨进程事务锁；大团队并发领取、编辑、版本对账会全部排在同一条队上，不能利用多核/多进程。
-- 每次保存都会重新生成 `BOARD.md` 并扫描全部工单；事件按月追加 `events/*.jsonl`，历史和事件都没有归档/保留策略；`history.jsonl`、`comments.jsonl` 总是整文件读入。
-- 列表分页只发生在“全部任务已载入内存”之后；版本对账、角色统计、全局面板也会遍历全量任务；角色/员工会话、记忆和收件箱仍是按岗位目录读取的独立小文件。
-- 当前 `role` 同时是岗位和员工身份，一岗多员工需要额外的 employee 层（见 §10）；这个扩展可以在新数据库里一次设计好。
+- `_readStateUnsafe()` 首次加载仍把全量任务和历史读入进程内缓存；`panelSnapshot` / `ticketList` 仍在内存中过滤/排序，返回全量任务，没有查询级分页或 UI 虚拟列表。数据量到数万任务时，内存、序列化和首屏会先成为瓶颈。
+- `_writeBoard` 仍在每次保存时全量重写 `BOARD.md`；应改成按需/防抖生成。
+- 状态缓存只在单个 Host 进程内失效，没有跨进程 `data_version` 检测；多进程同时写同一项目仍需 SQLite 事务之外的缓存协调。
+- 角色记忆、直聊、收件箱、`ticket-fields.json`、`task-views.json`、配置仍是文件；一岗多员工的 `employees` 表/员工级索引尚未实现（见 §10）。
 
-**推荐目标：SQLite（WAL）事务账本 + 文件系统存大对象。**
-
-- 核心表：`tasks`、`task_steps`、`task_step_assignees`、`task_dependencies`、`task_relations`、`task_labels`、`task_history`、`task_comments`、`task_custom_fields`、`versions`、`version_tickets`、`roles`、`employees`、`employee_memory`、`role_memory`、`role_chats`、`role_inbox`、`ticket_types`、`ticket_fields`、`task_views`、`events`。
-- `tasks` 保留 `revision` 做 CAS，所有状态迁移、claim、完成、版本对账放进单个 `BEGIN IMMEDIATE` 事务；为 `status`、`assignee_employee_id`、`assignee_role`、`version_id`、`type`、`updated_at` 建索引，列表/看板按条件查询并分页，不再全量扫描。
-- 历史、评论、事件是 append-only 行，按 `task_id`/时间索引；归档和保留策略独立于主表。`BOARD.md` 改为按需生成或防抖物化，不再每次写操作全量重写。
-- 交付报告、handoff、worktree、附件等大对象继续放文件系统，数据库只存路径和摘要；避免把大文本塞进主表影响 WAL 和备份。
-- 一岗多员工用 `employees` 表 + `tasks.assignee_employee_id`/步骤员工指派；`task.steps` 仍存岗位 id，角色共享记忆与员工私有记忆分表/分文件，直聊、收件箱、wake 和并发上限按员工维度建索引。
-- 数据库文件仍放在 `.super-team/` 下（例如 `.super-team/ledger.sqlite`），用 WAL + 定期 checkpoint；备份/迁移可以走 `VACUUM INTO` 或只读导出。旧目录账本不保留兼容读取，后续一次性迁移到新 schema 即可。
-
-**不推荐**继续给现有 JSON 目录加缓存或单文件大 JSON 来硬撑：缓存会引入跨进程失效和写回一致性问题，单文件 JSON 在每次写入时重写全量数据，规模上限更低。SQLite 能把“按条件读少量行、事务写一行、分页、索引、并发读”一次解决。
+**下一阶段目标：** 为 `ticketList` / `panelSnapshot` / 角色统计增加 SQL 条件查询、分页和索引；前端做虚拟列表/分页；看板改为按需生成；把员工、岗位记忆/直聊/收件箱迁入 SQLite；增加跨进程版本检测。只有这些完成后，才能真正支持“数据很多、团队很大”的长期运行。

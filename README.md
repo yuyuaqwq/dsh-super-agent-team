@@ -304,10 +304,9 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 内部子代理、工具调用、失败重试、打回、定时值班的空检查等默认不刷屏。想检查时可看项目目录：
 
 - `.super-team/BOARD.md`：自动生成的总看板；
-- `.super-team/tasks/<任务>/task.json`：任务定义、当前流程状态、反馈、worktree 和交付信息；
-- `.super-team/tasks/<任务>/history.jsonl`：追加式步骤历史；当前步骤结果由 history 重放得到，不再重复保存；
+- `.super-team/ledger.sqlite`：SQLite 任务账本（WAL），保存任务定义、当前流程状态、步骤历史、评论、版本元数据和审计事件；任务元数据与历史在同一事务中提交；
 - `.super-team/tasks/<任务>/artifacts/`：集成成功/失败日志，任务文件只记录路径和字节数；
-- `.super-team/events/<YYYY-MM>.jsonl`：按月切分的只追加审计事件；
+- `.super-team/versions/<版本>/release.md`：版本发布记录；版本元数据保存在 SQLite 中；
 - `.super-team/index/role-sessions.json`：岗位历史会话归属索引；
 - `.super-team/index/memory-organized.json`：岗位最近一次记忆整理回执索引；
 - `.super-team/deliveries/`：历史交付报告；
@@ -320,7 +319,7 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 
 完整设计见 [docs/STORAGE.md](docs/STORAGE.md)。
 
-> v2 存储不再读取旧 `.super-team/state.json`。升级后先在项目根目录运行 `node scripts/migrate-storage.mjs <项目目录> --dry-run` 检查，再运行不带 `--dry-run` 的命令迁移；旧文件会备份到 `.super-team/archive/legacy-v1-<timestamp>/`。迁移不会自动删除 worktrees、handoffs 或记忆。
+> 当前运行时只读 SQLite 账本，不再读取旧的 `tasks/Txxxx/task.json`、`versions/Vxxxx/version.json` 或 `events/*.jsonl`。迁移前先在项目根目录运行 `node scripts/migrate-to-sqlite.mjs <项目目录> --dry-run` 检查，再运行不带 `--dry-run` 的命令；旧 JSON 元数据会归档到 `.super-team/archive/json-ledger-<timestamp>/`，`artifacts/`、`release.md`、交付报告、handoff、worktree 和岗位记忆保留。旧 `state.json` 或 task schema 2 会先由旧迁移逻辑转换成 task schema 3，再导入 SQLite。
 
 ---
 
@@ -563,5 +562,7 @@ git push
 - 多负责人与版本详情视觉优化（2027-01-01）：工单新增“主负责人 + 共同负责人”模型。`assignee_role` 仍由流程当前步骤决定（领取和交接不变），`assignee_roles` 可额外挂最多 8 位可执行岗位的共同负责人；创建/编辑工具接受 `assignee_roles`，面板新建工单和工单详情弹窗可多选，筛选、岗位名下工单和版本摘要都会包含全部负责人。版本详情改为分层卡片：指标小卡片、工单卡片列表、带背景色的类型/优先级/状态/负责人标签，当前流程节点高亮；`npm run check` 全量 211 项通过（新增 1 项后端多负责人测试和 1 项客户端界面结构测试）。
 
 - 工单配色自定义（2027-01-01）：工单类型注册表新增 `color`（`neutral` / `accent` / `success` / `warn` / `error` / `idle` / `teal` / `violet`），内置类型默认色为需求 success、缺陷 error、任务 accent、调研 violet、杂项 idle、史诗 warn，自定义类型缺省 teal；演示项目的事故类型使用 error。accent 在类型标签中映射到蓝色 business 主题色，violet 映射到紫色 done 主题色，teal 由绿色与蓝色混合，idle/neutral 保持中性灰。主 PM 可在面板的类型管理表单或 `superteam_ticket_types` 中配置，模板携带并合并类型颜色。读取旧配置时会把缺失的默认色写回 `config.json`。单选自定义字段新增 `option_colors`（选项名 → 主题色名），可在字段管理器中为每个选项选色，并通过 `superteam_ticket_fields` 的 `option_colors` 写入。颜色只存主题色名，统一走 DSH 主题 token，浅色/深色主题自动适配；类型颜色应用在工单行标题、展开摘要、详情弹窗、看板/版本页类型标签和模板卡片，选项颜色应用在字段选项预览、工单行/展开摘要和详情弹窗。优先级与严重级保留固定语义色。`npm run check` 全量 214 项通过（新增 1 项后端配色测试、1 项默认色持久化测试、1 项 Host 配色断言和 1 项客户端配色结构测试）。
+
+- SQLite 账本第一阶段（2027-01-01）：新增 `.super-team/ledger.sqlite`（WAL）和 `src/sqlite-ledger.mjs`，任务、步骤历史、评论、版本、事件进入事务型数据库；`TeamStore` 的 `_readStateUnsafe` / `_saveState` / 评论 / 版本 / 事件入口改为 SQLite，任务元数据与历史用 `BEGIN IMMEDIATE` 事务提交，进程内状态缓存按任务数据版本失效。新增 `scripts/migrate-to-sqlite.mjs` 一次性导入旧 JSON 账本（v1 state.json / task schema 2 先转换到 schema 3），旧元数据归档到 `archive/json-ledger-<timestamp>/`，`artifacts/`、`release.md`、交付报告、handoff、worktree、岗位记忆保留。当前演示项目已迁移；`mygame` 尚未迁移。`npm run check` 全量 214 项通过。仍待下一阶段：查询级分页、虚拟列表、看板按需生成、员工表与跨进程缓存失效。
 
 更详细的设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。

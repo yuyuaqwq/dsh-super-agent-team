@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { TeamStore, createDefaultConfig } from '../src/team-store.mjs'
 import { migrateLegacyStorage, upgradeTaskStorage } from '../src/storage-migration.mjs'
+import { migrateProjectToSqlite } from '../src/sqlite-migration.mjs'
 import { readEvents, readTask, readTaskHistory, readTaskMeta, snapshotLedger } from './storage-helpers.mjs'
 
 async function makeStore(t) {
@@ -229,20 +230,19 @@ test('legacy migration backs up v1 files, splits events and externalizes integra
   await fs.writeFile(path.join(teamDir, 'events.jsonl'), `${legacyEvents.map(event => JSON.stringify(event)).join('\n')}\n`, 'utf8')
   const before = await snapshotLedger(root)
 
-  const dry = await migrateLegacyStorage(root, { dryRun: true })
+  const dry = await migrateProjectToSqlite(root, { dryRun: true })
   assert.equal(dry.dryRun, true)
   assert.equal(dry.tasks, 2)
   assert.equal(dry.artifacts, 2)
   assert.deepEqual(await snapshotLedger(root), before)
 
-  const migrated = await migrateLegacyStorage(root)
+  const migrated = await migrateProjectToSqlite(root)
   assert.equal(migrated.migrated, true)
   assert.equal(migrated.tasks, 2)
   assert.equal(migrated.historyEntries, 3)
   await assert.rejects(() => fs.access(path.join(teamDir, 'state.json')))
   await assert.rejects(() => fs.access(path.join(teamDir, 'events.jsonl')))
-  await fs.access(path.join(root, migrated.backup, 'state.json'))
-  await fs.access(path.join(root, migrated.backup, 'events.jsonl'))
+  await fs.access(path.join(root, migrated.backup, 'tasks', 'T0001', 'task.json'))
 
   const failure = await readTask(root, 'T0001')
   assert.equal((await readTaskMeta(root, 'T0001')).schemaVersion, 3)
@@ -261,13 +261,11 @@ test('legacy migration backs up v1 files, splits events and externalizes integra
 
   const events = await readEvents(root)
   assert.equal(events.length, 3)
-  await fs.access(path.join(teamDir, 'events', '2026-01.jsonl'))
-  await fs.access(path.join(teamDir, 'events', '2026-02.jsonl'))
   const sessions = JSON.parse(await fs.readFile(path.join(teamDir, 'index', 'role-sessions.json'), 'utf8'))
   assert.ok(sessions.roles.developer.includes('legacy-chat'))
   const organized = JSON.parse(await fs.readFile(path.join(teamDir, 'index', 'memory-organized.json'), 'utf8'))
   assert.equal(organized.roles.developer.chars, 20)
-  assert.equal((await migrateLegacyStorage(root)).already_migrated, true)
+  assert.equal((await migrateProjectToSqlite(root)).already_migrated, true)
 })
 
 test('v2 task files upgrade cleanly to the revisioned v3 schema', async (t) => {
@@ -307,17 +305,17 @@ test('v2 task files upgrade cleanly to the revisioned v3 schema', async (t) => {
   }
   await fs.writeFile(path.join(taskDir, 'task.json'), `${JSON.stringify(task, null, 2)}\n`, 'utf8')
 
-  const dry = await upgradeTaskStorage(root, { dryRun: true })
+  const dry = await migrateProjectToSqlite(root, { dryRun: true })
   assert.equal(dry.upgradedTasks, 1)
-  assert.equal((await readTaskMeta(root, 'T0001')).schemaVersion, 2)
+  assert.equal(JSON.parse(await fs.readFile(path.join(taskDir, 'task.json'), 'utf8')).schemaVersion, 2)
 
-  const upgraded = await upgradeTaskStorage(root)
+  const upgraded = await migrateProjectToSqlite(root)
   assert.equal(upgraded.upgraded, true)
   assert.equal(upgraded.upgradedTasks, 1)
-  await fs.access(path.join(root, upgraded.backup, 'T0001', 'task.json'))
+  await fs.access(path.join(root, upgraded.backup, 'tasks', 'T0001', 'task.json'))
   const meta = await readTaskMeta(root, 'T0001')
   assert.equal(meta.schemaVersion, 3)
   assert.equal(meta.revision, 1)
   assert.equal((await new TeamStore(root).panelSnapshot({})).tasks.length, 1)
-  assert.equal((await upgradeTaskStorage(root)).already_migrated, true)
+  assert.equal((await migrateProjectToSqlite(root)).already_migrated, true)
 })
