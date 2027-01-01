@@ -940,6 +940,9 @@ test('Host template RPCs list built-ins, save from a project, edit and delete cu
   assert.equal(listed.value.templates.length, 7)
   assert.equal(listed.value.custom_error, null)
   assert.ok(listed.value.templates.some((template) => template.id === customId && template.builtin === false))
+  const templateCounts = await host.call('getTabCounts', { sessionId: 'session-pm-b' })
+  assert.equal(templateCounts.ok, true, JSON.stringify(templateCounts.error ?? null))
+  assert.equal(templateCounts.value.templates, 7)
 
   const preview = await host.call('previewTemplate', { sessionId: 'session-pm-a', template_id: customId })
   assert.equal(preview.ok, true)
@@ -2124,6 +2127,9 @@ test('Host version plan RPCs create, edit, activate and cancel only for the prim
   let revision = created.value.version_result.revision
   assert.equal(created.value.version_result.version.status, 'planned')
   assert.deepEqual(created.value.version_result.version.ticket_ids, [firstTicket.task_id, secondTicket.task_id])
+  const versionCounts = await host.call('getTabCounts', { sessionId: 'session-pm-b' })
+  assert.equal(versionCounts.ok, true, JSON.stringify(versionCounts.error ?? null))
+  assert.equal(versionCounts.value.versions, 1)
   assert.equal(created.value.version_result.version.tickets[0].title, 'Requirement one')
   assert.equal(created.value.version_result.version.tickets[0].type, 'feature')
   assert.ok(created.value.panel?.initialized)
@@ -2280,6 +2286,12 @@ test('Host ticket type and manual ticket RPCs enforce primary-PM writes and dyna
 test('Host tool library RPCs keep drafts, publication, enablement and grants in the primary PM panel', async (t) => {
   const host = await makeHost(t)
   assert.equal((await host.call('bind', { sessionId: 'session-pm-a' })).ok, true)
+  const initialCounts = await host.call('getTabCounts', { sessionId: 'session-pm-a' })
+  assert.equal(initialCounts.ok, true, JSON.stringify(initialCounts.error ?? null))
+  assert.equal(initialCounts.value.tools, 0)
+  assert.equal(initialCounts.value.documents, 0)
+  assert.equal(initialCounts.value.versions, 0)
+  assert.equal(initialCounts.value.templates, 6)
   const empty = await host.call('getToolLibrary', { sessionId: 'session-pm-a' })
   assert.equal(empty.ok, true)
   assert.equal(empty.value.tools.length, 0)
@@ -2298,6 +2310,9 @@ test('Host tool library RPCs keep drafts, publication, enablement and grants in 
   assert.equal(saved.ok, true, JSON.stringify(saved.error ?? null))
   assert.equal(saved.value.tool_library.drafts.length, 1)
   assert.equal(saved.value.tool_library.drafts[0].proposed_by_uid, 'E0001')
+  const draftCounts = await host.call('getTabCounts', { sessionId: 'session-pm-a' })
+  assert.equal(draftCounts.ok, true, JSON.stringify(draftCounts.error ?? null))
+  assert.equal(draftCounts.value.tools, 0, 'a draft must not be counted as a current tool')
 
   const deniedSave = await host.call('saveToolDraft', { ...payload, sessionId: 'session-pm-b', tool_id: 'other_tool' })
   assert.equal(deniedSave.ok, false)
@@ -2315,6 +2330,9 @@ test('Host tool library RPCs keep drafts, publication, enablement and grants in 
   assert.equal(published.value.tool_library.tools.length, 1)
   assert.equal(published.value.tool_library.tools[0].status, 'published')
   assert.deepEqual(published.value.tool_library.tools[0].granted_employee_uids, [])
+  const publishedCounts = await host.call('getTabCounts', { sessionId: 'session-pm-b' })
+  assert.equal(publishedCounts.ok, true, JSON.stringify(publishedCounts.error ?? null))
+  assert.equal(publishedCounts.value.tools, 1)
 
   const grants = await host.call('setToolGrants', { sessionId: 'session-pm-a', tool_id: 'demo_echo', employee_uids: ['E0002'] })
   assert.equal(grants.ok, true, JSON.stringify(grants.error ?? null))
@@ -2429,6 +2447,9 @@ test('Host document RPCs expose the library read-only and keep writes in the pri
   assert.equal(created.ok, true, JSON.stringify(created.error ?? null))
   assert.equal(created.value.document.owner_uid, 'E0002')
   const documentId = created.value.document.id
+  const createdCounts = await host.call('getTabCounts', { sessionId: 'session-pm-a' })
+  assert.equal(createdCounts.ok, true, JSON.stringify(createdCounts.error ?? null))
+  assert.equal(createdCounts.value.documents, 1)
 
   const library = await host.call('getDocumentLibrary', { sessionId: 'session-pm-b' })
   assert.equal(library.ok, true, JSON.stringify(library.error ?? null))
@@ -2463,6 +2484,9 @@ test('Host document RPCs expose the library read-only and keep writes in the pri
   assert.equal(shared.value.document_library.documents[0].shared_with[0].employee_uid, 'E0003')
   const deleted = await host.call('deleteDocument', { sessionId: 'session-pm-a', document_id: documentId })
   assert.equal(deleted.ok, true, JSON.stringify(deleted.error ?? null))
+  const deletedCounts = await host.call('getTabCounts', { sessionId: 'session-pm-b' })
+  assert.equal(deletedCounts.ok, true, JSON.stringify(deletedCounts.error ?? null))
+  assert.equal(deletedCounts.value.documents, 0)
   const deletedFolder = await host.call('deleteDocumentFolder', { sessionId: 'session-pm-a', folder_id: folder.value.folder.id })
   assert.equal(deletedFolder.ok, true, JSON.stringify(deletedFolder.error ?? null))
 })

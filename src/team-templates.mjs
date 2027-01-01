@@ -443,6 +443,13 @@ export class TemplateLibrary {
     })
   }
 
+  async countCustom() {
+    return withFileLock(this.file, async () => {
+      const data = await readLibraryFile(this.file)
+      return Object.keys(data.templates).length
+    })
+  }
+
   async list() {
     return [...cloneBuiltinTemplates(), ...await this.listCustom()]
   }

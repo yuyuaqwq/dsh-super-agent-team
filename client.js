@@ -4361,6 +4361,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const t = typeof props.t === 'function' ? props.t : fallbackText
         const [open, setOpen] = React.useState(false)
         const [data, setData] = React.useState(null)
+        const [tabCounts, setTabCounts] = React.useState(null)
         const ticketFieldDefinitions = Array.isArray(data?.ticket_fields) ? data.ticket_fields : []
         const ticketTypeDefinitions = Array.isArray(data?.ticket_types) ? data.ticket_types : []
         const [loading, setLoading] = React.useState(false)
@@ -4684,9 +4685,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setError('')
           setRefreshFailed(false)
           try {
+            const countsPromise = call('getTabCounts', { sessionId: requestedSessionId }).catch(() => null)
             const result = await call('getPanel', { sessionId: requestedSessionId, include_usage: false })
+            const counts = await countsPromise
             if (requestId !== loadRequestRef.current || currentSessionRef.current !== requestedSessionId) return
             setData(result)
+            if (counts) setTabCounts(counts)
             const seconds = result.office?.tick?.everySeconds ?? result.tick_live?.every_seconds
             if (seconds) setMinutes(Math.round(seconds / 60))
             else if (!result.office?.tick) setMinutes(60)
@@ -4747,6 +4751,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           pendingResetNoticeRef.current = ''
           loadRequestRef.current += 1
           setData(null)
+          setTabCounts(null)
           setError('')
           setLoading(false)
           setRefreshFailed(false)
@@ -4980,6 +4985,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           resetTemplateInteraction()
           setOpen(true)
           setData(null)
+          setTabCounts(null)
           setNotice('')
           setError('')
           setRoleResetConfirm(null)
@@ -11211,13 +11217,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const topTabs = [
           ['overview', t('tabOverview'), null, null],
           ['tasks', t('tabTasks'), tasks.length, null],
-          ['versions', t('tabVersions'), Array.isArray(versionsData?.versions) ? versionsData.versions.length : null,
+          ['versions', t('tabVersions'), Array.isArray(versionsData?.versions) ? versionsData.versions.length : (tabCounts?.versions ?? null),
             data?.iteration?.state === 'active' ? 'success' : data?.iteration?.state === 'paused' ? 'warn' : null],
           ['team', t('tabTeam'), (data?.employees ?? []).length, null],
           ['roles', t('tabRoles'), (data?.roles ?? []).length, null],
-          ['tools', t('tabTools'), toolLibrary ? (toolLibrary.tools ?? []).length : null, (toolLibrary?.drafts ?? []).length > 0 ? 'warn' : null],
-          ['documents', t('tabDocuments'), documentLibrary ? (documentLibrary.documents ?? []).length : null, null],
-          ['templates', t('tabTemplates'), templates ? templates.length : null, null],
+          ['tools', t('tabTools'), toolLibrary ? (toolLibrary.tools ?? []).length : (tabCounts?.tools ?? null), (toolLibrary?.drafts ?? []).length > 0 ? 'warn' : null],
+          ['documents', t('tabDocuments'), documentLibrary ? (documentLibrary.documents ?? []).length : (tabCounts?.documents ?? null), null],
+          ['templates', t('tabTemplates'), templates ? templates.length : (tabCounts?.templates ?? null), null],
           ['watch', t('tabWatch'), null, tickDotTone],
         ]
         const topTabStrip = data?.initialized

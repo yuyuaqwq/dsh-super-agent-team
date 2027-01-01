@@ -8546,6 +8546,10 @@ export class TeamStore {
     })
   }
 
+  async getTabCounts() {
+    return this.ledger.countTabItems()
+  }
+
   async listToolLibrary(args = {}) {
     return this._lock(async () => {
       const { config } = await this._initUnsafe()

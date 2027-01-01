@@ -132,7 +132,7 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 - **子代理**：PM 预设不挂内置 `subagent`；插件注册同名工具有限入口，按 claim 和员工模型配置创建 worker，并记录 dispatchedAt、worker session 与员工会话归属。
 - **完成通知**：DSH 子代理运行时通知 PM；PM 解析后 complete，不轮询 worker。
 - **Session/标题**：`office.pmSessionId` 绑定主 PM；员工直聊在 `superteam-worker` preset 下运行，并由 Host 注入【员工直聊绑定】。员工直聊会话标题来自员工姓名 + 岗位 + 项目名。
-- **Web 面板**：`client.js` 注册 composer dock、sidebar 入口和全局 `main` 页面。面板包含无障碍键盘操作、移动端适配、主题 token，包含概况/工单/版本/员工/岗位/工具库/文档/模板/值班；员工页是平铺名册（不按岗位分组），岗位页只维护岗位能力和默认流程；工具库页统一管理脚本与流水线（kind=script/pipeline），支持上传/编辑草稿、查看源码或步骤、输入 schema、发布前二次确认、启用/禁用、按员工勾选授权、查看最近 50 条运行记录；文档页按员工和文件夹浏览，主 PM 可管理文档、文件夹和只读共享，其他会话只读。全局页按 workspace 只读展示项目、岗位分组员工、工单、版本和模板；工具库和文档对任何已打开面板的会话只读可见（Host `getToolLibrary` / `getDocumentLibrary`、`getDocumentDetail`），写入仍只允许主 PM 会话。员工管理在项目会话面板中完成。
+- **Web 面板**：`client.js` 注册 composer dock、sidebar 入口和全局 `main` 页面。面板包含无障碍键盘操作、移动端适配、主题 token，包含概况/工单/版本/员工/岗位/工具库/文档/模板/值班；员工页是平铺名册（不按岗位分组），岗位页只维护岗位能力和默认流程；工具库页统一管理脚本与流水线（kind=script/pipeline），支持上传/编辑草稿、查看源码或步骤、输入 schema、发布前二次确认、启用/禁用、按员工勾选授权、查看最近 50 条运行记录；文档页按员工和文件夹浏览，主 PM 可管理文档、文件夹和只读共享，其他会话只读。面板打开时通过 Host `getTabCounts` 轻量统计工具当前版本、文档、版本和模板数量（不读取工具源码/步骤、文档正文、版本详情或模板正文），页签数量直接显示，详情仍在进入页签时加载；全局页按 workspace 只读展示项目、岗位分组员工、工单、版本和模板；工具库和文档对任何已打开面板的会话只读可见（Host `getToolLibrary` / `getDocumentLibrary`、`getDocumentDetail`），写入仍只允许主 PM 会话。员工管理在项目会话面板中完成。
 - **会议**：`startEmployeeMeeting` 接受员工 UID 列表（2–5 名），为每名员工创建临时代表，使用其职责、记忆和模型；可选中强制中断在岗工作（单独确认）。记录写入 `.super-team/meetings/`。
 - **定时**：`superteam_tick` 管理主 PM 的唯一长期调度；员工自主 wake 是 Host 侧对空闲员工直聊席位的条件唤醒，不用 DSH schedule 创建重复任务。
 

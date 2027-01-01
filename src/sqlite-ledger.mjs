@@ -1184,4 +1184,12 @@ export class SqliteLedger {
     return this._withReadDb(db => db.prepare('SELECT * FROM team_tool_runs ORDER BY id DESC LIMIT ?').all(safeLimit).map(toolRunFromRow), [])
   }
 
+  async countTabItems() {
+    return this._withReadDb(db => ({
+      tools: Number(db.prepare("SELECT COUNT(DISTINCT tool_id) AS n FROM team_tools WHERE status IN ('published', 'disabled')").get()?.n ?? 0),
+      documents: Number(db.prepare('SELECT COUNT(*) AS n FROM employee_documents').get()?.n ?? 0),
+      versions: Number(db.prepare('SELECT COUNT(*) AS n FROM versions').get()?.n ?? 0),
+    }), { tools: 0, documents: 0, versions: 0 })
+  }
+
 }

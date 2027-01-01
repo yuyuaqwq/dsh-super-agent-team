@@ -206,6 +206,7 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 | `iterationAction` | 写入，要求主 PM。仅支持 `pause` / `resume`；`enable` / `configure` / `disable` 不在 RPC 中暴露，只能由主 PM 对话里的 `superteam_autonomy` 工具完成。 |
 | `getDocumentLibrary` / `getDocumentDetail` | 只读；任何已打开面板的会话可查看全部员工文档的元数据（不返回正文）和单篇正文；不要求主 PM。 |
 | `saveDocument` / `deleteDocument` / `setDocumentShares` / `saveDocumentFolder` / `deleteDocumentFolder` | 写入，要求主 PM；可代任意员工创建/编辑/删除文档和文件夹、设置只读共享；文档的 `owner_uid` 保持不变，不能通过写入接口把文档转交或改成私有所有者。 |
+| `getTabCounts` | 只读；只返回 `tools`（当前 published/disabled 工具数）、`documents`、`versions`、`templates`（内置 + 自定义）数量，不读取工具源码/步骤、文档正文、版本详情或模板正文。任何已打开面板会话可用。 |
 
 其他面板入口：`ticketTransition`（`close` / `reopen` / `escalate` / `resume`）与 `addTicketComment` 也要求主 PM；`getTicketDetail` 只读。`superteam_deliver` 之后由 `superteam_status` 或版本写操作触发对账，面板直接 `getVersions` 不推进状态机。
 Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符>`，例如 `VERSION_STALE_REVISION` → `superteam/version-stale-revision`，`TICKET_TYPE_IN_USE` → `superteam/ticket-type-in-use`，`NOT_PRIMARY_PM` → `superteam/not-primary-pm`。
@@ -398,3 +399,11 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **内容。** 姓名/UID/岗位/主 PM；先读 `superteam_employee_chat(action="read")`；工具看 `superteam_tools(action="list")`；自己的文档看 `superteam_documents(action="list")`，共享文档看 `superteam_documents(action="list", scope="shared")`；新授权、共享、留言会进信箱；没有权限的工具/他人的私有文档不会出现，需要时找 PM 或所有者；明确禁止创建/修改记忆文件，长期记忆只通过工具更新。
 - **记忆边界。** 长期记忆是 SQLite `employee_memory` 中每名员工一条逻辑记录（不是文件），历史版本在 `employee_memory_history`；只能通过 `superteam_employee_chat`、`superteam_memory`、`superteam_complete` 等工具读写。提示词、入职信、任务 handoff 和工作包都明确禁止员工直接创建/读取/修改 `memory.md`、记忆目录或其他自建记忆文件；需要更长、分类或分享的内容写入 `superteam_documents`。
 - **验证。** 新增 `test/onboarding.test.mjs` 1 项，覆盖初始默认员工不发、显式新增发一封且内容包含资源入口、员工更新不重发、新增岗位默认员工发入职信、入职信阻止首次自主 claim、ack 后可 claim，以及工作包含记忆文件禁令。`npm run check` 全量 **241 项**通过。本次无 schema 变更（仍为 v7），无需数据迁移；当前项目已有 schema v7 和空文档库，重启 DSH 后新员工创建路径生效。
+
+## 16. 页签数量的轻量统计（2027-01-01）
+
+**页签数量不再依赖先点进去。** 之前工具库、文档、版本、模板的数量来自各自页签加载后的完整数据，所以面板刚打开时看不到数量，必须进入对应页签才出现。现在面板启动时并行请求一个轻量计数，只返回数量，不拉取具体内容。
+
+- **Host `getTabCounts`**：只读；`tools` 用 SQL `COUNT(DISTINCT tool_id)` 只统计当前 `published`/`disabled` 工具（草稿不算当前工具），`documents` 统计 `employee_documents` 行数，`versions` 统计 `versions` 行数；`templates` 为内置模板数（6）加自定义模板库条目数，`TemplateLibrary.countCustom()` 只读取并计数、不克隆/整理模板正文。模板文件读取失败时仍返回内置数量。
+- **客户端**：面板 `load()` 与 `getPanel` 并行请求 `getTabCounts`，等两个结果都回来后一起渲染，因此首屏页签和数量同时出现；计数失败时回退到进入页签后加载的数据。工具库、文档、版本、模板页签优先用已加载的完整数据中的数量，未加载时用 `tabCounts`；详细列表、源码、正文和模板内容仍然只在进入对应页签时加载。
+- **测试**：扩展现有 Host 工具/版本/模板/文档测试验证初始 0/6、草稿不计入、发布后工具数 1、版本数 1、自定义模板 7、文档 1→0；现有客户端测试断言 `getTabCounts`、`tabCounts` 和四类页签回退计数。全量 `npm run check` 仍为 **241 项**通过。无 schema 变更、无需数据迁移。

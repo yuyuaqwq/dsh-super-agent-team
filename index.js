@@ -5,6 +5,7 @@ import { TeamStore, TeamError, TEAM_DIR } from './src/team-store.mjs'
 import { manageTick } from './src/tick.mjs'
 import {
   TemplateLibrary,
+  BUILTIN_TEMPLATES,
   buildTeamTemplateApplyPlan,
   cloneBuiltinTemplates,
   resolveTemplateModelPreferences,
@@ -605,6 +606,22 @@ async function listTemplatesValue(library) {
     customError = error instanceof Error ? error.message : String(error)
   }
   return { templates, custom_error: customError }
+}
+
+async function countTemplatesValue(library) {
+  let custom = 0
+  let customError = null
+  try {
+    custom = await library.countCustom()
+  } catch (error) {
+    customError = error instanceof Error ? error.message : String(error)
+  }
+  return {
+    templates: BUILTIN_TEMPLATES.length + custom,
+    builtin: BUILTIN_TEMPLATES.length,
+    custom,
+    custom_error: customError,
+  }
 }
 
 async function previewTemplateValue(ctx, library, store, sessionId, templateId) {
@@ -2363,6 +2380,19 @@ export function apply(ctx, options = {}) {
 
       if (endpoint === 'listTemplates') {
         return success(await listTemplatesValue(templateLibrary))
+      }
+
+      if (endpoint === 'getTabCounts') {
+        const { store, sessionId } = await resolveContext(ctx, payload.sessionId, signal)
+        const [counts, templateCounts] = await Promise.all([
+          store.getTabCounts(),
+          countTemplatesValue(templateLibrary),
+        ])
+        return success({
+          ...counts,
+          templates: templateCounts.templates,
+          templates_custom_error: templateCounts.custom_error,
+        })
       }
 
       if (endpoint === 'previewTemplate') {
