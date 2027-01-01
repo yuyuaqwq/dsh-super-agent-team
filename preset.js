@@ -874,6 +874,24 @@ export function apply(ctx, options = {}) {
       run: (store, args) => store.mailbox(args),
     }),
     makeTool(ctx, {
+      name: 'superteam_documents',
+      description: 'Manage your own employee documents and folders. Every document and folder belongs to exactly one employee; you can create, move, rename and delete only your own folders/documents. You may share your documents read-only with other employees. action="list" browses your own folders/documents in folder_id (empty = root) or scope="shared" lists documents shared with you; action="read" returns metadata plus content (paged by offset/max_chars; shared documents are read-only); action="create"/"update"/"delete" maintain your documents; action="share" replaces the employees allowed to read one of your documents; folder_create/folder_update/folder_delete maintain nested folders (max 5 levels). Sharing or updating a shared document sends a digest mailbox notification containing only a summary and resource reference, never the document body. Prefer documents for durable notes needed across work or shared with other employees; use your private memory only for concise lessons and preferences.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['list', 'read', 'create', 'update', 'delete', 'share', 'folder_create', 'folder_update', 'folder_delete'], description: 'list/read/create/update/delete documents, share a document, or manage folders.' },
+        scope: { type: 'string', enum: ['own', 'shared'], description: 'For action=list: own = your folders and documents (default); shared = documents shared with you.' },
+        folder_id: { type: 'string', description: 'Folder id (F0001...) for list/create/update; empty string means the root folder. For folder_update, the folder to rename or move.' },
+        parent_folder_id: { type: 'string', description: 'For folder_create/folder_update: parent folder id; empty string means the root.' },
+        document_id: { type: 'string', description: 'Document id (D0001...) for read/update/delete/share.' },
+        title: { type: 'string', description: 'Document title (max 120 characters).' },
+        content: { type: 'string', description: 'Complete document text (max 120000 characters); omitted on update keeps the existing content.' },
+        name: { type: 'string', description: 'Folder name (max 80 characters).' },
+        employee_uids: { type: 'array', items: { type: 'string' }, maxItems: 100, description: 'For action=share: complete list of employees who may read your document (owner excluded). Replaces the current share list.' },
+        offset: { type: 'integer', minimum: 0, description: 'For action=read: character offset into the content (default 0).' },
+        max_chars: { type: 'integer', minimum: 1, maximum: 40000, description: 'For action=read: maximum characters to return (default 12000, max 40000).' },
+      }, ['action']),
+      run: (store, args) => store.documents(args),
+    }),
+    makeTool(ctx, {
       name: 'superteam_team_settings',
       description: 'Inspect or change project-wide team execution settings, especially parallel safety. Use get to inspect. Use set only when the user explicitly asks for parallel workers / faster throughput. max_parallel_workers > 1 requires a non-empty integration_command and a clean git project whose root is the workspace; the Host creates one worktree and branch per task, enforces write scopes and serial tester/auditor resources, then merges each finished task serially into the main line and runs integration_command as the regression gate before delivery. Without these conditions new claims fall back to the original single-active shared-workspace flow. Never enable parallel mode on your own initiative.',
       parameters: objectSchema({

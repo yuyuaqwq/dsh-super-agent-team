@@ -4,4 +4,5 @@
 - SQL 表名和列名只能来自代码内常量或已校验白名单，不能把模型输入直接插入 SQL 文本。
 - 共享工具的模型侧入口只有 `superteam_tools`（`list` / `describe` / `call` / `propose`）；发布、启停、删除草稿和员工授权只由主 PM 面板的 Host 端点完成，不要把这些动作暴露给 PM 或员工工具。
 - 员工通知统一走 `employee_mail` 与 `superteam_mailbox`（`list` / `read` / `ack`）；Host 唤醒前本地查信箱，未确认邮件阻止 `claim`，`digest` 不单独唤醒。不要恢复工作包的全量工具清单注入；员工只在 ack 时主动填写 `memory_note` 才记入记忆。
+- 员工文档统一放在 `employee_documents` / `employee_document_folders` / `employee_document_shares`，文档和文件夹必须归属员工 UID；员工工具 `superteam_documents` 只能管理自己名下的内容，分享只读且不复制文档。文档共享/更新只投递 `doc_shared` / `doc_updated` 摘要邮件，不把正文放进邮件；主 PM 面板可代员工管理。
 - 不提交未跟踪的 `pelican-bicycle.svg`。

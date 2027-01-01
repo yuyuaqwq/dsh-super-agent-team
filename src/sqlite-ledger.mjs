@@ -3,7 +3,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { TeamError } from './team-errors.mjs'
 
-export const LEDGER_SCHEMA_VERSION = 6
+export const LEDGER_SCHEMA_VERSION = 7
 const DATA_VERSIONS = new Map()
 
 export function ledgerDataVersion(root) {
@@ -135,6 +135,38 @@ CREATE TABLE IF NOT EXISTS employee_mail (
 );
 CREATE INDEX IF NOT EXISTS idx_employee_mail_uid ON employee_mail(uid, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_employee_mail_dedupe ON employee_mail(uid, dedupe_key) WHERE dedupe_key IS NOT NULL;
+CREATE TABLE IF NOT EXISTS employee_document_folders (
+  id TEXT PRIMARY KEY,
+  owner_uid TEXT NOT NULL,
+  parent_folder_id TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  created_at TEXT,
+  updated_at TEXT,
+  UNIQUE(owner_uid, parent_folder_id, name_key)
+);
+CREATE INDEX IF NOT EXISTS idx_employee_document_folders_owner ON employee_document_folders(owner_uid, parent_folder_id);
+CREATE TABLE IF NOT EXISTS employee_documents (
+  id TEXT PRIMARY KEY,
+  owner_uid TEXT NOT NULL,
+  folder_id TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  title_key TEXT NOT NULL,
+  content TEXT NOT NULL DEFAULT '',
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT,
+  updated_at TEXT,
+  UNIQUE(owner_uid, folder_id, title_key)
+);
+CREATE INDEX IF NOT EXISTS idx_employee_documents_owner ON employee_documents(owner_uid, folder_id);
+CREATE TABLE IF NOT EXISTS employee_document_shares (
+  document_id TEXT NOT NULL,
+  employee_uid TEXT NOT NULL,
+  shared_by_uid TEXT,
+  shared_at TEXT,
+  PRIMARY KEY (document_id, employee_uid)
+);
+CREATE INDEX IF NOT EXISTS idx_employee_document_shares_employee ON employee_document_shares(employee_uid, document_id);
 CREATE TABLE IF NOT EXISTS employee_sessions (
   uid TEXT NOT NULL,
   session_id TEXT NOT NULL,
@@ -259,6 +291,62 @@ function employeeMailFromRow(row) {
     readAt: row.read_at ?? null,
     ackedAt: row.acked_at ?? null,
   }
+}
+
+function documentFolderFromRow(row) {
+  if (!row) return null
+  return {
+    id: row.id,
+    ownerUid: row.owner_uid,
+    parentFolderId: row.parent_folder_id ?? '',
+    name: row.name,
+    nameKey: row.name_key,
+    createdAt: row.created_at ?? null,
+    updatedAt: row.updated_at ?? null,
+  }
+}
+
+function documentFromRow(row) {
+  if (!row) return null
+  const document = {
+    id: row.id,
+    ownerUid: row.owner_uid,
+    folderId: row.folder_id ?? '',
+    title: row.title,
+    titleKey: row.title_key,
+    version: row.version ?? 1,
+    createdAt: row.created_at ?? null,
+    updatedAt: row.updated_at ?? null,
+  }
+  if (Object.hasOwn(row, 'content')) document.content = row.content ?? ''
+  if (Object.hasOwn(row, 'content_chars')) document.contentChars = row.content_chars ?? 0
+  if (Object.hasOwn(row, 'excerpt')) document.excerpt = row.excerpt ?? ''
+  if (Object.hasOwn(row, 'shared_at')) document.sharedAt = row.shared_at ?? null
+  if (Object.hasOwn(row, 'shared_by_uid')) document.sharedByUid = row.shared_by_uid ?? null
+  return document
+}
+
+function documentShareFromRow(row) {
+  if (!row) return null
+  return {
+    documentId: row.document_id,
+    ownerUid: row.owner_uid,
+    employeeUid: row.employee_uid,
+    sharedByUid: row.shared_by_uid ?? null,
+    sharedAt: row.shared_at ?? null,
+    title: row.title ?? null,
+  }
+}
+
+function allocateReadableId(db, { table, prefix, metaKey }) {
+  const meta = db.prepare('SELECT value FROM ledger_meta WHERE key = ?').get(metaKey)
+  let nextNumber = meta ? Number(meta.value) : 1
+  if (!Number.isInteger(nextNumber) || nextNumber < 1) nextNumber = 1
+  const maxRow = db.prepare(`SELECT MAX(CAST(substr(id, 2) AS INTEGER)) AS max FROM ${table}`).get()
+  nextNumber = Math.max(nextNumber, Number(maxRow?.max ?? 0) + 1)
+  db.prepare('INSERT INTO ledger_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .run(metaKey, String(nextNumber + 1))
+  return `${prefix}${String(nextNumber).padStart(4, '0')}`
 }
 
 function toolVersionFromRow(row) {
@@ -649,6 +737,229 @@ export class SqliteLedger {
       return employeeMailFromRow(db.prepare('SELECT * FROM employee_mail WHERE uid = ? AND id = ?').get(uid, mailId))
     })
     if (result) bumpDataVersion(this.root)
+    return result
+  }
+
+  async readDocumentFolders(ownerUid = null) {
+    return this._withReadDb(db => {
+      const rows = ownerUid === null || ownerUid === undefined
+        ? db.prepare('SELECT * FROM employee_document_folders ORDER BY owner_uid, parent_folder_id, name_key, id').all()
+        : db.prepare('SELECT * FROM employee_document_folders WHERE owner_uid = ? ORDER BY parent_folder_id, name_key, id').all(ownerUid)
+      return rows.map(documentFolderFromRow)
+    }, [])
+  }
+
+  async readDocumentFolder(folderId) {
+    return this._withReadDb(db => documentFolderFromRow(
+      db.prepare('SELECT * FROM employee_document_folders WHERE id = ?').get(folderId),
+    ), null)
+  }
+
+  async createDocumentFolder(folder) {
+    const result = await this._writeTransaction(db => {
+      const conflict = db.prepare('SELECT id FROM employee_document_folders WHERE owner_uid = ? AND parent_folder_id = ? AND name_key = ?')
+        .get(folder.ownerUid, folder.parentFolderId ?? '', folder.nameKey)
+      if (conflict) {
+        throw new TeamError('DOCUMENT_FOLDER_NAME_IN_USE', `folder ${JSON.stringify(folder.name)} already exists in this folder`)
+      }
+      const id = allocateReadableId(db, {
+        table: 'employee_document_folders',
+        prefix: 'F',
+        metaKey: 'next_document_folder_number',
+      })
+      writeLedgerRow(db, 'employee_document_folders', {
+        id,
+        owner_uid: folder.ownerUid,
+        parent_folder_id: folder.parentFolderId ?? '',
+        name: folder.name,
+        name_key: folder.nameKey,
+        created_at: folder.createdAt ?? null,
+        updated_at: folder.updatedAt ?? folder.createdAt ?? null,
+      }, { insertOnly: true })
+      return documentFolderFromRow(db.prepare('SELECT * FROM employee_document_folders WHERE id = ?').get(id))
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async saveDocumentFolder(folder) {
+    const result = await this._writeTransaction(db => {
+      const existing = db.prepare('SELECT * FROM employee_document_folders WHERE id = ?').get(folder.id)
+      if (!existing) return null
+      const conflict = db.prepare('SELECT id FROM employee_document_folders WHERE owner_uid = ? AND parent_folder_id = ? AND name_key = ? AND id <> ?')
+        .get(existing.owner_uid, folder.parentFolderId ?? '', folder.nameKey, folder.id)
+      if (conflict) {
+        throw new TeamError('DOCUMENT_FOLDER_NAME_IN_USE', `folder ${JSON.stringify(folder.name)} already exists in this folder`)
+      }
+      db.prepare('UPDATE employee_document_folders SET parent_folder_id = ?, name = ?, name_key = ?, updated_at = ? WHERE id = ?')
+        .run(folder.parentFolderId ?? '', folder.name, folder.nameKey, folder.updatedAt ?? null, folder.id)
+      return documentFolderFromRow(db.prepare('SELECT * FROM employee_document_folders WHERE id = ?').get(folder.id))
+    })
+    if (result) bumpDataVersion(this.root)
+    return result
+  }
+
+  async deleteDocumentFolder(folderId) {
+    const result = await this._writeTransaction(db => {
+      const existing = db.prepare('SELECT * FROM employee_document_folders WHERE id = ?').get(folderId)
+      if (!existing) return null
+      const child = db.prepare('SELECT 1 AS found FROM employee_document_folders WHERE owner_uid = ? AND parent_folder_id = ? LIMIT 1')
+        .get(existing.owner_uid, folderId)
+      const document = db.prepare('SELECT 1 AS found FROM employee_documents WHERE owner_uid = ? AND folder_id = ? LIMIT 1')
+        .get(existing.owner_uid, folderId)
+      if (child || document) {
+        throw new TeamError('DOCUMENT_FOLDER_NOT_EMPTY', `folder ${folderId} is not empty; move or delete its contents first`)
+      }
+      db.prepare('DELETE FROM employee_document_folders WHERE id = ?').run(folderId)
+      return documentFolderFromRow(existing)
+    })
+    if (result) bumpDataVersion(this.root)
+    return result
+  }
+
+  async readDocumentSummaries({ ownerUid = null, folderId = null } = {}) {
+    return this._withReadDb(db => {
+      const conditions = []
+      const params = []
+      if (ownerUid !== null && ownerUid !== undefined) {
+        conditions.push('owner_uid = ?')
+        params.push(ownerUid)
+      }
+      if (folderId !== null && folderId !== undefined) {
+        conditions.push('folder_id = ?')
+        params.push(folderId)
+      }
+      const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : ''
+      const sql = `SELECT id, owner_uid, folder_id, title, title_key, version, length(content) AS content_chars, substr(content, 1, 300) AS excerpt, created_at, updated_at FROM employee_documents${where} ORDER BY owner_uid, folder_id, title_key, id`
+      return db.prepare(sql).all(...params).map(documentFromRow)
+    }, [])
+  }
+
+  async readSharedDocumentSummaries(employeeUid) {
+    return this._withReadDb(db => db.prepare(
+      `SELECT d.id, d.owner_uid, d.folder_id, d.title, d.title_key, d.version,
+              length(d.content) AS content_chars, substr(d.content, 1, 300) AS excerpt,
+              d.created_at, d.updated_at, s.shared_by_uid, s.shared_at
+         FROM employee_document_shares s
+         JOIN employee_documents d ON d.id = s.document_id
+        WHERE s.employee_uid = ?
+        ORDER BY d.owner_uid, d.folder_id, d.title_key, d.id`,
+    ).all(employeeUid).map(documentFromRow), [])
+  }
+
+  async readDocument(documentId) {
+    return this._withReadDb(db => documentFromRow(
+      db.prepare('SELECT *, length(content) AS content_chars FROM employee_documents WHERE id = ?').get(documentId),
+    ), null)
+  }
+
+  async createDocument(document) {
+    const result = await this._writeTransaction(db => {
+      const conflict = db.prepare('SELECT id FROM employee_documents WHERE owner_uid = ? AND folder_id = ? AND title_key = ?')
+        .get(document.ownerUid, document.folderId ?? '', document.titleKey)
+      if (conflict) {
+        throw new TeamError('DOCUMENT_TITLE_IN_USE', `document ${JSON.stringify(document.title)} already exists in this folder`)
+      }
+      const id = allocateReadableId(db, {
+        table: 'employee_documents',
+        prefix: 'D',
+        metaKey: 'next_document_number',
+      })
+      writeLedgerRow(db, 'employee_documents', {
+        id,
+        owner_uid: document.ownerUid,
+        folder_id: document.folderId ?? '',
+        title: document.title,
+        title_key: document.titleKey,
+        content: document.content ?? '',
+        version: 1,
+        created_at: document.createdAt ?? null,
+        updated_at: document.updatedAt ?? document.createdAt ?? null,
+      }, { insertOnly: true })
+      return documentFromRow(db.prepare('SELECT *, length(content) AS content_chars FROM employee_documents WHERE id = ?').get(id))
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async updateDocument(documentId, fields) {
+    const result = await this._writeTransaction(db => {
+      const existing = db.prepare('SELECT * FROM employee_documents WHERE id = ?').get(documentId)
+      if (!existing) return null
+      const conflict = db.prepare('SELECT id FROM employee_documents WHERE owner_uid = ? AND folder_id = ? AND title_key = ? AND id <> ?')
+        .get(existing.owner_uid, fields.folderId ?? '', fields.titleKey, documentId)
+      if (conflict) {
+        throw new TeamError('DOCUMENT_TITLE_IN_USE', `document ${JSON.stringify(fields.title)} already exists in this folder`)
+      }
+      const version = (existing.version ?? 1) + 1
+      db.prepare('UPDATE employee_documents SET folder_id = ?, title = ?, title_key = ?, content = ?, version = ?, updated_at = ? WHERE id = ?')
+        .run(fields.folderId ?? '', fields.title, fields.titleKey, fields.content ?? '', version, fields.updatedAt ?? null, documentId)
+      return documentFromRow(db.prepare('SELECT *, length(content) AS content_chars FROM employee_documents WHERE id = ?').get(documentId))
+    })
+    if (result) bumpDataVersion(this.root)
+    return result
+  }
+
+  async deleteDocument(documentId) {
+    const result = await this._writeTransaction(db => {
+      const existing = db.prepare('SELECT * FROM employee_documents WHERE id = ?').get(documentId)
+      if (!existing) return null
+      db.prepare('DELETE FROM employee_document_shares WHERE document_id = ?').run(documentId)
+      db.prepare('DELETE FROM employee_documents WHERE id = ?').run(documentId)
+      return documentFromRow(existing)
+    })
+    if (result) bumpDataVersion(this.root)
+    return result
+  }
+
+  async readDocumentShares({ documentId = null, ownerUid = null } = {}) {
+    return this._withReadDb(db => {
+      const conditions = []
+      const params = []
+      if (documentId !== null && documentId !== undefined) {
+        conditions.push('s.document_id = ?')
+        params.push(documentId)
+      }
+      if (ownerUid !== null && ownerUid !== undefined) {
+        conditions.push('d.owner_uid = ?')
+        params.push(ownerUid)
+      }
+      const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : ''
+      const sql = `SELECT s.document_id, s.employee_uid, s.shared_by_uid, s.shared_at, d.owner_uid, d.title
+                     FROM employee_document_shares s
+                     JOIN employee_documents d ON d.id = s.document_id${where}
+                    ORDER BY s.document_id, s.employee_uid`
+      return db.prepare(sql).all(...params).map(documentShareFromRow)
+    }, [])
+  }
+
+  async replaceDocumentShares(documentId, employeeUids, { sharedByUid = null, at = null } = {}) {
+    const result = await this._writeTransaction(db => {
+      const existing = db.prepare('SELECT employee_uid, shared_by_uid, shared_at FROM employee_document_shares WHERE document_id = ?').all(documentId)
+      const existingUids = existing.map(row => row.employee_uid)
+      const wanted = [...new Set(employeeUids)]
+      const wantedSet = new Set(wanted)
+      const existingSet = new Set(existingUids)
+      const added = wanted.filter(uid => !existingSet.has(uid))
+      const removed = existingUids.filter(uid => !wantedSet.has(uid))
+      for (const uid of removed) {
+        db.prepare('DELETE FROM employee_document_shares WHERE document_id = ? AND employee_uid = ?').run(documentId, uid)
+      }
+      for (const uid of added) {
+        db.prepare('INSERT OR IGNORE INTO employee_document_shares (document_id, employee_uid, shared_by_uid, shared_at) VALUES (?, ?, ?, ?)')
+          .run(documentId, uid, sharedByUid, at)
+      }
+      const shares = db.prepare('SELECT employee_uid, shared_by_uid, shared_at FROM employee_document_shares WHERE document_id = ? ORDER BY employee_uid')
+        .all(documentId)
+        .map(row => ({
+          documentId,
+          employeeUid: row.employee_uid,
+          sharedByUid: row.shared_by_uid ?? null,
+          sharedAt: row.shared_at ?? null,
+        }))
+      return { added, removed, shares }
+    })
+    if (result.added.length > 0 || result.removed.length > 0) bumpDataVersion(this.root)
     return result
   }
 

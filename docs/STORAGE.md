@@ -1,12 +1,12 @@
 # 存储结构（SQLite 账本 / task schema v3 / 员工主实体）
 
-本文描述当前超级团队的持久化结构。任务、历史、评论、版本、审计事件，员工、员工-岗位关系、员工记忆及历史、直聊、统一信箱、会话索引，以及共享工具版本、员工授权和运行记录都在 SQLite（WAL）账本 `.super-team/ledger.sqlite`；配置、保存视图、字段定义、交付报告、handoff、worktree 等继续使用文件。旧 JSON 任务目录、版本目录和岗位目录都不再被运行时读取。
+本文描述当前超级团队的持久化结构。任务、历史、评论、版本、审计事件，员工、员工-岗位关系、员工记忆及历史、直聊、统一信箱、员工文档与文件夹、会话索引，以及共享工具版本、员工授权和运行记录都在 SQLite（WAL）账本 `.super-team/ledger.sqlite`；配置、保存视图、字段定义、交付报告、handoff、worktree 等继续使用文件。旧 JSON 任务目录、版本目录和岗位目录都不再被运行时读取。
 
 ## 设计目标
 
 - 任务、历史、评论、版本、事件和员工私有数据由同一个事务型账本承载。
 - 任务状态与历史在同一事务中提交；`revision` 继续做 CAS。
-- 员工是身份主实体：岗位只是能力标签与分组；员工可以跨岗位，私有记忆、直聊、统一信箱和唤醒都归员工 UID。
+- 员工是身份主实体：岗位只是能力标签与分组；员工可以跨岗位，私有记忆、直聊、统一信箱、文档和文件夹和唤醒都归员工 UID。
 - 大段集成日志、交付报告、handoff、worktree 仍作为文件产物保留，数据库只存元数据和路径。
 - 审计证据不直接删除；`BOARD.md` 仍是生成物，不是真源。
 
@@ -67,6 +67,17 @@ employee_mail(id TEXT PRIMARY KEY, uid TEXT, source TEXT NOT NULL, type TEXT NOT
               title TEXT, summary TEXT NOT NULL, payload TEXT,
               wake_policy TEXT NOT NULL, requires_ack INTEGER NOT NULL DEFAULT 0,
               dedupe_key TEXT, created_at TEXT, read_at TEXT, acked_at TEXT)
+employee_document_folders(id TEXT PRIMARY KEY, owner_uid TEXT NOT NULL,
+                          parent_folder_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL,
+                          name_key TEXT NOT NULL, created_at TEXT, updated_at TEXT,
+                          UNIQUE(owner_uid, parent_folder_id, name_key))
+employee_documents(id TEXT PRIMARY KEY, owner_uid TEXT NOT NULL, folder_id TEXT NOT NULL DEFAULT '',
+                   title TEXT NOT NULL, title_key TEXT NOT NULL, content TEXT NOT NULL DEFAULT '',
+                   version INTEGER NOT NULL DEFAULT 1, created_at TEXT, updated_at TEXT,
+                   UNIQUE(owner_uid, folder_id, title_key))
+employee_document_shares(document_id TEXT NOT NULL, employee_uid TEXT NOT NULL,
+                         shared_by_uid TEXT, shared_at TEXT,
+                         PRIMARY KEY(document_id, employee_uid))
 employee_sessions(uid TEXT, session_id TEXT, PRIMARY KEY(uid, session_id))
 team_tools(tool_id TEXT, version INTEGER, kind TEXT, name TEXT, description TEXT,
            input_schema TEXT, risk TEXT, timeout_ms INTEGER, source TEXT,
@@ -85,7 +96,7 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
                started_at TEXT, finished_at TEXT, duration_ms INTEGER)
 ```
 
-索引覆盖任务的状态、类型、岗位负责人、报告人、版本、更新时间；员工启用状态、员工-岗位、员工-记忆、员工记忆历史、直聊会话、统一信箱和会话索引；工具的状态与授权员工，以及工具运行的归属。`employee_mail` 有 `(uid, created_at)` 索引和唯一的 `(uid, dedupe_key)` 部分索引（`dedupe_key IS NOT NULL`）。其他表按主键或任务/时间查询建立索引。`ledger_meta.schema_version` 当前为 `6`。
+索引覆盖任务的状态、类型、岗位负责人、报告人、版本、更新时间；员工启用状态、员工-岗位、员工-记忆、员工记忆历史、直聊会话、统一信箱、员工文档、文件夹、共享和会话索引；工具的状态与授权员工，以及工具运行的归属。`employee_mail` 有 `(uid, created_at)` 索引和唯一的 `(uid, dedupe_key)` 部分索引（`dedupe_key IS NOT NULL`）；`employee_document_folders` / `employee_documents` 按 `(owner_uid, parent_folder_id)` / `(owner_uid, folder_id)` 查询，`employee_document_shares` 有 `(employee_uid, document_id)` 索引用于“共享给我”。其他表按主键或任务/时间查询建立索引。`ledger_meta.schema_version` 当前为 `7`。
 
 ### 任务账本
 
@@ -103,11 +114,19 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
 - `employee_roles` 是员工-岗位多对多关系；一名员工可以有多个岗位，一个岗位也可以有多名员工。岗位定义（`config.roles`）只有 `name` / `assignable`。
 - `employee_memory` 是员工长期记忆；`employee_memory_history` 最多保留最近 5 个覆盖前版本。`replace`（PM `memory(action="replace")` 或直聊 `replace_memory`）会先写历史行；`append` / `remember` 不写历史。`organized_at` / `organized_chars` 是最近一次整理回执。
 - `employee_chats` 是员工直聊绑定；`session_id` 全局唯一。主 PM 员工不建立普通 employee_chat，使用 `office.pmSessionId`；`office.pmEmployeeUid` 指定主 PM。
-- `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。`source` 区分 `user` / `system`；`type` 是 `user_message` / `tool_granted` / `tool_updated` / `tool_revoked`（未来文档共享沿用同一资源引用结构）；`resource_type` / `resource_id` / `resource_version` 指向工具或文档，`payload` 只放小型结构化摘要，不放源码或文档正文。`wake_policy` 为 `immediate` / `digest` / `silent`；`requires_ack` 标记是否必须确认；`dedupe_key` 防止重复投递。
+- `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。`source` 区分 `user` / `system`；`type` 是 `user_message` / `tool_granted` / `tool_updated` / `tool_revoked` / `doc_shared` / `doc_updated`；`resource_type` / `resource_id` / `resource_version` 指向工具或文档，`payload` 只放小型结构化摘要，不放源码或文档正文。`wake_policy` 为 `immediate` / `digest` / `silent`；`requires_ack` 标记是否必须确认；`dedupe_key` 防止重复投递。
 - 用户留言创建为 `source=user`、`type=user_message`、`wake_policy=immediate`、`requires_ack=true`。工具授权 / 撤销通知是 `digest` + `requires_ack=true`；工具发布新版本通知是 `digest` + `requires_ack=false`，去重键为 `tool_updated:<tool_id>:v<version>:<uid>`。通知只投递给实际新增 / 撤销授权的员工，不群发全员。
 - `read` 只写 `read_at`；`ack` 同时写 `read_at` 和 `acked_at`。`mailboxAck` 只有在参数带 `memory_note` 时才追加员工记忆，否则不写。旧 `roles/<role>/inbox.json` 的员工数据迁移会写入 `employee_mail`（用户留言语义），旧 SQLite `employee_inbox` 表在 schema v6 打开时直接删除，不迁移其中数据。
 - 上线闸门：非 `silent` 邮件中，`requires_ack=true` 且未 `acked_at`，或 `immediate` 且未 `read_at`，视为待处理并阻止 `employeeClaim`（`MAILBOX_PENDING`）。Host 唤醒只对“有可领取工作”或“有未处理的 `immediate` 邮件”触发；`digest` 邮件只在工作唤醒时优先显示，`silent` 不主动打扰。
 - `employee_sessions` 记录员工 -> 历史或当前会话 id，供用量统计和归属查询。
+
+### 员工文档
+
+- `employee_document_folders` 保存员工自己的多层文件夹：`owner_uid` 必填，`parent_folder_id` 空串表示根，`name_key` 对同一员工同一父级唯一；`F0001` 形式 id 由 `ledger_meta.next_document_folder_number` 递增分配。最多 5 层，移动时禁止进入自身或后代。
+- `employee_documents` 保存文档：`owner_uid` 必填，`folder_id` 空串表示根，`title_key` 对同一员工同一文件夹唯一，`D0001` 形式 id 由 `ledger_meta.next_document_number` 分配；`content` 保留原文和换行，上限 120000 字符；`version` 每次实际更新递增。删除文档会同时删除它的共享行。
+- `employee_document_shares` 只保存只读共享对象：`(document_id, employee_uid)` 主键、`shared_by_uid`、`shared_at`，不复制文档内容；移除共享只删除该行。只有 `owner_uid` 可修改、删除或替换共享列表。
+- 文档共享 / 更新通知：新增共享对象投递 `doc_shared`，共享文档实际更新投递 `doc_updated`；两者均为 `digest`、`requires_ack=false`，`resource_type='document'`，`resource_id` 为文档 id，`resource_version` 为文档版本；摘要和 payload 只含标题、所有者、版本、文件夹路径和资源引用，不含正文。`doc_updated` 去重键为 `doc_updated:<document_id>:v<version>:<uid>`；移除共享不通知。
+- **无数据迁移：** schema v7 只新建上述三表，不改旧员工/信箱/工具数据；升级前仍应备份 `.super-team`。
 
 ### 共享工具（脚本与流水线统一为 tool）
 
@@ -181,6 +200,7 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
 | SQLite `events` | 追加保留，当前没有自动归档 |
 | SQLite `employee_memory_history` | 每个员工最多 5 个覆盖前版本 |
 | 员工直聊 / 统一信箱 | 保留，已读或已确认的邮件不自动裁剪 |
+| SQLite `employee_documents` / `employee_document_folders` / `employee_document_shares` | 文档、文件夹和共享行保留，当前不自动归档；删除文档会删共享行，只有空文件夹可删除 |
 | SQLite `team_tools` | 草稿可被用户删除；已发布/停用/替代版本和源码永久保留用于审计 |
 | SQLite `team_tool_grants` | 随工具保留；用户可随时覆盖（撤销）授权 |
 | SQLite `team_tool_runs` | 每次调用尝试追加保留，当前没有自动裁剪（面板显示最近 50 条） |

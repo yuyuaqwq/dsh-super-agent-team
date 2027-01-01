@@ -630,6 +630,56 @@ window.__ModuleLoader__.load({
       currentConfigPending: '当前配置（待核对）',
       tabTemplates: '模板',
       tabTools: '工具库',
+      tabDocuments: '文档',
+      documentsIntro: '每位员工有自己的文档库：文档和文件夹必须挂在具体员工名下，员工只能管理自己的内容；文档默认私有，可只读分享给其他员工。这里可以按员工浏览和管理，其他会话只读查看。',
+      documentsReadOnlyReturn: '文档页只读；员工文档、文件夹和分享只在主 PM 面板修改。',
+      documentsRefresh: '刷新文档',
+      documentsLoading: '正在读取文档…',
+      documentsActionFailed: '文档操作失败：',
+      documentsOwner: '所属员工',
+      documentsOwnerHint: '文档和文件夹归属该员工；员工只能管理自己名下的内容。',
+      documentsFolder: '当前文件夹',
+      documentsRoot: '根目录',
+      documentsNewFolder: '新建文件夹',
+      documentsEditFolder: '重命名 / 移动',
+      documentsDeleteFolder: '删除文件夹',
+      documentsNewDocument: '新建文档',
+      documentsListTitle: '文档列表',
+      documentsNoDocuments: '当前文件夹没有文档。',
+      documentsSharedWith: '共享给',
+      documentsSharedNone: '未共享',
+      documentsChars: '字符',
+      documentsView: '查看',
+      documentsClose: '收起',
+      documentsEdit: '编辑',
+      documentsShare: '共享',
+      documentsDelete: '删除',
+      documentsContentEmpty: '（空文档）',
+      documentsTitle: '标题',
+      documentsContent: '正文',
+      documentsContentHelp: '正文上限 120000 字符；文档正文不会放进信箱邮件。',
+      documentsFolderName: '文件夹名称',
+      documentsFolderParent: '上级文件夹',
+      documentsSaveDocument: '保存文档',
+      documentsSaveFolder: '保存文件夹',
+      documentsShareTitle: '共享文档',
+      documentsShareHelp: '勾选可以只读查看这份文档的员工；所有者仍是所属员工。分享或更新会进入对方统一信箱。',
+      documentsShareSave: '保存共享',
+      documentsDeleteConfirmTitle: '删除这份文档？',
+      documentsDeleteConfirmText: '文档和共享列表会被删除，无法恢复。',
+      documentsDeleteFolderConfirmTitle: '删除这个文件夹？',
+      documentsDeleteFolderConfirmText: '只有空文件夹可以删除；请先移走或删除里面的文档和子文件夹。',
+      documentsDeleteConfirm: '确认删除',
+      documentsDeletedNotice: '文档已删除。',
+      documentsFolderDeletedNotice: '文件夹已删除。',
+      documentsSavedNotice: '文档已保存。',
+      documentsFolderSavedNotice: '文件夹已保存。',
+      documentsSharedNotice: '共享设置已保存。',
+      documentsFormTitleNew: '新建文档',
+      documentsFormTitleEdit: '编辑文档',
+      documentsFolderTitleNew: '新建文件夹',
+      documentsFolderTitleEdit: '重命名 / 移动文件夹',
+      documentsDetailTitle: '文档详情',
       toolsIntro: '员工共享工具库：工具分脚本（script）和流水线（pipeline）两类，流水线步骤可调用脚本或其他已发布流水线。员工只能看到并调用已发布且已授权给本人的工具；员工可提交草稿，只有你可以审核、编辑、发布、启停和按员工授权。',
       toolsKind: '类型',
       toolsKindScript: '脚本',
@@ -1494,6 +1544,56 @@ window.__ModuleLoader__.load({
       currentConfigPending: 'current setting (pending verification)',
       tabTemplates: 'Templates',
       tabTools: 'Tools',
+      tabDocuments: 'Documents',
+      documentsIntro: 'Each employee has a document library. Documents and folders always belong to one employee; employees manage only their own content. Documents are private by default and may be shared read-only with other employees. Browse and manage by employee here; other sessions are read-only.',
+      documentsReadOnlyReturn: 'Documents are read-only here; employees, folders and sharing can be changed only from the primary PM panel.',
+      documentsRefresh: 'Refresh documents',
+      documentsLoading: 'Loading documents…',
+      documentsActionFailed: 'Document action failed: ',
+      documentsOwner: 'Owner',
+      documentsOwnerHint: 'Documents and folders belong to this employee; employees manage only their own content.',
+      documentsFolder: 'Current folder',
+      documentsRoot: 'Root',
+      documentsNewFolder: 'New folder',
+      documentsEditFolder: 'Rename / move',
+      documentsDeleteFolder: 'Delete folder',
+      documentsNewDocument: 'New document',
+      documentsListTitle: 'Documents',
+      documentsNoDocuments: 'No documents in this folder.',
+      documentsSharedWith: 'Shared with',
+      documentsSharedNone: 'Not shared',
+      documentsChars: 'chars',
+      documentsView: 'Open',
+      documentsClose: 'Close',
+      documentsEdit: 'Edit',
+      documentsShare: 'Share',
+      documentsDelete: 'Delete',
+      documentsContentEmpty: '(empty document)',
+      documentsTitle: 'Title',
+      documentsContent: 'Content',
+      documentsContentHelp: 'Up to 120,000 characters. Document bodies are never placed in mailbox mail.',
+      documentsFolderName: 'Folder name',
+      documentsFolderParent: 'Parent folder',
+      documentsSaveDocument: 'Save document',
+      documentsSaveFolder: 'Save folder',
+      documentsShareTitle: 'Share document',
+      documentsShareHelp: 'Select employees who may read this document read-only. The owner remains the employee above. Sharing or updating sends a digest mailbox notice.',
+      documentsShareSave: 'Save sharing',
+      documentsDeleteConfirmTitle: 'Delete this document?',
+      documentsDeleteConfirmText: 'The document and its sharing list will be deleted permanently.',
+      documentsDeleteFolderConfirmTitle: 'Delete this folder?',
+      documentsDeleteFolderConfirmText: 'Only empty folders can be deleted; move or delete their documents and subfolders first.',
+      documentsDeleteConfirm: 'Delete',
+      documentsDeletedNotice: 'Document deleted.',
+      documentsFolderDeletedNotice: 'Folder deleted.',
+      documentsSavedNotice: 'Document saved.',
+      documentsFolderSavedNotice: 'Folder saved.',
+      documentsSharedNotice: 'Sharing saved.',
+      documentsFormTitleNew: 'New document',
+      documentsFormTitleEdit: 'Edit document',
+      documentsFolderTitleNew: 'New folder',
+      documentsFolderTitleEdit: 'Rename / move folder',
+      documentsDetailTitle: 'Document details',
       toolsIntro: 'Shared team tool library: entries are scripts or pipelines; pipeline steps may call scripts or other published pipelines. Employees see and call only published tools granted to them. Employees may submit drafts; only you review, edit, publish, enable/disable and grant tools per employee.',
       toolsKind: 'Kind',
       toolsKindScript: 'Script',
@@ -2372,6 +2472,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 .st-tool-pre{margin:8px 0 0;max-height:260px;overflow:auto;padding:10px 12px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
 .st-tool-grants{display:flex;flex-wrap:wrap;gap:8px 14px}
 .st-tool-grant{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.st-doc-content{margin:0;max-height:420px;overflow:auto;padding:14px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font-family:inherit;font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:break-word}
 `
 
     function Icon({ name, size = 16 }) {
@@ -2591,7 +2692,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
     function apply(ctx) {
       const fallbackText = (key) => zh[key] ?? en[key] ?? key
-      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'templates', 'watch']
+      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'documents', 'templates', 'watch']
       const DETAIL_TAB_IDS = ['overview', 'records', 'memory']
       const TICKET_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle', 'teal', 'violet']
       const TICKET_TYPE_DEFAULT_TONES = { feature: 'success', bug: 'error', task: 'accent', research: 'violet', chore: 'idle', epic: 'warn', incident: 'error' }
@@ -4400,6 +4501,20 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [toolActionError, setToolActionError] = React.useState('')
         const [toolBusy, setToolBusy] = React.useState('')
         const [toolConfirm, setToolConfirm] = React.useState(null)
+        const [documentLibrary, setDocumentLibrary] = React.useState(null)
+        const [documentLibraryLoading, setDocumentLibraryLoading] = React.useState(false)
+        const [documentLibraryError, setDocumentLibraryError] = React.useState('')
+        const [documentOwnerUid, setDocumentOwnerUid] = React.useState('')
+        const [documentFolderId, setDocumentFolderId] = React.useState('')
+        const [documentDetail, setDocumentDetail] = React.useState(null)
+        const [documentDetailLoading, setDocumentDetailLoading] = React.useState(false)
+        const [documentDetailError, setDocumentDetailError] = React.useState('')
+        const [documentNotice, setDocumentNotice] = React.useState('')
+        const [documentActionError, setDocumentActionError] = React.useState('')
+        const [documentForm, setDocumentForm] = React.useState(null)
+        const [documentFormError, setDocumentFormError] = React.useState('')
+        const [documentConfirm, setDocumentConfirm] = React.useState(null)
+        const [documentBusy, setDocumentBusy] = React.useState('')
 
         const uidRef = React.useRef(null)
         if (!uidRef.current) uidRef.current = `st-${Math.random().toString(36).slice(2, 10)}`
@@ -4418,6 +4533,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const detailEmployeeRef = React.useRef(null)
         const detailTitleRef = React.useRef(null)
         const detailReturnFocusRef = React.useRef(null)
+        const documentDetailRequestRef = React.useRef(0)
         const employeeDetailButtonRefs = React.useRef({})
         const restoreDetailFocusRef = React.useRef(false)
         const editFocusRef = React.useRef(null)
@@ -4697,6 +4813,21 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setToolActionError('')
           setToolBusy('')
           setToolConfirm(null)
+          documentDetailRequestRef.current += 1
+          setDocumentLibrary(null)
+          setDocumentLibraryLoading(false)
+          setDocumentLibraryError('')
+          setDocumentOwnerUid('')
+          setDocumentFolderId('')
+          setDocumentDetail(null)
+          setDocumentDetailLoading(false)
+          setDocumentDetailError('')
+          setDocumentNotice('')
+          setDocumentActionError('')
+          setDocumentForm(null)
+          setDocumentFormError('')
+          setDocumentConfirm(null)
+          setDocumentBusy('')
         }, [sessionId])
 
         React.useEffect(() => {
@@ -4878,6 +5009,21 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           dragRef.current = null
           setDragging(false)
           setDragOffset({ x: 0, y: 0 })
+          documentDetailRequestRef.current += 1
+          setDocumentLibrary(null)
+          setDocumentLibraryLoading(false)
+          setDocumentLibraryError('')
+          setDocumentOwnerUid('')
+          setDocumentFolderId('')
+          setDocumentDetail(null)
+          setDocumentDetailLoading(false)
+          setDocumentDetailError('')
+          setDocumentNotice('')
+          setDocumentActionError('')
+          setDocumentForm(null)
+          setDocumentFormError('')
+          setDocumentConfirm(null)
+          setDocumentBusy('')
         }
 
         // The header Close button and the backdrop dismiss the whole panel.
@@ -4958,6 +5104,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (toolForm) {
             setToolForm(null)
             setToolFormError('')
+            return
+          }
+          if (documentConfirm) {
+            setDocumentConfirm(null)
+            return
+          }
+          if (documentForm) {
+            setDocumentForm(null)
+            setDocumentFormError('')
             return
           }
           if (deleteConfirmRole) {
@@ -6842,6 +6997,33 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (toolLibrary) return
           void loadToolLibrary()
         }, [open, activeTab, data?.initialized, sessionId, canWrite, toolLibrary])
+
+        React.useEffect(() => {
+          if (!open || !data?.initialized || activeTab !== 'documents') return
+          if (documentLibrary) return
+          void loadDocumentLibrary()
+        }, [open, activeTab, data?.initialized, sessionId, documentLibrary])
+
+        React.useEffect(() => {
+          if (!documentLibrary) return
+          const employees = documentLibrary.employees ?? []
+          if (employees.length === 0) {
+            if (documentOwnerUid) setDocumentOwnerUid('')
+            return
+          }
+          if (!employees.some(employee => employee.uid === documentOwnerUid)) {
+            const preferred = (data?.employees ?? []).find(employee => employee.is_primary_pm)?.uid ?? employees[0].uid
+            setDocumentOwnerUid(preferred)
+            setDocumentFolderId('')
+            setDocumentDetail(null)
+            return
+          }
+          const folders = documentLibrary.folders ?? []
+          if (documentFolderId && !folders.some(folder => folder.id === documentFolderId && folder.owner_uid === documentOwnerUid)) {
+            setDocumentFolderId('')
+            setDocumentDetail(null)
+          }
+        }, [documentLibrary, documentOwnerUid, documentFolderId, data])
 
 
         React.useEffect(() => {
@@ -8915,6 +9097,318 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
         }
 
+        async function loadDocumentLibrary(force = false) {
+          if (!sessionId || documentLibraryLoading && !force) return
+          const requestSession = sessionId
+          setDocumentLibraryLoading(true)
+          setDocumentLibraryError('')
+          try {
+            const result = await call('getDocumentLibrary', { sessionId })
+            if (currentSessionRef.current === requestSession) setDocumentLibrary(result)
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setDocumentLibraryError(`${t('documentsActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setDocumentLibraryLoading(false)
+          }
+        }
+
+        async function loadDocumentDetail(documentId) {
+          if (!sessionId || !documentId) return
+          const requestSession = sessionId
+          const requestId = ++documentDetailRequestRef.current
+          setDocumentDetailLoading(true)
+          setDocumentDetailError('')
+          try {
+            const result = await call('getDocumentDetail', { sessionId, document_id: documentId })
+            if (currentSessionRef.current === requestSession && documentDetailRequestRef.current === requestId) {
+              setDocumentDetail(result.document ?? null)
+            }
+          } catch (err) {
+            if (currentSessionRef.current === requestSession && documentDetailRequestRef.current === requestId) {
+              setDocumentDetail(null)
+              setDocumentDetailError(`${t('documentsActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession && documentDetailRequestRef.current === requestId) {
+              setDocumentDetailLoading(false)
+            }
+          }
+        }
+
+        function documentFoldersFor(ownerUid) {
+          return (documentLibrary?.folders ?? [])
+            .filter(folder => folder.owner_uid === ownerUid)
+            .slice()
+            .sort((a, b) => String(a.folder_path_text || a.name).localeCompare(String(b.folder_path_text || b.name), 'zh-Hans-CN')
+              || String(a.id).localeCompare(String(b.id)))
+        }
+
+        function documentFolderWithinLocal(folders, candidateId, ancestorId) {
+          const byId = new Map(folders.map(folder => [folder.id, folder]))
+          const seen = new Set()
+          let current = byId.get(candidateId)
+          while (current && !seen.has(current.id)) {
+            if (current.id === ancestorId) return true
+            seen.add(current.id)
+            current = byId.get(current.parent_folder_id)
+          }
+          return false
+        }
+
+        function selectDocumentOwner(ownerUid) {
+          setDocumentOwnerUid(ownerUid)
+          setDocumentFolderId('')
+          setDocumentDetail(null)
+          setDocumentDetailLoading(false)
+          setDocumentDetailError('')
+          setDocumentNotice('')
+          setDocumentActionError('')
+          setDocumentForm(null)
+          setDocumentFormError('')
+          setDocumentConfirm(null)
+          documentDetailRequestRef.current += 1
+        }
+
+        function selectDocumentFolder(folderId) {
+          setDocumentFolderId(folderId)
+          setDocumentDetail(null)
+          setDocumentDetailLoading(false)
+          setDocumentDetailError('')
+          setDocumentNotice('')
+          setDocumentActionError('')
+          setDocumentForm(null)
+          setDocumentFormError('')
+          setDocumentConfirm(null)
+          documentDetailRequestRef.current += 1
+        }
+
+        function openDocument(documentId) {
+          setDocumentNotice('')
+          setDocumentActionError('')
+          setDocumentDetailError('')
+          setDocumentForm(null)
+          setDocumentFormError('')
+          setDocumentConfirm(null)
+          setDocumentDetail(null)
+          void loadDocumentDetail(documentId)
+        }
+
+        function clearDocumentMessages() {
+          setDocumentNotice('')
+          setDocumentActionError('')
+          setDocumentFormError('')
+          setDocumentDetailError('')
+        }
+
+        function newDocumentForm(ownerUid, folderId) {
+          clearDocumentMessages()
+          setDocumentConfirm(null)
+          setDocumentForm({
+            type: 'document',
+            mode: 'create',
+            document_id: null,
+            owner_uid: ownerUid,
+            folder_id: folderId,
+            title: '',
+            content: '',
+          })
+        }
+
+        function editDocumentForm() {
+          if (!documentDetail) return
+          clearDocumentMessages()
+          setDocumentConfirm(null)
+          setDocumentForm({
+            type: 'document',
+            mode: 'edit',
+            document_id: documentDetail.id,
+            owner_uid: documentDetail.owner_uid,
+            folder_id: documentDetail.folder_id ?? '',
+            title: documentDetail.title,
+            content: documentDetail.content ?? '',
+          })
+        }
+
+        function newFolderForm(ownerUid, parentFolderId) {
+          clearDocumentMessages()
+          setDocumentConfirm(null)
+          setDocumentForm({
+            type: 'folder',
+            mode: 'create',
+            folder_id: null,
+            owner_uid: ownerUid,
+            parent_folder_id: parentFolderId,
+            name: '',
+          })
+        }
+
+        function editFolderForm(folder) {
+          clearDocumentMessages()
+          setDocumentConfirm(null)
+          setDocumentForm({
+            type: 'folder',
+            mode: 'edit',
+            folder_id: folder.id,
+            owner_uid: folder.owner_uid,
+            parent_folder_id: folder.parent_folder_id ?? '',
+            name: folder.name,
+          })
+        }
+
+        function shareDocumentForm() {
+          if (!documentDetail) return
+          clearDocumentMessages()
+          setDocumentConfirm(null)
+          setDocumentForm({
+            type: 'share',
+            document_id: documentDetail.id,
+            owner_uid: documentDetail.owner_uid,
+            title: documentDetail.title,
+            employee_uids: (documentDetail.shared_with ?? []).map(item => item.employee_uid),
+          })
+        }
+
+        function updateDocumentFormField(field, value) {
+          setDocumentForm(previous => previous ? { ...previous, [field]: value } : previous)
+        }
+
+        function toggleDocumentShare(employeeUid, checked) {
+          setDocumentForm(previous => {
+            if (!previous || previous.type !== 'share') return previous
+            const selected = new Set(previous.employee_uids ?? [])
+            if (checked) selected.add(employeeUid)
+            else selected.delete(employeeUid)
+            return { ...previous, employee_uids: [...selected].sort() }
+          })
+        }
+
+        async function saveDocumentForm() {
+          const form = documentForm
+          if (!form || form.type !== 'document') return
+          const requestSession = sessionId
+          setDocumentBusy('save_document')
+          setDocumentFormError('')
+          setDocumentActionError('')
+          try {
+            const payload = {
+              sessionId,
+              owner_uid: form.owner_uid,
+              folder_id: form.folder_id,
+              title: form.title,
+              content: form.content,
+            }
+            if (form.mode === 'edit' && form.document_id) payload.document_id = form.document_id
+            const result = await call('saveDocument', payload)
+            if (currentSessionRef.current !== requestSession) return
+            if (result.document_library) setDocumentLibrary(result.document_library)
+            setDocumentOwnerUid(form.owner_uid)
+            setDocumentFolderId(form.folder_id ?? '')
+            setDocumentForm(null)
+            setDocumentNotice(t('documentsSavedNotice'))
+            if (result.document?.id) void loadDocumentDetail(result.document.id)
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setDocumentFormError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setDocumentBusy('')
+          }
+        }
+
+        async function saveDocumentFolderForm() {
+          const form = documentForm
+          if (!form || form.type !== 'folder') return
+          const requestSession = sessionId
+          setDocumentBusy('save_folder')
+          setDocumentFormError('')
+          setDocumentActionError('')
+          try {
+            const payload = {
+              sessionId,
+              owner_uid: form.owner_uid,
+              parent_folder_id: form.parent_folder_id,
+              name: form.name,
+            }
+            if (form.mode === 'edit' && form.folder_id) payload.folder_id = form.folder_id
+            const result = await call('saveDocumentFolder', payload)
+            if (currentSessionRef.current !== requestSession) return
+            if (result.document_library) setDocumentLibrary(result.document_library)
+            setDocumentOwnerUid(form.owner_uid)
+            if (form.mode === 'create' && result.folder?.id) setDocumentFolderId(result.folder.id)
+            else if (form.folder_id) setDocumentFolderId(form.folder_id)
+            setDocumentDetail(null)
+            setDocumentDetailLoading(false)
+            setDocumentForm(null)
+            setDocumentNotice(t('documentsFolderSavedNotice'))
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setDocumentFormError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setDocumentBusy('')
+          }
+        }
+
+        async function saveDocumentShareForm() {
+          const form = documentForm
+          if (!form || form.type !== 'share') return
+          const requestSession = sessionId
+          setDocumentBusy('save_share')
+          setDocumentFormError('')
+          setDocumentActionError('')
+          try {
+            const result = await call('setDocumentShares', {
+              sessionId,
+              document_id: form.document_id,
+              employee_uids: form.employee_uids ?? [],
+            })
+            if (currentSessionRef.current !== requestSession) return
+            if (result.document_library) setDocumentLibrary(result.document_library)
+            setDocumentForm(null)
+            setDocumentNotice(t('documentsSharedNotice'))
+            void loadDocumentDetail(form.document_id)
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setDocumentFormError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setDocumentBusy('')
+          }
+        }
+
+        async function confirmDocumentDelete() {
+          const confirm = documentConfirm
+          if (!confirm) return
+          const requestSession = sessionId
+          setDocumentBusy('delete_document')
+          setDocumentActionError('')
+          try {
+            const result = confirm.type === 'folder'
+              ? await call('deleteDocumentFolder', { sessionId, folder_id: confirm.id })
+              : await call('deleteDocument', { sessionId, document_id: confirm.id })
+            if (currentSessionRef.current !== requestSession) return
+            if (result.document_library) setDocumentLibrary(result.document_library)
+            setDocumentConfirm(null)
+            if (confirm.type === 'folder') {
+              setDocumentFolderId(confirm.parent_folder_id ?? '')
+              setDocumentNotice(t('documentsFolderDeletedNotice'))
+            } else {
+              documentDetailRequestRef.current += 1
+              setDocumentDetail(null)
+              setDocumentDetailLoading(false)
+              setDocumentNotice(t('documentsDeletedNotice'))
+            }
+          } catch (err) {
+            if (currentSessionRef.current === requestSession) {
+              setDocumentActionError(`${t('documentsActionFailed')}${friendlyHostError(err instanceof Error ? err.message : String(err), t)}`)
+            }
+          } finally {
+            if (currentSessionRef.current === requestSession) setDocumentBusy('')
+          }
+        }
+
         function stepToolChoices() {
           return [...(toolLibrary?.available_for_steps ?? []), ...(toolLibrary?.available_pipelines ?? [])]
         }
@@ -10271,11 +10765,255 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           return children
         }
 
+        function renderDocumentForm() {
+          const form = documentForm
+          if (!form) return null
+          let title = ''
+          let fields = []
+          if (form.type === 'document') {
+            title = form.mode === 'edit' ? t('documentsFormTitleEdit') : t('documentsFormTitleNew')
+            const folders = documentFoldersFor(form.owner_uid)
+            fields = [
+              h('label', { key: 'document-title', className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('documentsTitle')),
+                h('input', {
+                  type: 'text',
+                  className: 'st-input',
+                  maxLength: 120,
+                  value: form.title,
+                  onChange: (event) => updateDocumentFormField('title', event.target.value),
+                })),
+              h('label', { key: 'document-folder', className: 'st-field' },
+                h('span', { className: 'st-label' }, t('documentsFolder')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: form.folder_id ?? '',
+                  onChange: (event) => updateDocumentFormField('folder_id', event.target.value),
+                },
+                  h('option', { value: '' }, t('documentsRoot')),
+                  ...folders.map(folder => h('option', { key: `doc-form-folder-${folder.id}`, value: folder.id }, folder.folder_path_text || folder.name)))),
+              h('label', { key: 'document-content', className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('documentsContent')),
+                h('textarea', {
+                  className: 'st-input',
+                  rows: 14,
+                  spellCheck: false,
+                  value: form.content,
+                  onChange: (event) => updateDocumentFormField('content', event.target.value),
+                }),
+                h('span', { className: 'st-help' }, t('documentsContentHelp'))),
+            ]
+          } else if (form.type === 'folder') {
+            title = form.mode === 'edit' ? t('documentsFolderTitleEdit') : t('documentsFolderTitleNew')
+            const folders = documentFoldersFor(form.owner_uid)
+            const parents = folders.filter(folder => !form.folder_id || !documentFolderWithinLocal(folders, folder.id, form.folder_id))
+            fields = [
+              h('label', { key: 'folder-name', className: 'st-field' },
+                h('span', { className: 'st-label' }, t('documentsFolderName')),
+                h('input', {
+                  type: 'text',
+                  className: 'st-input',
+                  maxLength: 80,
+                  value: form.name,
+                  onChange: (event) => updateDocumentFormField('name', event.target.value),
+                })),
+              h('label', { key: 'folder-parent', className: 'st-field' },
+                h('span', { className: 'st-label' }, t('documentsFolderParent')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: form.parent_folder_id ?? '',
+                  onChange: (event) => updateDocumentFormField('parent_folder_id', event.target.value),
+                },
+                  h('option', { value: '' }, t('documentsRoot')),
+                  ...parents.map(folder => h('option', { key: `doc-parent-${folder.id}`, value: folder.id }, folder.folder_path_text || folder.name)))),
+            ]
+          } else if (form.type === 'share') {
+            title = t('documentsShareTitle')
+            const employees = (documentLibrary?.employees ?? []).filter(employee => employee.uid !== form.owner_uid)
+            fields = [
+              h('p', { key: 'share-help', className: 'st-help' }, t('documentsShareHelp')),
+              h('div', { key: 'share-employees', className: 'st-tool-grants' },
+                ...employees.map(employee => h('label', { key: `doc-share-${employee.uid}`, className: 'st-check st-tool-grant' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: (form.employee_uids ?? []).includes(employee.uid),
+                    disabled: Boolean(documentBusy),
+                    onChange: (event) => toggleDocumentShare(employee.uid, event.target.checked),
+                  }),
+                  h('span', {}, `${employee.name} ${employee.uid}${employee.enabled === false ? ` (${t('employeeDisabled')})` : ''}`)))),
+            ]
+          }
+          const save = form.type === 'folder'
+            ? saveDocumentFolderForm
+            : form.type === 'share'
+              ? saveDocumentShareForm
+              : saveDocumentForm
+          const saveLabel = form.type === 'folder'
+            ? t('documentsSaveFolder')
+            : form.type === 'share'
+              ? t('documentsShareSave')
+              : t('documentsSaveDocument')
+          return h('section', { key: 'document-form', className: 'st-card st-tool-card', 'aria-label': title },
+            h('div', { className: 'st-card-head' },
+              h('h3', { className: 'st-card-title' }, h(Icon, { name: 'folder', size: 16 }), title)),
+            form.type === 'share'
+              ? h('div', { className: 'st-field st-field--full' }, ...fields)
+              : h('div', { className: 'st-form-grid' }, ...fields),
+            documentFormError ? h('div', { className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, documentFormError)) : null,
+            h('div', { className: 'st-form-actions' },
+              h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void save() }, disabled: Boolean(documentBusy) }, documentBusy ? t('saving') : saveLabel),
+              h('button', { type: 'button', className: 'st-btn st-btn--secondary', onClick: () => { setDocumentForm(null); setDocumentFormError('') }, disabled: Boolean(documentBusy) }, t('cancel'))))
+        }
+
+        function renderDocumentConfirm() {
+          const confirm = documentConfirm
+          if (!confirm) return null
+          const isFolder = confirm.type === 'folder'
+          const title = isFolder ? t('documentsDeleteFolderConfirmTitle') : t('documentsDeleteConfirmTitle')
+          const text = isFolder ? t('documentsDeleteFolderConfirmText') : t('documentsDeleteConfirmText')
+          const label = isFolder ? confirm.name : confirm.title
+          return h('div', { key: 'document-confirm', className: 'st-card st-tool-card', role: 'alertdialog', 'aria-label': title },
+            h('p', { className: 'st-muted' }, `${label ? `${label} · ` : ''}${text}`),
+            h('div', { className: 'st-form-actions' },
+              h('button', { type: 'button', className: 'st-btn st-btn--danger', onClick: () => { void confirmDocumentDelete() }, disabled: Boolean(documentBusy) }, t('documentsDeleteConfirm')),
+              h('button', { type: 'button', className: 'st-btn st-btn--secondary', onClick: () => setDocumentConfirm(null), disabled: Boolean(documentBusy) }, t('cancel'))))
+        }
+
+        function renderDocuments() {
+          const lib = documentLibrary
+          const employees = lib?.employees ?? []
+          const fallbackOwner = (data?.employees ?? []).find(employee => employee.is_primary_pm)?.uid ?? employees[0]?.uid ?? ''
+          const ownerUid = employees.some(employee => employee.uid === documentOwnerUid) ? documentOwnerUid : fallbackOwner
+          const folders = documentFoldersFor(ownerUid)
+          const effectiveFolderId = documentFolderId && folders.some(folder => folder.id === documentFolderId) ? documentFolderId : ''
+          const currentFolder = folders.find(folder => folder.id === effectiveFolderId) ?? null
+          const documents = (lib?.documents ?? []).filter(document => document.owner_uid === ownerUid && document.folder_id === effectiveFolderId)
+          const children = [
+            ...(!canWrite
+              ? [banner('neutral', 'shield', h(React.Fragment, null,
+                  h('span', { className: 'st-banner-line' }, `${t('readOnly')} · ${t('documentsReadOnlyReturn')}`)), 'readonly')]
+              : []),
+            h('div', { key: 'documents-head', className: 'st-section-head' },
+              h('div', {},
+                h('h3', { className: 'st-section-title' }, h(Icon, { name: 'folder', size: 16 }), t('tabDocuments')),
+                h('p', { className: 'st-section-desc' }, t('documentsIntro'))),
+              h('div', { className: 'st-card-actions' },
+                h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => { void loadDocumentLibrary(true) }, disabled: Boolean(documentBusy) || documentLibraryLoading },
+                  h(Icon, { name: 'refresh', size: 14 }), documentLibraryLoading ? t('refreshing') : t('documentsRefresh')),
+                canWrite
+                  ? h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: () => newDocumentForm(ownerUid, effectiveFolderId), disabled: Boolean(documentBusy) || Boolean(documentForm) || !ownerUid },
+                      h(Icon, { name: 'plus', size: 14 }), t('documentsNewDocument'))
+                  : null)),
+          ]
+          if (documentNotice) children.push(h('p', { key: 'document-notice', className: 'st-muted', role: 'status' }, documentNotice))
+          if (documentActionError) children.push(h('div', { key: 'document-action-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, documentActionError)))
+          if (documentLibraryError) children.push(h('div', { key: 'document-load-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, documentLibraryError)))
+          if (canWrite && documentConfirm) children.push(renderDocumentConfirm())
+          if (canWrite && documentForm) children.push(renderDocumentForm())
+          if (documentLibraryLoading && !lib) children.push(h('p', { key: 'documents-loading', className: 'st-muted' }, t('documentsLoading')))
+          if (!lib && !documentLibraryLoading) return children
+
+          children.push(h('section', { key: 'document-browser', className: 'st-card st-tool-card' },
+            h('div', { className: 'st-form-grid' },
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('documentsOwner')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: ownerUid,
+                  disabled: Boolean(documentBusy) || Boolean(documentForm) || Boolean(documentConfirm),
+                  onChange: (event) => selectDocumentOwner(event.target.value),
+                }, ...employees.map(employee => h('option', { key: `doc-owner-${employee.uid}`, value: employee.uid }, `${employee.name} (${employee.uid})`))),
+                h('span', { className: 'st-help' }, t('documentsOwnerHint'))),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('documentsFolder')),
+                h('select', {
+                  className: 'st-input st-select',
+                  value: effectiveFolderId,
+                  disabled: Boolean(documentBusy) || Boolean(documentForm) || Boolean(documentConfirm),
+                  onChange: (event) => selectDocumentFolder(event.target.value),
+                },
+                  h('option', { value: '' }, t('documentsRoot')),
+                  ...folders.map(folder => h('option', { key: `doc-folder-${folder.id}`, value: folder.id }, folder.folder_path_text || folder.name))))),
+            h('div', { className: 'st-tool-meta' },
+              canWrite
+                ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => newFolderForm(ownerUid, effectiveFolderId), disabled: Boolean(documentBusy) || Boolean(documentForm) || !ownerUid },
+                    h(Icon, { name: 'plus', size: 14 }), t('documentsNewFolder'))
+                : null,
+              canWrite && currentFolder
+                ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => editFolderForm(currentFolder), disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsEditFolder'))
+                : null,
+              canWrite && currentFolder
+                ? h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { clearDocumentMessages(); setDocumentConfirm({ type: 'folder', id: currentFolder.id, name: currentFolder.name, parent_folder_id: currentFolder.parent_folder_id }) }, disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsDeleteFolder'))
+                : null,
+              h('span', { className: 'st-muted' }, `${t('documentsListTitle')}: ${documents.length}`))))
+
+          children.push(h('section', { key: 'documents-list', className: 'st-tool-section' },
+            h('h4', { className: 'st-section-title' }, t('documentsListTitle')),
+            documents.length === 0
+              ? h('p', { className: 'st-muted' }, t('documentsNoDocuments'))
+              : documents.map(document => {
+                  const sharedNames = (document.shared_with ?? []).map(item => item.employee_name)
+                  return h('div', { key: `document-${document.id}`, className: 'st-card st-tool-card' },
+                    h('div', { className: 'st-card-head' },
+                      h('div', { className: 'st-tool-meta' },
+                        h('h3', { className: 'st-card-title' }, document.title),
+                        h('span', { className: 'st-id' }, document.id),
+                        h(Badge, { tone: 'accent' }, `v${document.version}`)),
+                      h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => openDocument(document.id), disabled: Boolean(documentBusy) }, t('documentsView'))),
+                    document.excerpt ? h('p', { className: 'st-muted' }, document.excerpt) : null,
+                    h('div', { className: 'st-tool-meta' },
+                      h('span', { className: 'st-muted' }, `${document.content_chars ?? 0} ${t('documentsChars')}`),
+                      h('span', { className: 'st-muted' }, `${t('documentsOwner')}: ${document.owner_name} (${document.owner_uid})`),
+                      h('span', { className: 'st-muted' }, `${t('documentsSharedWith')}: ${sharedNames.length > 0 ? sharedNames.join('、') : t('documentsSharedNone')}`)))
+                })))
+
+          if (documentDetailError) {
+            children.push(h('div', { key: 'document-detail-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, documentDetailError)))
+          }
+          if (documentDetailLoading && !documentDetail) {
+            children.push(h('p', { key: 'document-detail-loading', className: 'st-muted' }, t('documentsLoading')))
+          }
+          if (documentDetail) {
+            const detail = documentDetail
+            const sharedNames = (detail.shared_with ?? []).map(item => `${item.employee_name} (${item.employee_uid})`)
+            children.push(h('section', { key: 'document-detail', className: 'st-card st-tool-card', 'aria-label': t('documentsDetailTitle') },
+              h('div', { className: 'st-card-head' },
+                h('div', { className: 'st-tool-meta' },
+                  h('h3', { className: 'st-card-title' }, detail.title),
+                  h('span', { className: 'st-id' }, detail.id),
+                  h(Badge, { tone: 'accent' }, `v${detail.version}`)),
+                h('div', { className: 'st-tool-meta' },
+                  h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => { documentDetailRequestRef.current += 1; setDocumentDetail(null); setDocumentDetailLoading(false); setDocumentDetailError('') }, disabled: Boolean(documentBusy) }, t('documentsClose')),
+                  canWrite
+                    ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: editDocumentForm, disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsEdit'))
+                    : null,
+                  canWrite
+                    ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: shareDocumentForm, disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsShare'))
+                    : null,
+                  canWrite
+                    ? h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { clearDocumentMessages(); setDocumentConfirm({ type: 'document', id: detail.id, title: detail.title }) }, disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsDelete'))
+                    : null)),
+              h('div', { className: 'st-tool-meta' },
+                h('span', { className: 'st-muted' }, `${t('documentsOwner')}: ${detail.owner_name} (${detail.owner_uid})`),
+                h('span', { className: 'st-muted' }, `${t('documentsFolder')}: ${detail.folder_path_text || t('documentsRoot')}`),
+                h('span', { className: 'st-muted' }, `${t('toolsVersionLabel')} v${detail.version}`),
+                detail.updated_at ? h('span', { className: 'st-muted' }, `${t('ticketUpdatedAt')}: ${dateLabel(detail.updated_at)}`) : null),
+              h('div', { className: 'st-tool-meta' },
+                h('span', { className: 'st-label' }, t('documentsSharedWith')),
+                sharedNames.length > 0
+                  ? sharedNames.map((name, index) => h('span', { key: `document-detail-share-${index}`, className: 'st-version-role-chip' }, name))
+                  : h('span', { className: 'st-muted' }, t('documentsSharedNone'))),
+              h('pre', { className: 'st-doc-content' }, detail.content || t('documentsContentEmpty'))))
+          }
+          return children
+        }
+
         function renderMainTabContent(tabId) {
           if (tabId === 'overview') return renderOverview()
           if (tabId === 'team') return renderTeam()
           if (tabId === 'roles') return renderRoles()
           if (tabId === 'tools') return renderTools()
+          if (tabId === 'documents') return renderDocuments()
           if (tabId === 'templates') return renderTemplatesTab()
           if (tabId === 'watch') return renderWatch()
           if (tabId === 'versions') return renderVersions()
@@ -10355,6 +11093,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             }
             void load()
             if (activeTab === 'tools') void loadToolLibrary(true)
+            if (activeTab === 'documents') {
+              void loadDocumentLibrary(true)
+              if (documentDetail?.id) void loadDocumentDetail(documentDetail.id)
+            }
           }
         }
 
@@ -10474,6 +11216,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           ['team', t('tabTeam'), (data?.employees ?? []).length, null],
           ['roles', t('tabRoles'), (data?.roles ?? []).length, null],
           ['tools', t('tabTools'), toolLibrary ? (toolLibrary.tools ?? []).length : null, (toolLibrary?.drafts ?? []).length > 0 ? 'warn' : null],
+          ['documents', t('tabDocuments'), documentLibrary ? (documentLibrary.documents ?? []).length : null, null],
           ['templates', t('tabTemplates'), templates ? templates.length : null, null],
           ['watch', t('tabWatch'), null, tickDotTone],
         ]

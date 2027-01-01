@@ -2415,3 +2415,54 @@ test('Host unified tool library accepts pipeline drafts and read-only views from
   assert.equal(deleted.ok, true, JSON.stringify(deleted.error ?? null))
   assert.equal(deleted.value.tool_library.drafts.length, 0)
 })
+
+test('Host document RPCs expose the library read-only and keep writes in the primary PM panel', async (t) => {
+  const host = await makeHost(t)
+  assert.equal((await host.call('bind', { sessionId: 'session-pm-a' })).ok, true)
+  const created = await host.call('saveDocument', {
+    sessionId: 'session-pm-a',
+    owner_uid: 'E0002',
+    folder_id: '',
+    title: 'Host 文档',
+    content: 'Host 正文',
+  })
+  assert.equal(created.ok, true, JSON.stringify(created.error ?? null))
+  assert.equal(created.value.document.owner_uid, 'E0002')
+  const documentId = created.value.document.id
+
+  const library = await host.call('getDocumentLibrary', { sessionId: 'session-pm-b' })
+  assert.equal(library.ok, true, JSON.stringify(library.error ?? null))
+  assert.equal(library.value.documents.length, 1)
+  assert.equal(library.value.documents[0].owner_uid, 'E0002')
+  assert.equal('content' in library.value.documents[0], false)
+  const detail = await host.call('getDocumentDetail', { sessionId: 'session-pm-b', document_id: documentId })
+  assert.equal(detail.ok, true, JSON.stringify(detail.error ?? null))
+  assert.equal(detail.value.document.content, 'Host 正文')
+
+  const denied = await host.call('saveDocument', { sessionId: 'session-pm-b', document_id: documentId, title: '无权修改' })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'superteam/not-primary-pm')
+
+  const saved = await host.call('saveDocument', { sessionId: 'session-pm-a', document_id: documentId, title: 'Host 改名', content: '新正文' })
+  assert.equal(saved.ok, true, JSON.stringify(saved.error ?? null))
+  assert.equal(saved.value.document.version, 2)
+  const folder = await host.call('saveDocumentFolder', {
+    sessionId: 'session-pm-a',
+    owner_uid: 'E0002',
+    name: 'Host 文件夹',
+    parent_folder_id: '',
+  })
+  assert.equal(folder.ok, true, JSON.stringify(folder.error ?? null))
+  assert.equal(folder.value.folder.owner_uid, 'E0002')
+  const shared = await host.call('setDocumentShares', {
+    sessionId: 'session-pm-a',
+    document_id: documentId,
+    employee_uids: ['E0003'],
+  })
+  assert.equal(shared.ok, true, JSON.stringify(shared.error ?? null))
+  assert.equal(shared.value.document_library.documents[0].shared_with[0].employee_uid, 'E0003')
+  const deleted = await host.call('deleteDocument', { sessionId: 'session-pm-a', document_id: documentId })
+  assert.equal(deleted.ok, true, JSON.stringify(deleted.error ?? null))
+  const deletedFolder = await host.call('deleteDocumentFolder', { sessionId: 'session-pm-a', folder_id: folder.value.folder.id })
+  assert.equal(deletedFolder.ok, true, JSON.stringify(deletedFolder.error ?? null))
+})

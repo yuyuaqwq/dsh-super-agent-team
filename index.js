@@ -2575,6 +2575,58 @@ export function apply(ctx, options = {}) {
         return success({ tool_library: await store.listToolLibrary({ sessionId }), grants })
       }
 
+      if (endpoint === 'getDocumentLibrary') {
+        const { store, sessionId } = await resolveContext(ctx, payload.sessionId, signal)
+        return success(await store.getDocumentLibraryView({ sessionId }))
+      }
+
+      if (endpoint === 'getDocumentDetail') {
+        const { store, sessionId } = await resolveContext(ctx, payload.sessionId, signal)
+        return success(await store.getDocumentForPanel({ sessionId, document_id: payload.document_id }))
+      }
+
+      if (endpoint === 'saveDocument') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const args = { sessionId }
+        for (const field of ['document_id', 'owner_uid', 'folder_id', 'title', 'content']) {
+          if (payload[field] !== undefined) args[field] = payload[field]
+        }
+        return success(await store.saveDocumentPanel(args))
+      }
+
+      if (endpoint === 'deleteDocument') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        return success(await store.deleteDocumentPanel({ sessionId, document_id: payload.document_id }))
+      }
+
+      if (endpoint === 'setDocumentShares') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        return success(await store.setDocumentSharesPanel({
+          sessionId,
+          document_id: payload.document_id,
+          employee_uids: payload.employee_uids,
+        }))
+      }
+
+      if (endpoint === 'saveDocumentFolder') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const args = { sessionId }
+        for (const field of ['folder_id', 'owner_uid', 'parent_folder_id', 'name']) {
+          if (payload[field] !== undefined) args[field] = payload[field]
+        }
+        return success(await store.saveDocumentFolderPanel(args))
+      }
+
+      if (endpoint === 'deleteDocumentFolder') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        return success(await store.deleteDocumentFolderPanel({ sessionId, folder_id: payload.folder_id }))
+      }
+
       if (endpoint === 'setTick') {
         const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
         await requireWritable(ctx, store, sessionId, preset)

@@ -30,7 +30,7 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
   config.json                          roles、settings、ticket_types、iteration 策略
   iteration/state.json                 自主授权与运行状态（schemaVersion 1）
   versions/V0001/release.md            发版记录
-  ledger.sqlite                        SQLite：tasks / task_history / task_comments / versions / events / employees / employee_roles / employee_memory / employee_chats / employee_mail
+  ledger.sqlite                        SQLite：tasks / task_history / task_comments / versions / events / employees / employee_roles / employee_memory / employee_chats / employee_mail / employee_documents / employee_document_folders / employee_document_shares
   tasks/T0001/artifacts/               任务产物（集成日志等）
 ```
 SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue 文件，也不新增第二个任务库。工单 ID 为 `T` 加数字，版本 ID 为 `V` 加四位以上数字。`release.md` 仍是文件，版本元数据在 SQLite `versions.data`。
@@ -165,12 +165,13 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 - `buildIterationSummary` 的 `active` 只给紧凑计数：`tickets_total` / `tickets_delivered` / `tickets_cancelled` / `tickets_missing`、`ticket_ids`、`gate_task_id` / `gate_status`、`release_approval`、`release_window_open_at`、`next_action`；队列项给 `ticket_count`。完整 `ticket_states` 通过 `superteam_version get` 或版本工作台读取。
 
 ## 4. 工具面
-### 4.1 员工直聊、自主工作、统一信箱与工单提交工具（`worker.js`）
-直聊、自主工作和工单提交只在会话已绑定为某员工的直聊席位（SQLite `employee_chats`）时可用；普通任务 worker 没有绑定，调用报 `NOT_EMPLOYEE_CHAT`。工具始终按绑定员工的 UID 工作，不接受伪造员工身份。`superteam_mailbox` 在直聊 / 自主席位同样用绑定身份，在 PM 派发的任务执行模式中必须带 `claim_token`。
+### 4.1 员工直聊、自主工作、统一信箱、文档与工单提交工具（`worker.js`）
+直聊、自主工作和工单提交只在会话已绑定为某员工的直聊席位（SQLite `employee_chats`）时可用；普通任务 worker 没有绑定，调用报 `NOT_EMPLOYEE_CHAT`。工具始终按绑定员工的 UID 工作，不接受伪造员工身份。`superteam_mailbox` 与 `superteam_documents` 在直聊 / 自主席位同样用绑定身份，在 PM 派发的任务执行模式中必须带 `claim_token`。
 
 - `superteam_employee_chat`（`read` / `remember` / `replace_memory`）：`read` 返回该员工的 UID、姓名、全部岗位、职责、长期记忆、记录、活动和未读留言，并可返回 `activity.assigned_tickets`（当前可领取、被指派或共同关注岗位匹配该员工的非门禁工单）与 `reported_tickets`（该员工提交但不在负责/可领取范围内的非门禁工单）；`full_memory=true` 最多返回 60000 字符。`remember` 追加一条用户明确要求记录的教训，`replace_memory` 整理后写回全文（同样不超过 60000 字符）。两者都不改任务账本。
 - `superteam_employee_work`（`claim` / `complete`）：只对开启自主唤醒的员工席位生效；按绑定员工 UID 领取一个其有资格且未被指派给别人的当前步骤，`complete` 提交真实 summary/evidence/risks 并带 claim 返回的 `expected_revision`。一次唤醒只做一个步骤，不能创建任务、改步骤/优先级/员工，也不能替 PM 交付。
-- `superteam_mailbox`（`list` / `read` / `ack`）：统一员工信箱。`list` 返回最近 50 封与未读 / 待确认计数；`read` 返回一封并写 `read_at`；`ack` 写 `acked_at`，只有传入 `memory_note` 才追加一条本人记忆。用户留言、工具授权 / 更新 / 撤销和未来文档共享都投递到这里；员工判断是否有用，不自动把通知写进记忆。
+- `superteam_mailbox`（`list` / `read` / `ack`）：统一员工信箱。`list` 返回最近 50 封与未读 / 待确认计数；`read` 返回一封并写 `read_at`；`ack` 写 `acked_at`，只有传入 `memory_note` 才追加一条本人记忆。用户留言、工具授权 / 更新 / 撤销和文档共享 / 更新都投递到这里；员工判断是否有用，不自动把通知写进记忆。
+- `superteam_documents`（`list` / `read` / `create` / `update` / `delete` / `share` / `folder_create` / `folder_update` / `folder_delete`）：员工文档与文件夹。`list` 浏览自己当前文件夹或 `scope="shared"` 查看共享给我的文档；`read` 按 `offset` / `max_chars` 分页读取（共享文档只读）；`share` 整体替换只读共享列表；文件夹最多 5 层、只有空文件夹可删除；文档和文件夹只能由所有者修改。共享或更新只投递 digest 信箱通知，不发送正文。
 - `superteam_ticket_submit`：提交需求单/Bug 单，参数为 `type`、`title`、`objective`、`acceptance`，可选 `priority` / `severity` / `labels`。`reporter_role` 取绑定员工持有的第一个可执行岗位（没有时可取第一个岗位），`reporter_employee_uid` 固定为该员工，`createdBy` 同为该员工 UID；`steps` 固定取该 `type` 在项目注册表中的默认流程，不接受显式步骤，`assignee_role=steps[0]`、`assignee_employee_uid=null`。提交不会领取工单、不改变工单状态，也不改项目目标；类型不存在/流程引用了不可执行岗位报 `INVALID_ARGS`。普通 worker 没有直聊绑定时不能提交流程。
 
 ### 4.2 PM 工具（`preset.js`，仅超级团队 PM 预设）
@@ -182,6 +183,7 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 | `superteam_role_config` | `list` / `set` 只管理岗位能力（role id、名称、`assignable`）；charter/model/wake/codename 属于员工，传入会报 `INVALID_ARGS`。 |
 | `superteam_employees` | `list` / `set` / `set_primary_pm` 管理员工（UID、唯一姓名、多选岗位、职责、模型、唤醒、启用）；持有 pm 岗位的员工不能开启自主唤醒。 |
 | `superteam_memory` | 按 `employee_uid` 读取/搜索/追加/替换员工长期记忆，省略即主 PM。 |
+| `superteam_mailbox` / `superteam_documents` | 统一信箱与员工文档：`list` / `read` / `ack` 或文档/文件夹的 CRUD、只读分享；文档和文件夹归员工 UID，PM 工具只能管理自己名下的文档，不能替其他员工修改。 |
 | `superteam_employee_chat` / `_work` | 在员工直聊席位中按绑定员工 UID 读取私有记录、写记忆、领取/完成一个自主步骤（见 §4.1）。 |
 | `superteam_ticket_types` | `list` / `save` / `delete` 管理类型注册表（§2.2）；`save` 可带 `color` 主题色名；删除受在用工单和最后类型保护。 |
 | `superteam_version` | `list` / `get` / `create` / `update_plan` / `activate` / `release` / `approve_release` / `cancel`。`create` / `update_plan` 用 `ticket_ids`；`origin:"pm"` 仅自主 `active` + `goal_autonomous` 且无当前/无 planned 时允许（`VERSION_QUEUE_NOT_EMPTY`）；写操作要求主 PM；`approve_release` 只能基于用户明确同意。 |
@@ -202,6 +204,8 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 | `saveTicketType` | 写入，要求主 PM。`key`、`label`、`description`、`steps`；按 key 新建/覆盖类型，步骤由当前角色校验。 |
 | `deleteTicketType` | 写入，要求主 PM。`key`；删除被工单引用的类型报 `TICKET_TYPE_IN_USE`，最后一个报 `TICKET_TYPE_LAST`。 |
 | `iterationAction` | 写入，要求主 PM。仅支持 `pause` / `resume`；`enable` / `configure` / `disable` 不在 RPC 中暴露，只能由主 PM 对话里的 `superteam_autonomy` 工具完成。 |
+| `getDocumentLibrary` / `getDocumentDetail` | 只读；任何已打开面板的会话可查看全部员工文档的元数据（不返回正文）和单篇正文；不要求主 PM。 |
+| `saveDocument` / `deleteDocument` / `setDocumentShares` / `saveDocumentFolder` / `deleteDocumentFolder` | 写入，要求主 PM；可代任意员工创建/编辑/删除文档和文件夹、设置只读共享；文档的 `owner_uid` 保持不变，不能通过写入接口把文档转交或改成私有所有者。 |
 
 其他面板入口：`ticketTransition`（`close` / `reopen` / `escalate` / `resume`）与 `addTicketComment` 也要求主 PM；`getTicketDetail` 只读。`superteam_deliver` 之后由 `superteam_status` 或版本写操作触发对账，面板直接 `getVersions` 不推进状态机。
 Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符>`，例如 `VERSION_STALE_REVISION` → `superteam/version-stale-revision`，`TICKET_TYPE_IN_USE` → `superteam/ticket-type-in-use`，`NOT_PRIMARY_PM` → `superteam/not-primary-pm`。
@@ -367,10 +371,21 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 
 **不是把授权工具全量塞进工作包，而是让员工上线时先看信箱。** 工具和未来的文档会越来越多，逐项注入会线性消耗上下文；Host 在唤醒前用数据库本地判断先处理邮件还是工作，不额外调用模型。
 
-- **统一数据模型（schema v6）。** 删除旧 `employee_inbox`，新增 `employee_mail`：`source`、`type`、`resource_type` / `resource_id` / `resource_version`、`title`、`summary`、可选 `payload`、`wake_policy`、`requires_ack`、`dedupe_key`、`read_at` / `acked_at`。用户留言、工具通知和未来文档共享共用一张表；邮件只放摘要和引用，不放源码或文档正文。
+- **统一数据模型（schema v6）。** 删除旧 `employee_inbox`，新增 `employee_mail`：`source`、`type`、`resource_type` / `resource_id` / `resource_version`、`title`、`summary`、可选 `payload`、`wake_policy`、`requires_ack`、`dedupe_key`、`read_at` / `acked_at`。用户留言、工具通知和文档通知共用一张表；邮件只放摘要和引用，不放源码或文档正文。
 - **投递。** 用户留言为 `source=user`、`type=user_message`、`wake_policy=immediate`、`requires_ack=true`。工具授权 / 更新 / 撤销自动投递 `tool_granted` / `tool_updated` / `tool_revoked`，全部 `digest`；授权和撤销需要 ack，更新不需要 ack 并使用去重键，只有实际获得或被撤销授权的员工会收到。过去用户留下的留言由直聊 `read` 消费并确认；自主工作 `read(include_messages=false)` 不消费信箱。
 - **处理。** `superteam_mailbox`（`list` / `read` / `ack`）：`read` 只标记已读；`ack` 标记已确认，只有显式传入 `memory_note` 才追加员工记忆。员工判断通知是否有用，不自动记忆；不记得也仍可在需要时 `superteam_tools(action="list")` 找到已授权工具。
 - **上线闸门。** Host 本地扫描信箱：`immediate` 未处理即使没有工作也能唤醒；`digest` 不单独唤醒，只在下一次工作唤醒时先展示；`silent` 只在信箱里可见。存在非 `silent` 且 `requires_ack` 未 ack 或 `immediate` 未读的邮件时，`employeeClaim` 抛 `MAILBOX_PENDING`；只有 `read` 仍会挡住，必须 `ack`。`digest` 且无需 ack 的更新摘要不挡 claim。
 - **工作包收口。** 移除 `_grantedToolLinesForEmployeeUnsafe` 全量注入；工作包只带未读信箱摘要和 `superteam_tools(action="list")` 按需提示，任务 worker 的 `claim_token` 规则不变。
 - **提示词与面板。** PM / 员工提示词要求上线先查信箱、按需 list、不自动记忆通知；`superteam_mailbox` 在 PM 与 worker preset 均注册。员工详情从「收件箱」改为「信箱」，显示来源/类型/摘要、待确认/已处理徽标；`client.js` 的文案键同步改为 `employeeMailbox` / `employeeMailboxEmpty` / `employeeUnreadMail`，直聊留言提示也改为统一信箱与 Host 唤醒规则。
 - **验证。** 新增 `test/mailbox.test.mjs` 覆盖工具生命周期通知与去重、`list` / `read` / `ack`、可选记忆、Host immediate / digest 唤醒、未 ack 闸门、工作包摘要与移除全量工具列表；旧测试的 `inbox` 断言和旧工作包断言已更新。`npm run check` 全量 **235 项**通过。当前项目账本先备份到 `Desktop\superteam-backups\20270101-134307-before-mailbox`（134 个文件、`ledger.sqlite` 哈希一致、旧 `employee_inbox` 0 行）再迁移：schema=6、`employee_mail` 已建、旧信箱表已清，6 个统一工具 / 14 条授权 / 3 条运行 / 6 名员工 / 14 张工单 / 182 条事件保留，PM 空信箱读取成功。旧 Host 在迁移期间可能重建旧的 `employee_inbox` 与 `team_pipelines*`，新代码打开会再次清理；需完整重启 DSH，重启前不要发送员工留言。
+
+## 14. 员工文档系统（2027-01-01）
+
+**文档必须挂在员工名下。** 每位员工除了私有长期记忆，还可以拥有自己的分层文件夹和文档，用来保存较长的资料、项目笔记或需要分类的内容；文档默认私有，可以只读分享给其他员工。文档归属明确，分享不复制文档，避免多名员工各持一份造成混乱。
+
+- **存储（schema v7）。** 新增 `employee_document_folders`（`owner_uid`、`parent_folder_id` 空串为根、同级名称唯一、最多 5 层）、`employee_documents`（`owner_uid`、`folder_id`、`title_key` 同员工同文件夹唯一、`content`、`version`）、`employee_document_shares`（`document_id × employee_uid` 只读共享）。文件夹 id 为 `F0001` 形式、文档 id 为 `D0001` 形式，分别由 `ledger_meta.next_document_folder_number` / `next_document_number` 分配。正文上限 120000 字符；文档更新实际变化才递增版本，删除文档会删共享行，只有空文件夹可删除，移动文件夹禁止进入自身/后代。
+- **员工工具。** `superteam_documents` 在 PM 与 worker preset 注册，action 为 `list` / `read` / `create` / `update` / `delete` / `share` / `folder_create` / `folder_update` / `folder_delete`。直聊/自主席位按绑定员工、任务 worker 按 `claim_token` 识别调用者；`list` 默认浏览自己的当前文件夹（根为空串）或 `scope="shared"` 列出共享给我的文档。`read` 返回元数据和正文分页（`offset` / `max_chars`，默认 12000、最大 40000，按 Unicode 码点计）。非所有者读取私有文档得到 `DOCUMENT_NOT_FOUND`；共享接收者尝试修改/删除/共享得到 `DOCUMENT_READ_ONLY`；PM 工具同样只管理主 PM 自己名下的文档。
+- **只读分享。** `share` 整体替换共享列表，只允许文档所有者调用；分享对象不能是所有者本人。接收者只能 list/read，不能修改、删除或再共享，也不会在自己的文件夹里得到副本。移出共享列表后立即失去读取权限。
+- **信箱通知。** 新增共享对象投递 `doc_shared`，共享文档实际更新投递 `doc_updated`；两者均为 `source=system`、`resource_type=document`、`resource_id=document_id`、`resource_version=version`、`digest`、`requires_ack=false`。摘要和 payload 只含标题、所有者、版本、文件夹路径和资源引用，不含正文；`doc_updated` 按 `doc_updated:<document_id>:v<version>:<uid>` 去重。文档通知不单独唤醒，只进入下一次工作唤醒的信箱摘要；更新同一内容不重复发通知。
+- **面板与 Host。** 主 PM 面板新增「文档」页签：按员工和文件夹浏览、查看正文与共享对象；主 PM 可代任意员工创建/编辑/删除文档、管理文件夹并设置只读共享，其他会话和副 PM 只读。Host 新增 `getDocumentLibrary` / `getDocumentDetail` 只读、`saveDocument` / `deleteDocument` / `setDocumentShares` / `saveDocumentFolder` / `deleteDocumentFolder` 写入（写入仍要求 `requireWritable` 主 PM）。全局页不新增文档写入入口。
+- **测试与迁移。** 新增 `test/documents.test.mjs` 3 项（归属与文件夹/CRUD/分页、只读共享与信箱通知/不单独唤醒、主 PM 面板代管）、Host 文档 RPC 1 项、客户端文档页断言 1 项；`npm run check` 全量 **240 项**通过。当前项目账本先备份到 `Desktop\superteam-backups\20270101-140241-before-documents`（134 个文件、`ledger.sqlite` 哈希一致、迁移前 schema=6），再用新代码打开：schema=7、三张文档表已建且为空；6 名员工 / 6 工具 / 14 授权 / 3 运行 / 14 工单 / 182 事件 / 0 邮件保留。旧 Host 可能临时重建旧表或写回 schema_version=6，新代码再次打开会恢复；需完整重启 DSH 后使用文档和信箱。

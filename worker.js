@@ -302,4 +302,39 @@ export function apply(ctx) {
     },
   }
   ctx.effect(() => ctx.tools.register(mailboxTool))
+
+  const documentsTool = {
+    name: 'superteam_documents',
+    description: 'Manage your own employee documents and folders. In a bound direct chat or autonomous seat the employee identity comes from the chat binding; a PM-dispatched task worker must pass claim_token equal to the Task token in its work packet. Every document and folder belongs to exactly one employee; you can create, move, rename and delete only your own folders/documents. You may share your documents read-only with other employees. action="list" browses your own folders/documents in folder_id (empty = root) or scope="shared" lists documents shared with you; action="read" returns metadata plus content (paged by offset/max_chars; shared documents are read-only); action="create"/"update"/"delete" maintain your documents; action="share" replaces the employees allowed to read one of your documents; folder_create/folder_update/folder_delete maintain nested folders (max 5 levels). Sharing or updating a shared document sends a digest mailbox notification containing only a summary and resource reference, never the document body. Never read or change another employee\'s private document.',
+    parameters: objectSchema({
+      action: { type: 'string', enum: ['list', 'read', 'create', 'update', 'delete', 'share', 'folder_create', 'folder_update', 'folder_delete'], description: 'list/read/create/update/delete documents, share a document, or manage folders.' },
+      scope: { type: 'string', enum: ['own', 'shared'], description: 'For action=list: own = your folders and documents (default); shared = documents shared with you.' },
+      folder_id: { type: 'string', description: 'Folder id (F0001...) for list/create/update; empty string means the root folder. For folder_update, the folder to rename or move.' },
+      parent_folder_id: { type: 'string', description: 'For folder_create/folder_update: parent folder id; empty string means the root.' },
+      document_id: { type: 'string', description: 'Document id (D0001...) for read/update/delete/share.' },
+      title: { type: 'string', description: 'Document title (max 120 characters).' },
+      content: { type: 'string', description: 'Complete document text (max 120000 characters); omitted on update keeps the existing content.' },
+      name: { type: 'string', description: 'Folder name (max 80 characters).' },
+      employee_uids: { type: 'array', items: { type: 'string' }, maxItems: 100, description: 'For action=share: complete list of employees who may read your document (owner excluded). Replaces the current share list.' },
+      offset: { type: 'integer', minimum: 0, description: 'For action=read: character offset into the content (default 0).' },
+      max_chars: { type: 'integer', minimum: 1, maximum: 40000, description: 'For action=read: maximum characters to return (default 12000, max 40000).' },
+      claim_token: { type: 'string', description: 'Only for a PM-dispatched task worker: the Task token from the work packet. Omit in direct chat or an autonomous seat.' },
+    }, ['action']),
+    output: toolOutput(),
+    async execute(args, exec) {
+      try {
+        const agent = exec.agent
+        if (!agent) throw new Error('superteam_documents requires an agent context')
+        const root = await resolveProjectRoot(ctx, agent, exec.signal)
+        const store = new TeamStore(root)
+        const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+        const sessionId = agent.session?.id ?? agent.id
+        return await store.documents({ ...input, sessionId })
+      } catch (error) {
+        if (error instanceof TeamError) throw new Error(error.message)
+        throw error
+      }
+    },
+  }
+  ctx.effect(() => ctx.tools.register(documentsTool))
 }

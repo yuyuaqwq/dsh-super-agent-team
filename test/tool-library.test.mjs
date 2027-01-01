@@ -309,8 +309,10 @@ test('tool schema helpers reject malformed schema and input; agent-facing source
   for (const source of [preset, worker]) {
     assert.match(source, /name: 'superteam_tools'/)
     assert.match(source, /name: 'superteam_mailbox'/)
+    assert.match(source, /name: 'superteam_documents'/)
     assert.match(source, /store\.teamTools\(/)
     assert.match(source, /store\.mailbox\(/)
+    assert.match(source, /store\.documents\(/)
     assert.doesNotMatch(source, /store\.(publishToolDraft|setToolGrants|setToolEnabled|deleteToolDraft|saveToolDraft)\(/)
     assert.doesNotMatch(source, /action: '[^']*publish/)
   }

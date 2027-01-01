@@ -86,6 +86,14 @@ const MAX_MEMORY_READ_CHARS = 12000
 const MAX_MEMORY_SEARCH_RESULTS = 20
 const MAX_SUPPORTING_CONTEXT_CHARS = 10000
 const MAX_WORKER_MEMORY_EXCERPT_CHARS = 5000
+const MAX_DOCUMENT_TITLE_CHARS = 120
+const MAX_DOCUMENT_FOLDER_NAME_CHARS = 80
+const MAX_DOCUMENT_CONTENT_CHARS = 120000
+const MAX_DOCUMENT_FOLDER_DEPTH = 5
+const DEFAULT_DOCUMENT_READ_CHARS = 12000
+const MAX_DOCUMENT_READ_CHARS = 40000
+const MAX_DOCUMENT_SHARE_RECIPIENTS = 100
+const DOCUMENT_ACTIONS = ['list', 'read', 'create', 'update', 'delete', 'share', 'folder_create', 'folder_update', 'folder_delete']
 const NO_VALUE_RE = /^(none|n\/a|无|没有)$/i
 const MIN_ROLE_WAKE_MINUTES = 5
 const MAX_ROLE_WAKE_MINUTES = 1440
@@ -1310,6 +1318,88 @@ function hasDependencyCycle(tasks, taskId, dependsOn) {
 
 function countChars(text) {
   return text.length
+}
+
+function normalizeDocumentLabel(value, field, max) {
+  if (typeof value !== 'string') throw new TeamError('INVALID_ARGS', `${field} must be a string`)
+  const label = value.replace(/\s+/g, ' ').trim()
+  if (!label) throw new TeamError('INVALID_ARGS', `${field} must not be empty`)
+  if (label.length > max) throw new TeamError('INVALID_ARGS', `${field} is longer than ${max} characters`)
+  return label
+}
+
+function documentKey(label) {
+  return String(label ?? '').trim().normalize('NFKC').toLowerCase()
+}
+
+function normalizeDocumentContent(value) {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string') throw new TeamError('INVALID_ARGS', 'content must be a string')
+  if (value.length > MAX_DOCUMENT_CONTENT_CHARS) {
+    throw new TeamError('DOCUMENT_TOO_LARGE', `content is ${value.length} characters; the limit is ${MAX_DOCUMENT_CONTENT_CHARS}`)
+  }
+  return value
+}
+
+function normalizeDocumentPageNumber(value, field, fallback, { minimum = 0, maximum = Number.MAX_SAFE_INTEGER } = {}) {
+  if (value === undefined || value === null || value === '') return fallback
+  const number = Number(value)
+  if (!Number.isInteger(number) || number < minimum || number > maximum) {
+    throw new TeamError('INVALID_ARGS', `${field} must be an integer between ${minimum} and ${maximum}`)
+  }
+  return number
+}
+
+function normalizeOptionalFolderId(value) {
+  if (value === undefined || value === null || value === '') return ''
+  return assertString(value, 'folder_id', { max: 64 })
+}
+
+function documentFolderPath(foldersById, folderId) {
+  const path = []
+  const seen = new Set()
+  let current = foldersById.get(folderId)
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id)
+    path.unshift({ id: current.id, name: current.name })
+    current = current.parentFolderId ? foldersById.get(current.parentFolderId) : null
+  }
+  return path
+}
+
+function documentFolderDepth(foldersById, folderId) {
+  return documentFolderPath(foldersById, folderId).length
+}
+
+function documentFolderSubtreeHeight(foldersById, folderId) {
+  let height = 1
+  for (const folder of foldersById.values()) {
+    if (folder.parentFolderId === folderId) {
+      height = Math.max(height, 1 + documentFolderSubtreeHeight(foldersById, folder.id))
+    }
+  }
+  return height
+}
+
+function documentFolderIsWithin(foldersById, candidateId, ancestorId) {
+  const seen = new Set()
+  let current = foldersById.get(candidateId)
+  while (current && !seen.has(current.id)) {
+    if (current.id === ancestorId) return true
+    seen.add(current.id)
+    current = current.parentFolderId ? foldersById.get(current.parentFolderId) : null
+  }
+  return false
+}
+
+function groupDocumentShares(shares) {
+  const grouped = new Map()
+  for (const share of shares ?? []) {
+    const list = grouped.get(share.documentId) ?? []
+    list.push(share)
+    grouped.set(share.documentId, list)
+  }
+  return grouped
 }
 
 export function createDefaultConfig(projectName) {
@@ -8753,6 +8843,589 @@ export class TeamStore {
     if (action === 'read') return this.mailboxRead(args)
     if (action === 'ack') return this.mailboxAck(args)
     throw new TeamError('INVALID_ARGS', 'action must be list, read, or ack')
+  }
+
+  _publicDocumentFolder(folder, foldersById) {
+    const path = documentFolderPath(foldersById, folder.id)
+    return {
+      id: folder.id,
+      owner_uid: folder.ownerUid,
+      parent_folder_id: folder.parentFolderId ?? '',
+      name: folder.name,
+      depth: path.length,
+      folder_path: path,
+      folder_path_text: path.map(item => item.name).join(' / '),
+      created_at: folder.createdAt ?? null,
+      updated_at: folder.updatedAt ?? null,
+    }
+  }
+
+  _publicDocumentView(document, { foldersById, employeesByUid, sharesByDocument = null, includeContent = false, canEdit = false }) {
+    const path = documentFolderPath(foldersById, document.folderId)
+    const owner = employeesByUid.get(document.ownerUid)
+    const excerptSource = document.excerpt ?? (document.content ? Array.from(document.content).slice(0, 300).join('') : '')
+    const view = {
+      id: document.id,
+      owner_uid: document.ownerUid,
+      owner_name: owner?.name ?? document.ownerUid,
+      folder_id: document.folderId ?? '',
+      folder_path: path,
+      folder_path_text: path.map(item => item.name).join(' / '),
+      title: document.title,
+      version: document.version ?? 1,
+      content_chars: document.contentChars ?? (document.content ? Array.from(document.content).length : 0),
+      excerpt: compactString(excerptSource).slice(0, 240),
+      shared_with: (sharesByDocument?.get(document.id) ?? []).map(share => ({
+        employee_uid: share.employeeUid,
+        employee_name: employeesByUid.get(share.employeeUid)?.name ?? share.employeeUid,
+        shared_at: share.sharedAt ?? null,
+      })),
+      can_edit: Boolean(canEdit),
+      created_at: document.createdAt ?? null,
+      updated_at: document.updatedAt ?? null,
+    }
+    if (document.sharedAt) {
+      view.shared_at = document.sharedAt
+      view.shared_by_uid = document.sharedByUid ?? null
+    }
+    if (includeContent) view.content = document.content ?? ''
+    return view
+  }
+
+  async _documentAccessUnsafe(actorUid, documentId, { allowAnyOwner = false } = {}) {
+    const document = await this.ledger.readDocument(documentId)
+    if (!document) throw new TeamError('DOCUMENT_NOT_FOUND', `no document ${documentId}`)
+    const shares = await this.ledger.readDocumentShares({ documentId })
+    const isOwner = document.ownerUid === actorUid
+    const isShared = shares.some(share => share.employeeUid === actorUid)
+    if (!allowAnyOwner && !isOwner && !isShared) {
+      throw new TeamError('DOCUMENT_NOT_FOUND', `no document ${documentId} is available to this employee`)
+    }
+    return { document, shares, isOwner, isShared }
+  }
+
+  _documentShareRecipients(ownerUid, employeeUids, employeesByUid) {
+    const uids = [...new Set(assertStringArray(employeeUids, 'employee_uids', {
+      required: true,
+      maxItems: MAX_DOCUMENT_SHARE_RECIPIENTS,
+    }))]
+    if (uids.includes(ownerUid)) {
+      throw new TeamError('INVALID_ARGS', 'a document cannot be shared with its owner')
+    }
+    for (const uid of uids) {
+      if (!employeesByUid.has(uid)) throw new TeamError('EMPLOYEE_NOT_FOUND', `no employee ${uid}`)
+    }
+    return uids
+  }
+
+  async _notifyDocumentMailUnsafe(document, employeeUids, type, { employeesByUid, foldersById, sharedAt = null } = {}) {
+    const ownerName = employeesByUid.get(document.ownerUid)?.name ?? document.ownerUid
+    const folderPath = documentFolderPath(foldersById ?? new Map(), document.folderId).map(item => item.name).join(' / ')
+    const locationText = folderPath || '根目录'
+    const shared = type === 'doc_shared'
+    const title = `${shared ? '文档已共享' : '文档已更新'}：${document.title}`
+    const summary = shared
+      ? `你获得了文档「${document.title}」（所有者：${ownerName}；v${document.version}；位置：${locationText}）。正文不放进邮件；需要时用 superteam_documents(action="read", document_id="${document.id}") 查看。`
+      : `共享文档「${document.title}」（所有者：${ownerName}；位置：${locationText}）发布了新版本 v${document.version}。需要时用 superteam_documents(action="read", document_id="${document.id}") 查看更新。`
+    for (const uid of employeeUids) {
+      if (!uid || uid === document.ownerUid) continue
+      await this._addEmployeeMailUnsafe(uid, {
+        source: 'system',
+        type,
+        resourceType: 'document',
+        resourceId: document.id,
+        resourceVersion: String(document.version),
+        title,
+        summary,
+        payload: {
+          document_id: document.id,
+          owner_uid: document.ownerUid,
+          owner_name: ownerName,
+          version: document.version,
+          folder_path_text: folderPath,
+          ...(sharedAt ? { shared_at: sharedAt } : {}),
+        },
+        wakePolicy: 'digest',
+        requiresAck: false,
+        dedupeKey: type === 'doc_updated' ? `doc_updated:${document.id}:v${document.version}:${uid}` : null,
+        readAt: null,
+        ackedAt: null,
+      })
+    }
+  }
+
+  async _runDocumentActionUnsafe({ actorUid, action, args = {}, employees, allowOwnerOverride = false, ownerUid = null }) {
+    const employeesByUid = new Map(employees.map(employee => [employee.uid, employee]))
+    const explicitOwner = typeof ownerUid === 'string' && ownerUid.trim() ? ownerUid.trim() : null
+    if (explicitOwner && !employeesByUid.has(explicitOwner)) {
+      throw new TeamError('EMPLOYEE_NOT_FOUND', `no employee ${explicitOwner}`)
+    }
+    const targetOwnerUid = allowOwnerOverride ? (explicitOwner ?? actorUid) : actorUid
+
+    if (action === 'list') {
+      const scope = args.scope === undefined || args.scope === null || args.scope === '' ? 'own' : args.scope
+      if (!['own', 'shared'].includes(scope)) throw new TeamError('INVALID_ARGS', 'scope must be own or shared')
+      if (scope === 'shared') {
+        const documents = await this.ledger.readSharedDocumentSummaries(actorUid)
+        const folders = await this.ledger.readDocumentFolders()
+        const foldersById = new Map(folders.map(folder => [folder.id, folder]))
+        return {
+          scope,
+          employee_uid: actorUid,
+          documents: documents.map(document => this._publicDocumentView(document, {
+            foldersById,
+            employeesByUid,
+            canEdit: false,
+          })),
+        }
+      }
+      const folderId = normalizeOptionalFolderId(args.folder_id)
+      const folders = await this.ledger.readDocumentFolders(actorUid)
+      const foldersById = new Map(folders.map(folder => [folder.id, folder]))
+      if (folderId && !foldersById.has(folderId)) {
+        throw new TeamError('DOCUMENT_FOLDER_NOT_FOUND', `no folder ${folderId}`)
+      }
+      const documents = await this.ledger.readDocumentSummaries({ ownerUid: actorUid, folderId })
+      const shares = await this.ledger.readDocumentShares({ ownerUid: actorUid })
+      const sharesByDocument = groupDocumentShares(shares)
+      return {
+        scope,
+        employee_uid: actorUid,
+        folder_id: folderId,
+        folder: folderId ? this._publicDocumentFolder(foldersById.get(folderId), foldersById) : null,
+        breadcrumb: documentFolderPath(foldersById, folderId),
+        folders: folders
+          .filter(folder => folder.parentFolderId === folderId)
+          .map(folder => this._publicDocumentFolder(folder, foldersById)),
+        documents: documents.map(document => this._publicDocumentView(document, {
+          foldersById,
+          employeesByUid,
+          sharesByDocument,
+          canEdit: true,
+        })),
+        shared_count: (await this.ledger.readSharedDocumentSummaries(actorUid)).length,
+      }
+    }
+
+    if (action === 'read') {
+      const documentId = assertString(args.document_id, 'document_id', { max: 64 })
+      const access = await this._documentAccessUnsafe(actorUid, documentId, { allowAnyOwner: allowOwnerOverride })
+      const { document, shares } = access
+      const folders = await this.ledger.readDocumentFolders(document.ownerUid)
+      const foldersById = new Map(folders.map(folder => [folder.id, folder]))
+      const canEdit = allowOwnerOverride || access.isOwner
+      const sharesByDocument = canEdit ? new Map([[document.id, shares]]) : null
+      const metadata = this._publicDocumentView(document, {
+        foldersById,
+        employeesByUid,
+        sharesByDocument,
+        canEdit,
+      })
+      if (!canEdit) {
+        const ownShare = shares.find(share => share.employeeUid === actorUid)
+        if (ownShare) {
+          metadata.shared_at = ownShare.sharedAt
+          metadata.shared_by_uid = ownShare.sharedByUid
+        }
+      }
+      const characters = Array.from(document.content ?? '')
+      const requestedOffset = normalizeDocumentPageNumber(args.offset, 'offset', 0, { minimum: 0 })
+      const maxChars = normalizeDocumentPageNumber(args.max_chars, 'max_chars', DEFAULT_DOCUMENT_READ_CHARS, {
+        minimum: 1,
+        maximum: MAX_DOCUMENT_READ_CHARS,
+      })
+      const start = Math.min(requestedOffset, characters.length)
+      const end = Math.min(characters.length, start + maxChars)
+      return {
+        document: metadata,
+        content: characters.slice(start, end).join(''),
+        offset: start,
+        requested_offset: requestedOffset,
+        max_chars: maxChars,
+        total_chars: characters.length,
+        next_offset: end < characters.length ? end : null,
+      }
+    }
+
+    if (action === 'create') {
+      const ownerUidForCreate = allowOwnerOverride ? targetOwnerUid : actorUid
+      const title = normalizeDocumentLabel(args.title, 'title', MAX_DOCUMENT_TITLE_CHARS)
+      const folderId = normalizeOptionalFolderId(args.folder_id)
+      const content = normalizeDocumentContent(args.content)
+      const folders = await this.ledger.readDocumentFolders(ownerUidForCreate)
+      const foldersById = new Map(folders.map(folder => [folder.id, folder]))
+      if (folderId && !foldersById.has(folderId)) {
+        throw new TeamError('DOCUMENT_FOLDER_NOT_FOUND', `no folder ${folderId}`)
+      }
+      const at = nowIso()
+      const document = await this.ledger.createDocument({
+        ownerUid: ownerUidForCreate,
+        folderId,
+        title,
+        titleKey: documentKey(title),
+        content,
+        createdAt: at,
+        updatedAt: at,
+      })
+      return {
+        document: this._publicDocumentView(document, {
+          foldersById,
+          employeesByUid,
+          sharesByDocument: new Map(),
+          canEdit: true,
+        }),
+      }
+    }
+
+    if (action === 'update') {
+      const documentId = assertString(args.document_id, 'document_id', { max: 64 })
+      const access = await this._documentAccessUnsafe(actorUid, documentId, { allowAnyOwner: allowOwnerOverride })
+      if (!allowOwnerOverride && !access.isOwner) {
+        throw new TeamError('DOCUMENT_READ_ONLY', `document ${documentId} is shared read-only; only its owner can update it`)
+      }
+      const current = access.document
+      const folders = await this.ledger.readDocumentFolders(current.ownerUid)
+      const foldersById = new Map(folders.map(folder => [folder.id, folder]))
+      const hasTitle = args.title !== undefined
+      const hasFolder = args.folder_id !== undefined
+      const hasContent = args.content !== undefined
+      if (!hasTitle && !hasFolder && !hasContent) {
+        throw new TeamError('INVALID_ARGS', 'update requires title, content, or folder_id')
+      }
+      const title = hasTitle ? normalizeDocumentLabel(args.title, 'title', MAX_DOCUMENT_TITLE_CHARS) : current.title
+      const folderId = hasFolder ? normalizeOptionalFolderId(args.folder_id) : current.folderId
+      if (folderId && !foldersById.has(folderId)) {
+        throw new TeamError('DOCUMENT_FOLDER_NOT_FOUND', `no folder ${folderId}`)
+      }
+      const content = hasContent ? normalizeDocumentContent(args.content) : current.content
+      const sharesByDocument = groupDocumentShares(access.shares)
+      if (title === current.title && folderId === current.folderId && content === current.content) {
+        return {
+          document: this._publicDocumentView(current, {
+            foldersById,
+            employeesByUid,
+            sharesByDocument,
+            canEdit: true,
+          }),
+          notified: 0,
+          changed: false,
+        }
+      }
+      const updated = await this.ledger.updateDocument(documentId, {
+        title,
+        titleKey: documentKey(title),
+        folderId,
+        content,
+        updatedAt: nowIso(),
+      })
+      if (!updated) throw new TeamError('DOCUMENT_NOT_FOUND', `no document ${documentId}`)
+      const recipients = access.shares.map(share => share.employeeUid).filter(uid => uid !== current.ownerUid)
+      if (recipients.length > 0) {
+        await this._notifyDocumentMailUnsafe(updated, recipients, 'doc_updated', { employeesByUid, foldersById })
+      }
+      return {
+        document: this._publicDocumentView(updated, {
+          foldersById,
+          employeesByUid,
+          sharesByDocument,
+          canEdit: true,
+        }),
+        notified: recipients.length,
+        changed: true,
+      }
+    }
+
+    if (action === 'delete') {
+      const documentId = assertString(args.document_id, 'document_id', { max: 64 })
+      const access = await this._documentAccessUnsafe(actorUid, documentId, { allowAnyOwner: allowOwnerOverride })
+      if (!allowOwnerOverride && !access.isOwner) {
+        throw new TeamError('DOCUMENT_READ_ONLY', `document ${documentId} is shared read-only; only its owner can delete it`)
+      }
+      const deleted = await this.ledger.deleteDocument(documentId)
+      if (!deleted) throw new TeamError('DOCUMENT_NOT_FOUND', `no document ${documentId}`)
+      return {
+        deleted: true,
+        document_id: documentId,
+        title: deleted.title,
+        owner_uid: deleted.ownerUid,
+        removed_share_count: access.shares.length,
+      }
+    }
+
+    if (action === 'share') {
+      const documentId = assertString(args.document_id, 'document_id', { max: 64 })
+      const access = await this._documentAccessUnsafe(actorUid, documentId, { allowAnyOwner: allowOwnerOverride })
+      if (!allowOwnerOverride && !access.isOwner) {
+        throw new TeamError('DOCUMENT_READ_ONLY', `document ${documentId} is shared read-only; only its owner can change sharing`)
+      }
+      const recipients = this._documentShareRecipients(access.document.ownerUid, args.employee_uids, employeesByUid)
+      const at = nowIso()
+      const result = await this.ledger.replaceDocumentShares(documentId, recipients, { sharedByUid: actorUid, at })
+      if (result.added.length > 0) {
+        const folders = await this.ledger.readDocumentFolders(access.document.ownerUid)
+        await this._notifyDocumentMailUnsafe(access.document, result.added, 'doc_shared', {
+          employeesByUid,
+          foldersById: new Map(folders.map(folder => [folder.id, folder])),
+          sharedAt: at,
+        })
+      }
+      return {
+        document_id: documentId,
+        title: access.document.title,
+        version: access.document.version,
+        shared_with: result.shares.map(share => ({
+          employee_uid: share.employeeUid,
+          employee_name: employeesByUid.get(share.employeeUid)?.name ?? share.employeeUid,
+          shared_at: share.sharedAt ?? null,
+        })),
+        added: result.added,
+        removed: result.removed,
+        notified: result.added.length,
+      }
+    }
+
+    if (action === 'folder_create') {
+      const ownerUidForCreate = allowOwnerOverride ? targetOwnerUid : actorUid
+      const parentFolderId = normalizeOptionalFolderId(args.parent_folder_id)
+      const name = normalizeDocumentLabel(args.name, 'name', MAX_DOCUMENT_FOLDER_NAME_CHARS)
+      const folders = await this.ledger.readDocumentFolders(ownerUidForCreate)
+      const foldersById = new Map(folders.map(folder => [folder.id, folder]))
+      if (parentFolderId && !foldersById.has(parentFolderId)) {
+        throw new TeamError('DOCUMENT_FOLDER_NOT_FOUND', `no folder ${parentFolderId}`)
+      }
+      if (documentFolderDepth(foldersById, parentFolderId) + 1 > MAX_DOCUMENT_FOLDER_DEPTH) {
+        throw new TeamError('DOCUMENT_FOLDER_DEPTH_EXCEEDED', `folders can be nested at most ${MAX_DOCUMENT_FOLDER_DEPTH} levels deep`)
+      }
+      const at = nowIso()
+      const folder = await this.ledger.createDocumentFolder({
+        ownerUid: ownerUidForCreate,
+        parentFolderId,
+        name,
+        nameKey: documentKey(name),
+        createdAt: at,
+        updatedAt: at,
+      })
+      const nextFolders = await this.ledger.readDocumentFolders(ownerUidForCreate)
+      return { folder: this._publicDocumentFolder(folder, new Map(nextFolders.map(item => [item.id, item]))) }
+    }
+
+    if (action === 'folder_update') {
+      const folderId = assertString(args.folder_id, 'folder_id', { max: 64 })
+      const folder = await this.ledger.readDocumentFolder(folderId)
+      if (!folder) throw new TeamError('DOCUMENT_FOLDER_NOT_FOUND', `no folder ${folderId}`)
+      if (!allowOwnerOverride && folder.ownerUid !== actorUid) {
+        throw new TeamError('DOCUMENT_FOLDER_NOT_FOUND', `no folder ${folderId}`)
+      }
+      const hasName = args.name !== undefined
+      const hasParent = args.parent_folder_id !== undefined
+      if (!hasName && !hasParent) throw new TeamError('INVALID_ARGS', 'folder_update requires name or parent_folder_id')
+      const folders = await this.ledger.readDocumentFolders(folder.ownerUid)
+      const foldersById = new Map(folders.map(item => [item.id, item]))
+      const name = hasName ? normalizeDocumentLabel(args.name, 'name', MAX_DOCUMENT_FOLDER_NAME_CHARS) : folder.name
+      const parentFolderId = hasParent ? normalizeOptionalFolderId(args.parent_folder_id) : folder.parentFolderId
+      if (parentFolderId) {
+        if (!foldersById.has(parentFolderId)) throw new TeamError('DOCUMENT_FOLDER_NOT_FOUND', `no folder ${parentFolderId}`)
+        if (documentFolderIsWithin(foldersById, parentFolderId, folderId)) {
+          throw new TeamError('DOCUMENT_FOLDER_CYCLE', 'a folder cannot be moved into itself or its descendant')
+        }
+      }
+      if (documentFolderDepth(foldersById, parentFolderId) + documentFolderSubtreeHeight(foldersById, folderId) > MAX_DOCUMENT_FOLDER_DEPTH) {
+        throw new TeamError('DOCUMENT_FOLDER_DEPTH_EXCEEDED', `folders can be nested at most ${MAX_DOCUMENT_FOLDER_DEPTH} levels deep`)
+      }
+      if (name === folder.name && parentFolderId === folder.parentFolderId) {
+        return { folder: this._publicDocumentFolder(folder, foldersById) }
+      }
+      const saved = await this.ledger.saveDocumentFolder({
+        id: folderId,
+        parentFolderId,
+        name,
+        nameKey: documentKey(name),
+        updatedAt: nowIso(),
+      })
+      if (!saved) throw new TeamError('DOCUMENT_FOLDER_NOT_FOUND', `no folder ${folderId}`)
+      const nextFolders = await this.ledger.readDocumentFolders(folder.ownerUid)
+      return { folder: this._publicDocumentFolder(saved, new Map(nextFolders.map(item => [item.id, item]))) }
+    }
+
+    if (action === 'folder_delete') {
+      const folderId = assertString(args.folder_id, 'folder_id', { max: 64 })
+      const folder = await this.ledger.readDocumentFolder(folderId)
+      if (!folder) throw new TeamError('DOCUMENT_FOLDER_NOT_FOUND', `no folder ${folderId}`)
+      if (!allowOwnerOverride && folder.ownerUid !== actorUid) {
+        throw new TeamError('DOCUMENT_FOLDER_NOT_FOUND', `no folder ${folderId}`)
+      }
+      const deleted = await this.ledger.deleteDocumentFolder(folderId)
+      if (!deleted) throw new TeamError('DOCUMENT_FOLDER_NOT_FOUND', `no folder ${folderId}`)
+      return { deleted: true, folder_id: folderId, name: deleted.name, owner_uid: deleted.ownerUid }
+    }
+
+    throw new TeamError('INVALID_ARGS', `unknown document action ${action}`)
+  }
+
+  async _documentLibrarySnapshotUnsafe(employees) {
+    const folders = await this.ledger.readDocumentFolders()
+    const documents = await this.ledger.readDocumentSummaries()
+    const shares = await this.ledger.readDocumentShares()
+    const foldersById = new Map(folders.map(folder => [folder.id, folder]))
+    const employeesByUid = new Map(employees.map(employee => [employee.uid, employee]))
+    const sharesByDocument = groupDocumentShares(shares)
+    return {
+      employees: employees.map(employee => ({ uid: employee.uid, name: employee.name, enabled: employee.enabled })),
+      folders: folders.map(folder => this._publicDocumentFolder(folder, foldersById)),
+      documents: documents.map(document => this._publicDocumentView(document, {
+        foldersById,
+        employeesByUid,
+        sharesByDocument,
+        canEdit: true,
+      })),
+    }
+  }
+
+  async documents(args = {}) {
+    const action = args.action
+    if (!DOCUMENT_ACTIONS.includes(action)) {
+      throw new TeamError('INVALID_ARGS', `action must be one of ${DOCUMENT_ACTIONS.join(', ')}`)
+    }
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+      const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
+      const employees = await this.ledger.readAllEmployees()
+      return this._runDocumentActionUnsafe({
+        actorUid: caller.employee.uid,
+        action,
+        args,
+        employees,
+        allowOwnerOverride: false,
+      })
+    })
+  }
+
+  async getDocumentLibraryView(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+      const employees = await this.ledger.readAllEmployees()
+      return this._documentLibrarySnapshotUnsafe(employees)
+    })
+  }
+
+  async getDocumentForPanel(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+      const employees = await this.ledger.readAllEmployees()
+      const documentId = assertString(args.document_id, 'document_id', { max: 64 })
+      const document = await this.ledger.readDocument(documentId)
+      if (!document) throw new TeamError('DOCUMENT_NOT_FOUND', `no document ${documentId}`)
+      const folders = await this.ledger.readDocumentFolders(document.ownerUid)
+      const foldersById = new Map(folders.map(folder => [folder.id, folder]))
+      const shares = await this.ledger.readDocumentShares({ documentId })
+      const employeesByUid = new Map(employees.map(employee => [employee.uid, employee]))
+      return {
+        document: this._publicDocumentView(document, {
+          foldersById,
+          employeesByUid,
+          sharesByDocument: new Map([[documentId, shares]]),
+          includeContent: true,
+          canEdit: true,
+        }),
+      }
+    })
+  }
+
+  async saveDocumentPanel(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const office = await this._requirePrimaryUnsafe(config, args)
+      const employees = await this.ledger.readAllEmployees()
+      const actor = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
+      if (!actor?.enabled) throw new TeamError('EMPLOYEE_REQUIRED', 'the primary PM employee must be enabled to edit documents')
+      const action = args.document_id ? 'update' : 'create'
+      const result = await this._runDocumentActionUnsafe({
+        actorUid: actor.uid,
+        action,
+        args,
+        employees,
+        allowOwnerOverride: true,
+        ownerUid: args.owner_uid,
+      })
+      return { ...result, document_library: await this._documentLibrarySnapshotUnsafe(employees) }
+    })
+  }
+
+  async deleteDocumentPanel(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const office = await this._requirePrimaryUnsafe(config, args)
+      const employees = await this.ledger.readAllEmployees()
+      const actor = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
+      if (!actor?.enabled) throw new TeamError('EMPLOYEE_REQUIRED', 'the primary PM employee must be enabled to edit documents')
+      const result = await this._runDocumentActionUnsafe({
+        actorUid: actor.uid,
+        action: 'delete',
+        args,
+        employees,
+        allowOwnerOverride: true,
+      })
+      return { ...result, document_library: await this._documentLibrarySnapshotUnsafe(employees) }
+    })
+  }
+
+  async setDocumentSharesPanel(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const office = await this._requirePrimaryUnsafe(config, args)
+      const employees = await this.ledger.readAllEmployees()
+      const actor = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
+      if (!actor?.enabled) throw new TeamError('EMPLOYEE_REQUIRED', 'the primary PM employee must be enabled to edit documents')
+      const result = await this._runDocumentActionUnsafe({
+        actorUid: actor.uid,
+        action: 'share',
+        args,
+        employees,
+        allowOwnerOverride: true,
+      })
+      return { ...result, document_library: await this._documentLibrarySnapshotUnsafe(employees) }
+    })
+  }
+
+  async saveDocumentFolderPanel(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const office = await this._requirePrimaryUnsafe(config, args)
+      const employees = await this.ledger.readAllEmployees()
+      const actor = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
+      if (!actor?.enabled) throw new TeamError('EMPLOYEE_REQUIRED', 'the primary PM employee must be enabled to edit documents')
+      const action = args.folder_id ? 'folder_update' : 'folder_create'
+      const result = await this._runDocumentActionUnsafe({
+        actorUid: actor.uid,
+        action,
+        args,
+        employees,
+        allowOwnerOverride: true,
+        ownerUid: args.owner_uid,
+      })
+      return { ...result, document_library: await this._documentLibrarySnapshotUnsafe(employees) }
+    })
+  }
+
+  async deleteDocumentFolderPanel(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      const office = await this._requirePrimaryUnsafe(config, args)
+      const employees = await this.ledger.readAllEmployees()
+      const actor = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
+      if (!actor?.enabled) throw new TeamError('EMPLOYEE_REQUIRED', 'the primary PM employee must be enabled to edit documents')
+      const result = await this._runDocumentActionUnsafe({
+        actorUid: actor.uid,
+        action: 'folder_delete',
+        args,
+        employees,
+        allowOwnerOverride: true,
+      })
+      return { ...result, document_library: await this._documentLibrarySnapshotUnsafe(employees) }
+    })
   }
 
   async teamTools(args = {}) {
