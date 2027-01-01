@@ -10096,7 +10096,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                       h(Badge, { tone }, label)),
                     h('div', { className: 'st-tool-meta' },
                       h('span', { className: 'st-muted' }, `${t('toolsCaller')}: ${run.employee_name ?? '-'} ${run.employee_uid ?? ''}${run.task_id ? ` · ${run.task_id}` : ''}`),
-                      run.duration_ms !== null && run.duration_ms !== undefined ? h('span', { className: 'st-muted' }, `${t('toolsDuration')}: ${formatDurationMs(run.duration_ms)}`) : null),
+                      run.duration_ms !== null && run.duration_ms !== undefined ? h('span', { className: 'st-muted' }, `${t('toolsDuration')}: ${formatDurationMs(run.duration_ms, t)}`) : null),
                     run.summary ? h('p', { className: 'st-muted' }, `${t('toolsRunSummary')}: ${run.summary}`) : null,
                     run.error ? h('div', { className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, run.error)) : null,
                     run.output_preview ? h('details', { className: 'st-tool-source' }, h('summary', {}, t('toolsRunOutput')), h('pre', { className: 'st-tool-pre' }, run.output_preview)) : null,

@@ -705,6 +705,8 @@ test('client exposes the shared tool library with draft review, publishing, gran
   assert.match(source, /toolsPublishWarn/)
   assert.match(source, /toolsGrantsHelp/)
   assert.match(source, /toolsRunDenied/)
+  assert.match(source, /formatDurationMs\(run\.duration_ms, t\)/)
+  assert.doesNotMatch(source, /formatDurationMs\(run\.duration_ms\)/)
   assert.match(source, /if \(toolForm\) \{\n\s+setToolForm\(null\)/)
   assert.match(source, /toolsReadOnlyReturn/)
   assert.match(source, /toolsReadOnlySession/)
