@@ -501,7 +501,7 @@ window.__ModuleLoader__.load({
         return blocks
       }
       const lines = String(source ?? '').replace(/\r\n?/g, '\n').split('\n')
-      return h('div', { key: nextKey('md-root'), className: 'st-md' }, ...parseBlocks(lines))
+      return h('div', { key: nextKey('md-root'), className: 'st-md', role: 'article' }, ...parseBlocks(lines))
     }
 
     const NS = 'superteam.panel'
@@ -3027,22 +3027,22 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 .st-tool-pre{margin:8px 0 0;max-height:260px;overflow:auto;padding:10px 12px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
 .st-tool-grants{display:flex;flex-wrap:wrap;gap:8px 14px}
 .st-tool-grant{display:inline-flex;align-items:center;gap:6px;font-size:13px}
-.st-md{max-height:560px;overflow:auto;padding:14px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+.st-md{min-width:0;padding:22px 24px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-card);color:var(--st-text);font-size:14px;line-height:1.8;overflow-wrap:anywhere}
 .st-md>:first-child{margin-top:0}
 .st-md>:last-child{margin-bottom:0}
-.st-md-h{margin:16px 0 8px;font-weight:600;line-height:1.4}
-.st-md-h1{font-size:20px}
-.st-md-h2{font-size:17px}
-.st-md-h3{font-size:15px}
+.st-md-h{margin:18px 0 8px;font-weight:600;line-height:1.4}
+.st-md-h1{font-size:22px}
+.st-md-h2{font-size:18px}
+.st-md-h3{font-size:16px}
 .st-md-h4,.st-md-h5,.st-md-h6{font-size:14px}
 .st-md p{margin:8px 0}
-.st-md-list{margin:8px 0;padding-left:22px}
-.st-md-list li{margin:4px 0}
+.st-md-list{margin:8px 0;padding-left:24px}
+.st-md-list li{margin:5px 0}
 .st-md-task-list{padding-left:4px}
 .st-md-task{list-style:none}
 .st-md-task input{margin:0 6px 0 0;vertical-align:middle;accent-color:var(--st-accent)}
 .st-md-code{padding:1px 5px;border-radius:5px;background:color-mix(in srgb,var(--st-text) 8%,transparent);font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
-.st-md-pre{margin:10px 0;padding:12px;overflow:auto;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface);color:var(--st-text);font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre}
+.st-md-pre{margin:10px 0;padding:14px;overflow:auto;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre}
 .st-md-pre code{font:inherit;white-space:pre}
 .st-md-blockquote{margin:8px 0;padding:2px 12px;border-left:3px solid var(--st-accent);color:var(--st-sub)}
 .st-md-link{color:var(--st-accent);text-decoration:underline;text-underline-offset:2px}
@@ -3053,8 +3053,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 .st-md-table-wrap{margin:10px 0;overflow-x:auto}
 .st-md-table{border-collapse:collapse;width:max-content;max-width:100%;font-size:12px}
 .st-md-table th,.st-md-table td{padding:6px 10px;border:1px solid var(--st-line);vertical-align:top;text-align:left;overflow-wrap:anywhere}
-.st-md-table th{background:var(--st-surface);font-weight:600}
-.st-doc-layout{display:grid;grid-template-columns:minmax(220px,270px) minmax(0,1fr);gap:14px;align-items:start}
+.st-md-table th{background:var(--st-surface-2,var(--st-surface));font-weight:600}
+.st-doc-info{padding:14px 18px;gap:8px}
+.st-doc-info .st-card-head{margin-bottom:0}
+.st-doc-info .st-doc-breadcrumb{margin-bottom:2px}
+.st-doc-layout{display:grid;grid-template-columns:minmax(200px,240px) minmax(0,1fr);gap:16px;align-items:start}
 .st-doc-tree{display:flex;flex-direction:column;gap:2px;min-width:0;max-height:600px;overflow:auto}
 .st-doc-tree-row{display:flex;align-items:center;gap:2px;min-width:0;border-radius:7px}
 .st-doc-tree-row.is-selected{background:color-mix(in srgb,var(--st-accent) 12%,transparent)}
@@ -3069,7 +3072,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 .st-doc-tree-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .st-doc-tree-count{margin-left:auto;color:var(--st-sub);font-size:11px;flex:none;font-variant-numeric:tabular-nums}
 .st-doc-tree-help{margin:2px 0 6px;color:var(--st-sub);font-size:11px;line-height:1.45}
-.st-doc-main{display:flex;flex-direction:column;gap:10px;min-width:0}
+.st-doc-main{display:flex;flex-direction:column;gap:12px;min-width:0}
 .st-doc-breadcrumb{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:12px;line-height:1.5;color:var(--st-sub);min-width:0}
 .st-doc-breadcrumb-sep{color:var(--st-sub);opacity:.6}
 .st-doc-breadcrumb-current{color:var(--st-text);font-weight:500;min-width:0;overflow-wrap:anywhere}
@@ -3078,7 +3081,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 .st-mail-section{margin-top:12px}
 .st-mail-meta{margin-top:6px}
 .st-mail-payload{margin:6px 0 0;padding:10px 12px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-@media (max-width:820px){.st-doc-layout{grid-template-columns:minmax(0,1fr)}.st-doc-tree{max-height:280px}}
+@media (max-width:820px){.st-doc-layout{grid-template-columns:minmax(0,1fr)}.st-doc-tree{max-height:280px}.st-md{padding:16px}}
 `
 
     function Icon({ name, size = 16 }) {
@@ -11809,24 +11812,24 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                       h('span', { className: 'st-muted' }, `${t('documentsFolder')}: ${document.folder_path_text || t('documentsRoot')}`),
                       h('span', { className: 'st-muted' }, `${t('documentsSharedWith')}: ${sharedNames.length > 0 ? sharedNames.join('、') : t('documentsSharedNone')}`)))
                 }))
-          const mainChildren = [
-            h('section', { key: 'document-main-head', className: 'st-card st-tool-card' },
-              h('div', { className: 'st-doc-breadcrumb' }, ...breadcrumb.map((item, index) => h(React.Fragment, { key: `document-breadcrumb-${index}` },
-                index > 0 ? h('span', { className: 'st-doc-breadcrumb-sep', 'aria-hidden': true }, '›') : null,
-                h('span', { className: index === breadcrumb.length - 1 ? 'st-doc-breadcrumb-current' : undefined, title: item }, item)))),
-              h('div', { className: 'st-tool-meta' },
-                canWrite
-                  ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => newFolderForm(ownerUid || defaultOwnerUid, ownerUid ? effectiveFolderId : ''), disabled: Boolean(documentBusy) || Boolean(documentForm) || !defaultOwnerUid },
-                      h(Icon, { name: 'plus', size: 14 }), t('documentsNewFolder'))
-                  : null,
-                canWrite && currentFolder
-                  ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => editFolderForm(currentFolder), disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsEditFolder'))
-                  : null,
-                canWrite && currentFolder
-                  ? h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { clearDocumentMessages(); setDocumentConfirm({ type: 'folder', id: currentFolder.id, name: currentFolder.name, parent_folder_id: currentFolder.parent_folder_id }) }, disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsDeleteFolder'))
-                  : null,
-                h('span', { className: 'st-muted' }, `${t('documentsListTitle')}: ${documents.length}`)))
-          ]
+          const breadcrumbNode = h('div', { className: 'st-doc-breadcrumb' }, ...breadcrumb.map((item, index) => h(React.Fragment, { key: `document-breadcrumb-${index}` },
+            index > 0 ? h('span', { className: 'st-doc-breadcrumb-sep', 'aria-hidden': true }, '›') : null,
+            h('span', { className: index === breadcrumb.length - 1 ? 'st-doc-breadcrumb-current' : undefined, title: item }, item))))
+          const documentMainHead = h('section', { key: 'document-main-head', className: 'st-card st-tool-card' },
+            breadcrumbNode,
+            h('div', { className: 'st-tool-meta' },
+              canWrite
+                ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => newFolderForm(ownerUid || defaultOwnerUid, ownerUid ? effectiveFolderId : ''), disabled: Boolean(documentBusy) || Boolean(documentForm) || !defaultOwnerUid },
+                    h(Icon, { name: 'plus', size: 14 }), t('documentsNewFolder'))
+                : null,
+              canWrite && currentFolder
+                ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => editFolderForm(currentFolder), disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsEditFolder'))
+                : null,
+              canWrite && currentFolder
+                ? h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { clearDocumentMessages(); setDocumentConfirm({ type: 'folder', id: currentFolder.id, name: currentFolder.name, parent_folder_id: currentFolder.parent_folder_id }) }, disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsDeleteFolder'))
+                : null,
+              h('span', { className: 'st-muted' }, `${t('documentsListTitle')}: ${documents.length}`)))
+          const mainChildren = []
 
           if (documentDetailError) {
             mainChildren.push(h('div', { key: 'document-detail-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, documentDetailError)))
@@ -11837,7 +11840,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (documentDetail) {
             const detail = documentDetail
             const sharedNames = (detail.shared_with ?? []).map(item => `${item.employee_name} (${item.employee_uid})`)
-            mainChildren.push(h('section', { key: 'document-detail', className: 'st-card st-tool-card', 'aria-label': t('documentsDetailTitle') },
+            mainChildren.push(h('section', { key: 'document-info', className: 'st-card st-tool-card st-doc-info', 'aria-label': t('documentsDetailTitle') },
+              breadcrumbNode,
               h('div', { className: 'st-card-head' },
                 h('div', { className: 'st-tool-meta' },
                   h('h3', { className: 'st-card-title' }, detail.title),
@@ -11863,12 +11867,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 h('span', { className: 'st-label' }, t('documentsSharedWith')),
                 sharedNames.length > 0
                   ? sharedNames.map((name, index) => h('span', { key: `document-detail-share-${index}`, className: 'st-version-role-chip' }, name))
-                  : h('span', { className: 'st-muted' }, t('documentsSharedNone'))),
-              detail.content
-                ? renderMarkdownDocument(detail.content, { taskDone: t('markdownTaskDone'), taskOpen: t('markdownTaskOpen') })
-                : h('p', { className: 'st-muted' }, t('documentsContentEmpty'))))
+                  : h('span', { className: 'st-muted' }, t('documentsSharedNone')))))
+            mainChildren.push(detail.content
+              ? renderMarkdownDocument(detail.content, { taskDone: t('markdownTaskDone'), taskOpen: t('markdownTaskOpen') })
+              : h('div', { key: 'document-detail-empty', className: 'st-md' }, h('p', { className: 'st-muted' }, t('documentsContentEmpty'))))
           }
-          if (!documentDetail && !documentDetailLoading) mainChildren.push(documentListSection)
+          if (!documentDetail && !documentDetailLoading) {
+            mainChildren.push(documentMainHead)
+            mainChildren.push(documentListSection)
+          }
           children.push(h('div', { key: 'document-workspace', className: 'st-doc-layout' },
             renderDocumentTree(ownerUid, effectiveFolderId),
             h('div', { key: 'document-main', className: 'st-doc-main' }, ...mainChildren)))
