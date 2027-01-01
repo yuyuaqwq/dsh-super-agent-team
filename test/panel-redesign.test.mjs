@@ -172,6 +172,9 @@ test('ticket workbench groups controls, compacts stats and moves field managemen
 test('client exposes unified ticket creation, configurable types, assignee filters and role inboxes', () => {
   assert.match(source, /function renderTicketCreateForm\(/)
   assert.match(source, /function renderTicketTypeManager\(/)
+  assert.match(source, /if \(!Array\.isArray\(data\?\.ticket_types\)\) return null/)
+  assert.match(source, /renderTicketTypeManager\(\),\s*\n\s*h\('section', \{ key: 'ticket-controls'/)
+  assert.match(source, /ticketTypeReadOnly/)
   assert.match(source, /call\('createTicket', payload\)/)
   assert.match(source, /call\('saveTicketType', \{/)
   assert.match(source, /call\('deleteTicketType', \{ sessionId, key \}\)/)

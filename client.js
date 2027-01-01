@@ -328,6 +328,7 @@ window.__ModuleLoader__.load({
       ticketWorkflowHint: '按执行顺序勾选；不勾选时使用该类型的默认流程。',
       ticketTypeManager: '工单类型',
       ticketTypeManagerHint: '类型决定新建工单的默认流程；已经被工单使用的类型不能删除。修改只影响之后新建的工单，已有工单的流程不变。',
+      ticketTypeReadOnly: '当前是只读视图；只有主 PM 会话可以新增或修改工单类型。',
       toneLabel: '颜色',
       toneNeutral: '灰色',
       toneAccent: '强调色',
@@ -1064,6 +1065,7 @@ window.__ModuleLoader__.load({
       ticketWorkflowHint: 'Check roles in execution order; leave empty to use the type default workflow.',
       ticketTypeManager: 'Ticket types',
       ticketTypeManagerHint: 'Types choose the default workflow for new tickets; a type used by any ticket cannot be deleted. Changes apply to new tickets only and do not rewrite existing ticket steps.',
+      ticketTypeReadOnly: 'This is a read-only view; only the primary PM session can add or edit ticket types.',
       toneLabel: 'Color',
       toneNeutral: 'Gray',
       toneAccent: 'Accent',
@@ -7600,12 +7602,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }
 
         function renderTicketTypeManager() {
-          if (!canWrite || !Array.isArray(data?.ticket_types)) return null
+          if (!Array.isArray(data?.ticket_types)) return null
           const roles = (data?.roles ?? []).filter(role => role.assignable !== false && role.role !== 'pm')
           const form = ticketTypeForm
           return h('details', { key: 'ticket-type-manager', className: 'st-field-manager' },
             h('summary', { className: 'st-field-manager-summary' }, `${t('ticketTypeManager')} · ${ticketTypeDefinitions.length}`),
             h('p', { className: 'st-muted' }, t('ticketTypeManagerHint')),
+            !canWrite ? h('p', { className: 'st-muted' }, t('ticketTypeReadOnly')) : null,
             ticketTypeNotice ? h('p', { className: 'st-muted', role: 'status' }, ticketTypeNotice) : null,
             ticketTypeError ? h('p', { className: 'st-gate-error', role: 'alert' }, ticketTypeError) : null,
             h('div', { className: 'st-field-list' },
@@ -7618,7 +7621,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     type.description ? h('span', { className: 'st-muted' }, type.description) : null,
                     h('div', { className: 'st-version-role-flow' },
                       ...type.steps.map((roleId, index) => h('span', { key: `${type.key}-${index}`, className: 'st-version-role-chip' }, versionRoleName(roleId)))),
-                    h('div', { className: 'st-field-actions' },
+                    canWrite ? h('div', { className: 'st-field-actions' },
                       h('button', {
                         type: 'button',
                         className: 'st-btn st-btn--ghost st-btn--sm',
@@ -7630,8 +7633,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                         className: 'st-btn st-btn--ghost st-btn--sm',
                         disabled: Boolean(ticketTypeBusy),
                         onClick: () => { void deleteTicketTypeDef(type.key) },
-                      }, t('ticketTypeDelete')))))),
-            h('div', { className: 'st-field-form' },
+                      }, t('ticketTypeDelete'))) : null))),
+            canWrite ? h('div', { className: 'st-field-form' },
               h('div', { className: 'st-form-head' },
                 h('h4', { className: 'st-form-title' }, ticketTypeEditingKey ? `${t('ticketTypeEdit')} · ${ticketTypeEditingKey}` : t('ticketTypeAdd'))),
               h('label', { className: 'st-move-field' },
@@ -7660,7 +7663,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 h('span', { className: 'st-move-label' }, t('ticketTypeColor')),
                 h('select', {
                   className: 'st-input st-select',
-                  value: form.color ?? 'accent',
+                  value: form.color ?? 'teal',
                   disabled: Boolean(ticketTypeBusy),
                   onChange: event => setTicketTypeForm(previous => ({ ...previous, color: event.target.value })),
                 }, ...TICKET_TONES.map(tone => h('option', { key: tone, value: tone }, ticketToneLabel(tone, t)))),
@@ -7703,7 +7706,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   className: 'st-btn st-btn--primary st-btn--sm',
                   disabled: Boolean(ticketTypeBusy),
                   onClick: () => { void saveTicketTypeDef() },
-                }, ticketTypeBusy === 'save' ? t('ticketTypeSaving') : t('ticketTypeSave')))))
+                }, ticketTypeBusy === 'save' ? t('ticketTypeSaving') : t('ticketTypeSave')))) : null)
         }
 
         function renderTicketCreateForm() {
@@ -7829,6 +7832,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               renderTicketCreateForm(),
               ticketCreateNotice ? h('p', { key: 'ticket-create-notice', className: 'st-muted', role: 'status' }, ticketCreateNotice) : null,
               ticketCreateError ? banner('warn', 'alert', ticketCreateError, 'ticket-create-error') : null,
+              renderTicketTypeManager(),
               h('div', { key: 'empty-tasks' }, emptyState({
                 icon: 'list',
                 title: t('noTasks'),
@@ -7838,7 +7842,6 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   : null,
               })),
               renderTicketFieldManager(),
-              renderTicketTypeManager(),
             ]
           }
           const statusDefs = [
@@ -8122,6 +8125,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             renderTicketCreateForm(),
             ticketCreateNotice ? h('p', { key: 'ticket-create-notice', className: 'st-muted', role: 'status' }, ticketCreateNotice) : null,
             ticketCreateError ? banner('warn', 'alert', ticketCreateError, 'ticket-create-error') : null,
+            renderTicketTypeManager(),
             h('section', { key: 'ticket-controls', className: 'st-ticket-controls' },
               toolbar,
               fieldFilterPanel,
@@ -8130,7 +8134,6 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               viewStatus),
             list,
             renderTicketFieldManager(),
-            renderTicketTypeManager(),
           ]
         }
 
