@@ -76,7 +76,7 @@
 - `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。邮件有 `source`（`user` / `system`）、`type`（`user_message` / `employee_joined` / `tool_granted` / `tool_updated` / `tool_revoked` / `doc_shared` / `doc_updated`）、`resource_type` / `resource_id` / `resource_version`、标题、摘要、可选小 payload、`wake_policy`（`immediate` / `digest` / `silent`）、`requires_ack`、可选去重键和 `read_at` / `acked_at`。信箱只放摘要和引用，不放工具源码、文档正文或完整 payload。
 - 用户留言是 `source=user`、`type=user_message`、`wake_policy=immediate`、`requires_ack=true` 的邮件；成员工具授权、更新、撤销是 `source=system` 的工具邮件。`tool_granted` / `tool_revoked` 为 `digest` 且需要 ack；`tool_updated` 为 `digest`、无需 ack，并用 `(uid, dedupe_key)` 唯一索引防止同一版本的发布通知重复投递。授权只通知获得或被撤销的人，不群发全员。
 - 直聊 `read` 通过 `consumeEmployeeChatMessages` 消费 `source=user` 的未读邮件并同时标记已读、已确认；自主工作读取时传 `include_messages=false`，用户留言留在统一信箱。员工用 `superteam_mailbox` 逐封 `read` / `ack`；只有 `ack` 带 `memory_note` 才追加到员工长期记忆，不带就不写。`silent` 不主动打扰，只出现在信箱列表。
-- 主 PM 面板的「信箱」页签通过 `getMailboxView` 只读读取全部员工邮件，并返回每名员工的 `total` / `unread` / `read` / `pending_ack` / `acked` 计数；前端按员工和状态筛选，展示来源、类型、唤醒策略、资源引用、摘要与 read/ack 时间。该页签不提供改状态动作，不改变员工的已读、待确认或已处理状态。
+- 主 PM 面板的「信箱」页签通过 `getMailboxView` 只读读取全部员工邮件，并返回每名员工的 `total` / `unread` / `read` / `pending_ack` / `acked` 计数；前端按员工和状态筛选。列表收起时只显示摘要预览，展开单封邮件后展示完整 `summary` 正文、来源、类型、唤醒策略、资源引用、创建/已读/确认时间以及 `payload` 附加数据；payload 和 summary 均来自同一只读返回值，不在前端二次截断。该页签不提供改状态动作，不改变员工的已读、待确认或已处理状态。
 - 后续新增员工（显式新增，以及新增岗位时自动补的默认员工）收到一封 `employee_joined` 入职信：`source=system`、`resource_type=employee`、`digest`、`requires_ack=true`、去重键 `employee_joined:<uid>`。信里写明姓名、UID、岗位、主 PM、资源查询入口和记忆边界；没有工作时不会单独唤醒，首次领取工作前必须先 ack。初始建团队和模板批量创建不发这一批空信。
 - `employee_sessions` 记录员工会话，Host 按员工聚合任务、直聊和席位会话的模型用量。
 
@@ -93,7 +93,7 @@
 - **文件夹。** 支持多层文件夹，根用空字符串表示，文件夹 id 为 `F0001` 形式；同一员工同级文件夹名称唯一（NFKC + 忽略大小写），最多 5 层，禁止移动到自身或后代，只有空文件夹可删除。文档为 `D0001` 形式，同一员工同一文件夹内标题唯一；`update` 可改标题、正文和所属文件夹，每次实际变更递增 `version`。正文上限 120000 字符；模型工具 `read` 按 `offset` / `max_chars` 分页返回（默认 12000、最大 40000 字符，按 Unicode 码点计）。
 - **只读分享。** `employee_document_shares` 以 `(document_id, employee_uid)` 记录共享对象；只有所有者可用 `share` 整体替换共享列表。接收者 `list(scope="shared")` 可看到摘要与所有者/文件夹路径，`read` 可读正文，但不能修改、删除或再共享。分享与文档正文分离，不复制文档到接收者名下，避免归属混乱。
 - **信箱通知。** 新增共享对象时投递 `doc_shared`，共享文档实际更新时投递 `doc_updated`；两者均为 `source=system`、`resource_type=document`、`digest`、`requires_ack=false`，摘要和 payload 只有标题、所有者、版本、文件夹路径和资源引用，不含正文。`doc_updated` 按 `doc_updated:<document_id>:v<version>:<uid>` 去重；只有新增共享对象收到 `doc_shared`，移除共享不通知。文档通知不单独唤醒员工，只进入下一次工作唤醒的信箱摘要。
-- **工具与面板。** `superteam_documents` 在 PM 与 worker preset 均注册；任务 worker 通过工作包末尾的 `claim_token` 识别身份。主 PM 面板新增「文档」页签：左侧是「全部员工 → 员工 → 文件夹」的可展开目录树，默认选中全部员工并列出所有文档（每篇显示所有者与文件夹路径）；点击员工或文件夹按该范围过滤，文件夹范围包含其子文件夹下的文档。主 PM 可新建/编辑/删除文档与文件夹并设置只读共享，新建时在表单内选择归属员工，既有文档归属不可更改，其他会话只读查看；全局页不新增写入入口。
+- **工具与面板。** `superteam_documents` 在 PM 与 worker preset 均注册；任务 worker 通过工作包末尾的 `claim_token` 识别身份。主 PM 面板新增「文档」页签：左侧是「全部员工 → 员工 → 文件夹 → 文档标题」的可展开目录树，默认选中全部员工并列出所有文档（每篇显示所有者与文件夹路径）；员工和文件夹默认展开，可逐级折叠；点击员工或文件夹按该范围过滤，文件夹范围包含其子文件夹下的文档；点击文档标题会在右侧直接打开文档正文，并同步选中该文档所在员工与文件夹作为路径上下文。主 PM 可新建/编辑/删除文档与文件夹并设置只读共享，新建时在表单内选择归属员工，既有文档归属不可更改，其他会话只读查看；全局页不新增写入入口。
 
 ## 5. 工作包与提示词
 
@@ -133,7 +133,7 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 - **子代理**：PM 预设不挂内置 `subagent`；插件注册同名工具有限入口，按 claim 和员工模型配置创建 worker，并记录 dispatchedAt、worker session 与员工会话归属。
 - **完成通知**：DSH 子代理运行时通知 PM；PM 解析后 complete，不轮询 worker。
 - **Session/标题**：`office.pmSessionId` 绑定主 PM；员工直聊在 `superteam-worker` preset 下运行，并由 Host 注入【员工直聊绑定】。员工直聊会话标题来自员工姓名 + 岗位 + 项目名。
-- **Web 面板**：`client.js` 注册 composer dock、sidebar 入口和全局 `main` 页面。面板包含无障碍键盘操作、移动端适配、主题 token，包含概况/工单/版本/员工/岗位/工具/文档/信箱/模板/值班；员工页是平铺名册（不按岗位分组），岗位页只维护岗位能力和默认流程；工具页统一管理脚本与流水线（kind=script/pipeline），支持上传/编辑草稿、查看源码或步骤、输入 schema、发布前二次确认、启用/禁用、按员工勾选授权、查看最近 50 条运行记录；文档页左侧为「全部员工 → 员工 → 文件夹」可展开目录树，右侧显示路径、文档列表和详情；默认全部员工，点击员工或文件夹过滤并包含子文件夹文档，主 PM 可管理文档、文件夹和只读共享，新建表单内选择归属员工，其他会话只读。信箱页只读查看全部员工的统一信箱，按员工和「全部/未读/已读/待确认/已处理」筛选，显示来源、唤醒策略、资源引用及 read/ack 时间，不改变状态也不调用模型（Host `getMailboxView`）。面板打开时通过 Host `getTabCounts` 轻量统计工具当前版本、文档、信箱、版本和模板数量（不读取工具源码/步骤、文档正文、邮件内容、版本详情或模板正文），页签数量直接显示，详情仍在进入页签时加载；全局页按 workspace 只读展示项目、岗位分组员工、工单、版本和模板；工具和文档对任何已打开面板的会话只读可见（Host `getToolLibrary` / `getDocumentLibrary`、`getDocumentDetail`），写入仍只允许主 PM 会话。员工管理在项目会话面板中完成。
+- **Web 面板**：`client.js` 注册 composer dock、sidebar 入口和全局 `main` 页面。面板包含无障碍键盘操作、移动端适配、主题 token，包含概况/工单/版本/员工/岗位/工具/文档/信箱/模板/值班；员工页是平铺名册（不按岗位分组），岗位页只维护岗位能力和默认流程；工具页统一管理脚本与流水线（kind=script/pipeline），支持上传/编辑草稿、查看源码或步骤、输入 schema、发布前二次确认、启用/禁用、按员工勾选授权、查看最近 50 条运行记录；文档页左侧为「全部员工 → 员工 → 文件夹 → 文档标题」可展开目录树，员工和文件夹默认展开，右侧默认显示路径与文档列表，点击文档标题后右侧直接显示正文（不再是列表下方的嵌套详情）；重新选择员工或文件夹或点击「返回列表」回到列表；主 PM 可管理文档、文件夹和只读共享，新建表单内选择归属员工，其他会话只读。信箱页只读查看全部员工的统一信箱，按员工和「全部/未读/已读/待确认/已处理」筛选；卡片默认收起显示摘要预览，可逐封展开阅读完整正文、全部元数据和 payload，不改变状态也不调用模型（Host `getMailboxView`）。面板打开时通过 Host `getTabCounts` 轻量统计工具当前版本、文档、信箱、版本和模板数量（不读取工具源码/步骤、文档正文、邮件内容、版本详情或模板正文），页签数量直接显示，详情仍在进入页签时加载；全局页按 workspace 只读展示项目、岗位分组员工、工单、版本和模板；工具和文档对任何已打开面板的会话只读可见（Host `getToolLibrary` / `getDocumentLibrary`、`getDocumentDetail`），写入仍只允许主 PM 会话。员工管理在项目会话面板中完成。
 - **会议**：`startEmployeeMeeting` 接受员工 UID 列表（2–5 名），为每名员工创建临时代表，使用其职责、记忆和模型；可选中强制中断在岗工作（单独确认）。记录写入 `.super-team/meetings/`。
 - **定时**：`superteam_tick` 管理主 PM 的唯一长期调度；员工自主 wake 是 Host 侧对空闲员工直聊席位的条件唤醒，不用 DSH schedule 创建重复任务。
 
@@ -148,7 +148,7 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 
 ## 9. 验证与测试
 
-当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/统一员工信箱/自主 wake、Host 信箱闸门、新员工入职信（首次领活 ack）、员工文档系统（归属、五层文件夹、分页读取、只读共享、信箱通知、面板/Host）、信箱查看与状态筛选、上下文注入与模型应用、会议、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、统一工具（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）、流水线（顺序执行、步骤传参、授权、版本固定、失败与禁用、worker 身份、工作包注入、Host 与面板）。当前 result 见 README 变更记录。
+当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/统一员工信箱/自主 wake、Host 信箱闸门、新员工入职信（首次领活 ack）、员工文档系统（归属、五层文件夹、分页读取、只读共享、信箱通知、面板/Host、树内标题直达正文）、信箱查看、状态筛选与展开全文、上下文注入与模型应用、会议、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、统一工具（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）、流水线（顺序执行、步骤传参、授权、版本固定、失败与禁用、worker 身份、工作包注入、Host 与面板）。当前 result 见 README 变更记录。
 
 ## 10. 二次开发指引
 

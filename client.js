@@ -641,7 +641,7 @@ window.__ModuleLoader__.load({
       documentsAllOwners: '全部员工',
       documentsOwnerHint: '文档和文件夹必须归属某位员工；新建时可选择归属，创建后归属不可更改。',
       documentsTreeTitle: '目录',
-      documentsTreeHelp: '点击员工或文件夹筛选；选中文件夹时包含其子文件夹下的文档。',
+      documentsTreeHelp: '点击员工或文件夹筛选，选中文件夹时包含其子文件夹下的文档；展开节点查看文档标题，点击标题在右侧直接阅读正文。',
       documentsTreeExpand: '展开',
       documentsTreeCollapse: '折叠',
       documentsFolder: '当前文件夹',
@@ -656,7 +656,7 @@ window.__ModuleLoader__.load({
       documentsSharedNone: '未共享',
       documentsChars: '字符',
       documentsView: '查看',
-      documentsClose: '收起',
+      documentsClose: '返回列表',
       documentsEdit: '编辑',
       documentsShare: '共享',
       documentsDelete: '删除',
@@ -700,6 +700,12 @@ window.__ModuleLoader__.load({
       mailboxSource: '来源',
       mailboxWakePolicy: '唤醒策略',
       mailboxResource: '关联资源',
+      mailboxExpand: '展开邮件',
+      mailboxCollapse: '收起邮件',
+      mailboxBody: '正文',
+      mailboxDetails: '邮件详情',
+      mailboxPayload: '附加数据',
+      mailboxPreviewHint: '展开查看完整内容',
       toolsIntro: '员工共享工具：工具分脚本（script）和流水线（pipeline）两类，流水线步骤可调用脚本或其他已发布流水线。员工只能看到并调用已发布且已授权给本人的工具；员工可提交草稿，只有你可以审核、编辑、发布、启停和按员工授权。',
       toolsKind: '类型',
       toolsKindScript: '脚本',
@@ -1574,8 +1580,8 @@ window.__ModuleLoader__.load({
       documentsOwner: 'Owner',
       documentsAllOwners: 'All employees',
       documentsOwnerHint: 'Documents and folders must belong to one employee. Choose the owner when creating; ownership cannot be changed later.',
-      documentsTreeTitle: 'Folders',
-      documentsTreeHelp: 'Select an employee or folder to filter; a selected folder includes documents in its subfolders.',
+      documentsTreeTitle: 'Directory',
+      documentsTreeHelp: 'Select an employee or folder to filter; a selected folder includes documents in its subfolders. Expand nodes to see document titles, then open a title to read it here.',
       documentsTreeExpand: 'Expand',
       documentsTreeCollapse: 'Collapse',
       documentsFolder: 'Current folder',
@@ -1590,7 +1596,7 @@ window.__ModuleLoader__.load({
       documentsSharedNone: 'Not shared',
       documentsChars: 'chars',
       documentsView: 'Open',
-      documentsClose: 'Close',
+      documentsClose: 'Back to list',
       documentsEdit: 'Edit',
       documentsShare: 'Share',
       documentsDelete: 'Delete',
@@ -1634,6 +1640,12 @@ window.__ModuleLoader__.load({
       mailboxSource: 'Source',
       mailboxWakePolicy: 'Wake policy',
       mailboxResource: 'Resource',
+      mailboxExpand: 'Expand message',
+      mailboxCollapse: 'Collapse message',
+      mailboxBody: 'Message body',
+      mailboxDetails: 'Mail details',
+      mailboxPayload: 'Additional data',
+      mailboxPreviewHint: 'Expand to read the full message',
       toolsIntro: 'Shared team tools: entries are scripts or pipelines; pipeline steps may call scripts or other published pipelines. Employees see and call only published tools granted to them. Employees may submit drafts; only you review, edit, publish, enable/disable and grant tools per employee.',
       toolsKind: 'Kind',
       toolsKindScript: 'Script',
@@ -2524,6 +2536,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 .st-doc-tree-select{appearance:none;border:0;background:transparent;color:var(--st-text);font:inherit;text-align:left;flex:1 1 auto;min-width:0;padding:5px 4px;display:flex;align-items:center;gap:6px;cursor:pointer;border-radius:6px}
 .st-doc-tree-select:hover{background:color-mix(in srgb,var(--st-text) 5%,transparent)}
 .st-doc-tree-select svg{color:var(--st-sub)}
+.st-doc-tree-row--document .st-doc-tree-select svg{color:var(--st-accent)}
 .st-doc-tree-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .st-doc-tree-count{margin-left:auto;color:var(--st-sub);font-size:11px;flex:none;font-variant-numeric:tabular-nums}
 .st-doc-tree-help{margin:2px 0 6px;color:var(--st-sub);font-size:11px;line-height:1.45}
@@ -2531,6 +2544,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 .st-doc-breadcrumb{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:12px;line-height:1.5;color:var(--st-sub);min-width:0}
 .st-doc-breadcrumb-sep{color:var(--st-sub);opacity:.6}
 .st-doc-breadcrumb-current{color:var(--st-text);font-weight:500;min-width:0;overflow-wrap:anywhere}
+.st-mail-preview{margin:6px 0 0;color:var(--st-sub);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.st-mail-body{margin:6px 0 0;padding:12px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font-size:13px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.st-mail-section{margin-top:12px}
+.st-mail-meta{margin-top:6px}
+.st-mail-payload{margin:6px 0 0;padding:10px 12px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 @media (max-width:820px){.st-doc-layout{grid-template-columns:minmax(0,1fr)}.st-doc-tree{max-height:280px}}
 `
 
@@ -4581,6 +4599,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [mailboxError, setMailboxError] = React.useState('')
         const [mailboxEmployeeUid, setMailboxEmployeeUid] = React.useState('')
         const [mailboxStatusFilter, setMailboxStatusFilter] = React.useState('all')
+        const [mailboxExpanded, setMailboxExpanded] = React.useState({})
 
         const uidRef = React.useRef(null)
         if (!uidRef.current) uidRef.current = `st-${Math.random().toString(36).slice(2, 10)}`
@@ -4895,6 +4914,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setMailboxError('')
           setMailboxEmployeeUid('')
           setMailboxStatusFilter('all')
+          setMailboxExpanded({})
           setDocumentDetail(null)
           setDocumentDetailLoading(false)
           setDocumentDetailError('')
@@ -5098,6 +5118,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setMailboxError('')
           setMailboxEmployeeUid('')
           setMailboxStatusFilter('all')
+          setMailboxExpanded({})
           setDocumentDetail(null)
           setDocumentDetailLoading(false)
           setDocumentDetailError('')
@@ -9289,10 +9310,19 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }
 
         function toggleDocumentTreeNode(key) {
-          setDocumentTreeExpanded(previous => ({ ...previous, [key]: !previous[key] }))
+          setDocumentTreeExpanded(previous => ({
+            ...previous,
+            [key]: previous[key] === undefined ? false : !previous[key],
+          }))
         }
 
         function openDocument(documentId) {
+          const document = (documentLibrary?.documents ?? []).find(item => item.id === documentId)
+          if (document) {
+            setDocumentOwnerUid(document.owner_uid)
+            setDocumentFolderId(document.folder_id || '')
+            expandDocumentTreePath(document.owner_uid, document.folder_id || '')
+          }
           setDocumentNotice('')
           setDocumentActionError('')
           setDocumentDetailError('')
@@ -9301,6 +9331,17 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setDocumentConfirm(null)
           setDocumentDetail(null)
           void loadDocumentDetail(documentId)
+        }
+
+        function closeDocumentDetail() {
+          documentDetailRequestRef.current += 1
+          setDocumentDetail(null)
+          setDocumentDetailLoading(false)
+          setDocumentDetailError('')
+        }
+
+        function toggleMailboxMessage(mailId) {
+          setMailboxExpanded(previous => ({ ...previous, [mailId]: !previous[mailId] }))
         }
 
         function clearDocumentMessages() {
@@ -11059,11 +11100,39 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           for (const document of documents) {
             ownerDocCounts.set(document.owner_uid, (ownerDocCounts.get(document.owner_uid) ?? 0) + 1)
           }
+          const documentsByFolder = new Map()
+          for (const document of documents) {
+            const folderId = document.folder_id && folderById.has(document.folder_id) ? document.folder_id : ''
+            const key = `${document.owner_uid}:${folderId}`
+            const list = documentsByFolder.get(key) ?? []
+            list.push(document)
+            documentsByFolder.set(key, list)
+          }
+          const renderDocumentNode = (document, level) => {
+            const selected = documentDetail?.id === document.id
+            return h('div', {
+              key: `document-tree-document-${document.id}`,
+              className: `st-doc-tree-row st-doc-tree-row--document${selected ? ' is-selected' : ''}`,
+              style: { paddingLeft: `${12 + level * 14}px` },
+            },
+              h('span', { className: 'st-doc-tree-toggle st-doc-tree-toggle--placeholder', 'aria-hidden': true }),
+              h('button', {
+                type: 'button',
+                className: 'st-doc-tree-select',
+                title: document.title || document.id,
+                'aria-current': selected ? 'true' : undefined,
+                onClick: () => openDocument(document.id),
+              },
+                h(Icon, { name: 'book', size: 14 }),
+                h('span', { className: 'st-doc-tree-label' }, document.title || document.id),
+                h('span', { className: 'st-doc-tree-count' }, `v${document.version}`)))
+          }
           const renderFolderNode = (folder, level) => {
             const children = foldersByParent.get(`${folder.owner_uid}:${folder.id}`) ?? []
-            const expanded = documentTreeExpanded[`folder:${folder.id}`] === true
-            const hasChildren = children.length > 0
-            const selected = ownerUid === folder.owner_uid && effectiveFolderId === folder.id
+            const folderDocuments = documentsByFolder.get(`${folder.owner_uid}:${folder.id}`) ?? []
+            const expanded = documentTreeExpanded[`folder:${folder.id}`] !== false
+            const hasChildren = children.length > 0 || folderDocuments.length > 0
+            const selected = !documentDetail && ownerUid === folder.owner_uid && effectiveFolderId === folder.id
             return h(React.Fragment, { key: `document-tree-folder-${folder.id}` },
               h('div', { className: `st-doc-tree-row${selected ? ' is-selected' : ''}`, style: { paddingLeft: `${12 + level * 14}px` } },
                 hasChildren
@@ -11086,7 +11155,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   h('span', { className: 'st-doc-tree-label' }, folder.name),
                   h('span', { className: 'st-doc-tree-count' }, String(folderDocCounts.get(folder.id) ?? 0)))),
               expanded && hasChildren
-                ? h('div', { role: 'group' }, ...children.map(child => renderFolderNode(child, level + 1)))
+                ? h('div', { role: 'group' },
+                    ...children.map(child => renderFolderNode(child, level + 1)),
+                    ...folderDocuments.map(document => renderDocumentNode(document, level + 1)))
                 : null)
           }
           const rows = [
@@ -11105,9 +11176,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           for (const employee of employees) {
             const employeeKey = `employee:${employee.uid}`
             const topFolders = foldersByParent.get(`${employee.uid}:`) ?? []
+            const rootDocuments = documentsByFolder.get(`${employee.uid}:`) ?? []
             const expanded = documentTreeExpanded[employeeKey] !== false
-            const hasChildren = topFolders.length > 0
-            const selected = ownerUid === employee.uid && !effectiveFolderId
+            const hasChildren = topFolders.length > 0 || rootDocuments.length > 0
+            const selected = !documentDetail && ownerUid === employee.uid && !effectiveFolderId
             rows.push(h(React.Fragment, { key: `document-tree-employee-${employee.uid}` },
               h('div', { className: `st-doc-tree-row${selected ? ' is-selected' : ''}`, style: { paddingLeft: '20px' } },
                 hasChildren
@@ -11130,7 +11202,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   h('span', { className: 'st-doc-tree-label' }, `${employee.name} (${employee.uid})`),
                   h('span', { className: 'st-doc-tree-count' }, String(ownerDocCounts.get(employee.uid) ?? 0)))),
               expanded && hasChildren
-                ? h('div', { role: 'group' }, ...topFolders.map(folder => renderFolderNode(folder, 1)))
+                ? h('div', { role: 'group' },
+                    ...topFolders.map(folder => renderFolderNode(folder, 1)),
+                    ...rootDocuments.map(document => renderDocumentNode(document, 1)))
                 : null))
           }
           return h('aside', { key: 'document-tree', className: 'st-card st-doc-tree', 'aria-label': t('documentsTreeTitle') },
@@ -11160,6 +11234,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const breadcrumb = [t('documentsAllOwners')]
           if (selectedOwner) breadcrumb.push(`${selectedOwner.name} (${selectedOwner.uid})`)
           if (currentFolder) breadcrumb.push(...currentFolder.folder_path.map(item => item.name))
+          if (documentDetail) breadcrumb.push(documentDetail.title)
           const children = [
             ...(!canWrite
               ? [banner('neutral', 'shield', h(React.Fragment, null,
@@ -11185,6 +11260,26 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (documentLibraryLoading && !lib) children.push(h('p', { key: 'documents-loading', className: 'st-muted' }, t('documentsLoading')))
           if (!lib && !documentLibraryLoading) return children
 
+          const documentListSection = h('section', { key: 'documents-list', className: 'st-tool-section' },
+            h('h4', { className: 'st-section-title' }, t('documentsListTitle')),
+            documents.length === 0
+              ? h('p', { className: 'st-muted' }, t('documentsNoDocuments'))
+              : documents.map(document => {
+                  const sharedNames = (document.shared_with ?? []).map(item => item.employee_name)
+                  return h('div', { key: `document-${document.id}`, className: 'st-card st-tool-card' },
+                    h('div', { className: 'st-card-head' },
+                      h('div', { className: 'st-tool-meta' },
+                        h('h3', { className: 'st-card-title' }, document.title),
+                        h('span', { className: 'st-id' }, document.id),
+                        h(Badge, { tone: 'accent' }, `v${document.version}`)),
+                      h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => openDocument(document.id), disabled: Boolean(documentBusy) }, t('documentsView'))),
+                    document.excerpt ? h('p', { className: 'st-muted' }, document.excerpt) : null,
+                    h('div', { className: 'st-tool-meta' },
+                      h('span', { className: 'st-muted' }, `${document.content_chars ?? 0} ${t('documentsChars')}`),
+                      h('span', { className: 'st-muted' }, `${t('documentsOwner')}: ${document.owner_name} (${document.owner_uid})`),
+                      h('span', { className: 'st-muted' }, `${t('documentsFolder')}: ${document.folder_path_text || t('documentsRoot')}`),
+                      h('span', { className: 'st-muted' }, `${t('documentsSharedWith')}: ${sharedNames.length > 0 ? sharedNames.join('、') : t('documentsSharedNone')}`)))
+                }))
           const mainChildren = [
             h('section', { key: 'document-main-head', className: 'st-card st-tool-card' },
               h('div', { className: 'st-doc-breadcrumb' }, ...breadcrumb.map((item, index) => h(React.Fragment, { key: `document-breadcrumb-${index}` },
@@ -11201,27 +11296,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 canWrite && currentFolder
                   ? h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { clearDocumentMessages(); setDocumentConfirm({ type: 'folder', id: currentFolder.id, name: currentFolder.name, parent_folder_id: currentFolder.parent_folder_id }) }, disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsDeleteFolder'))
                   : null,
-                h('span', { className: 'st-muted' }, `${t('documentsListTitle')}: ${documents.length}`))),
-            h('section', { key: 'documents-list', className: 'st-tool-section' },
-              h('h4', { className: 'st-section-title' }, t('documentsListTitle')),
-              documents.length === 0
-                ? h('p', { className: 'st-muted' }, t('documentsNoDocuments'))
-                : documents.map(document => {
-                    const sharedNames = (document.shared_with ?? []).map(item => item.employee_name)
-                    return h('div', { key: `document-${document.id}`, className: 'st-card st-tool-card' },
-                      h('div', { className: 'st-card-head' },
-                        h('div', { className: 'st-tool-meta' },
-                          h('h3', { className: 'st-card-title' }, document.title),
-                          h('span', { className: 'st-id' }, document.id),
-                          h(Badge, { tone: 'accent' }, `v${document.version}`)),
-                        h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => openDocument(document.id), disabled: Boolean(documentBusy) }, t('documentsView'))),
-                      document.excerpt ? h('p', { className: 'st-muted' }, document.excerpt) : null,
-                      h('div', { className: 'st-tool-meta' },
-                        h('span', { className: 'st-muted' }, `${document.content_chars ?? 0} ${t('documentsChars')}`),
-                        h('span', { className: 'st-muted' }, `${t('documentsOwner')}: ${document.owner_name} (${document.owner_uid})`),
-                        h('span', { className: 'st-muted' }, `${t('documentsFolder')}: ${document.folder_path_text || t('documentsRoot')}`),
-                        h('span', { className: 'st-muted' }, `${t('documentsSharedWith')}: ${sharedNames.length > 0 ? sharedNames.join('、') : t('documentsSharedNone')}`)))
-                  }))
+                h('span', { className: 'st-muted' }, `${t('documentsListTitle')}: ${documents.length}`)))
           ]
 
           if (documentDetailError) {
@@ -11240,7 +11315,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   h('span', { className: 'st-id' }, detail.id),
                   h(Badge, { tone: 'accent' }, `v${detail.version}`)),
                 h('div', { className: 'st-tool-meta' },
-                  h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => { documentDetailRequestRef.current += 1; setDocumentDetail(null); setDocumentDetailLoading(false); setDocumentDetailError('') }, disabled: Boolean(documentBusy) }, t('documentsClose')),
+                  h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: closeDocumentDetail, disabled: Boolean(documentBusy) }, t('documentsClose')),
                   canWrite
                     ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: editDocumentForm, disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsEdit'))
                     : null,
@@ -11262,6 +11337,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   : h('span', { className: 'st-muted' }, t('documentsSharedNone'))),
               h('pre', { className: 'st-doc-content' }, detail.content || t('documentsContentEmpty'))))
           }
+          if (!documentDetail && !documentDetailLoading) mainChildren.push(documentListSection)
           children.push(h('div', { key: 'document-workspace', className: 'st-doc-layout' },
             renderDocumentTree(ownerUid, effectiveFolderId),
             h('div', { key: 'document-main', className: 'st-doc-main' }, ...mainChildren)))
@@ -11286,6 +11362,67 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const counts = {}
           for (const definition of statusDefs) counts[definition.id] = baseMail.filter(definition.match).length
           const filtered = baseMail.filter(activeStatus.match)
+          const renderMailboxMessage = (message) => {
+            const expanded = mailboxExpanded[message.id] === true
+            const normalizedSummary = String(message.summary ?? '').replace(/\s+/g, ' ').trim()
+            const compactSummary = normalizedSummary.length > 140 ? `${normalizedSummary.slice(0, 140)}…` : normalizedSummary
+            const bodyId = `mailbox-body-${message.id}`
+            const detailRows = [
+              { label: t('mailboxType'), value: message.type },
+              { label: t('mailboxSource'), value: message.source },
+              { label: t('mailboxWakePolicy'), value: message.wake_policy },
+            ]
+            if (message.resource_id) {
+              detailRows.push({
+                label: t('mailboxResource'),
+                value: `${message.resource_type ?? ''} ${message.resource_id}${message.resource_version ? `@v${message.resource_version}` : ''}`,
+              })
+            }
+            if (message.created_at) detailRows.push({ label: t('ticketCreatedAt'), value: dateLabel(message.created_at) })
+            if (message.read_at) detailRows.push({ label: t('read'), value: dateLabel(message.read_at) })
+            if (message.acked_at) detailRows.push({ label: t('employeeMailAcked'), value: dateLabel(message.acked_at) })
+            return h('article', { key: `mailbox-message-${message.id}`, className: 'st-card st-tool-card' },
+              h('div', { className: 'st-card-head' },
+                h('div', { className: 'st-tool-meta' },
+                  h('h3', { className: 'st-card-title' }, message.title || message.type),
+                  h(Badge, { tone: message.read_at ? 'neutral' : 'warn' }, message.read_at ? t('read') : t('unread')),
+                  message.requires_ack || message.acked_at
+                    ? h(Badge, { tone: message.acked_at ? 'success' : 'warn' }, message.acked_at ? t('employeeMailAcked') : t('employeeMailNeedsAck'))
+                    : null),
+                h('div', { className: 'st-tool-meta' },
+                  h('span', { className: 'st-muted' }, `${message.employee_name} (${message.employee_uid})`),
+                  h('button', {
+                    type: 'button',
+                    className: 'st-btn st-btn--secondary st-btn--sm',
+                    'aria-expanded': expanded,
+                    'aria-controls': bodyId,
+                    onClick: () => toggleMailboxMessage(message.id),
+                  }, expanded ? t('mailboxCollapse') : t('mailboxExpand')))),
+              expanded
+                ? h(React.Fragment, null,
+                    h('div', { id: bodyId },
+                      h('h4', { className: 'st-label' }, t('mailboxBody')),
+                      h('div', { className: 'st-mail-body' }, message.summary || '—')),
+                    h('div', { className: 'st-mail-section' },
+                      h('h4', { className: 'st-label' }, t('mailboxDetails')),
+                      h('div', { className: 'st-tool-meta st-mail-meta' },
+                        ...detailRows.map((row, index) => h('span', {
+                          key: `mailbox-detail-${message.id}-${index}`,
+                          className: 'st-muted',
+                        }, `${row.label}: ${row.value}`)))),
+                    message.payload !== null && message.payload !== undefined
+                      ? h('div', { className: 'st-mail-section' },
+                          h('h4', { className: 'st-label' }, t('mailboxPayload')),
+                          h('pre', { className: 'st-mail-payload' }, JSON.stringify(message.payload, null, 2)))
+                      : null)
+                : h(React.Fragment, null,
+                    h('p', { className: 'st-mail-preview' }, compactSummary || '—'),
+                    h('div', { className: 'st-tool-meta st-mail-meta' },
+                      h('span', { className: 'st-muted' }, `${t('mailboxType')}: ${message.type}`),
+                      h('span', { className: 'st-muted' }, `${t('mailboxSource')}: ${message.source}`),
+                      h('span', { className: 'st-muted' }, `${t('ticketCreatedAt')}: ${dateLabel(message.created_at)}`),
+                      h('span', { className: 'st-muted' }, t('mailboxPreviewHint')))))
+          }
           const children = [
             h('div', { key: 'mailbox-head', className: 'st-section-head' },
               h('div', {},
@@ -11330,28 +11467,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           children.push(h('section', { key: 'mailbox-list', className: 'st-tool-section' },
             filtered.length === 0
               ? h('p', { className: 'st-muted' }, t('mailboxEmpty'))
-              : filtered.map(message => {
-                  return h('div', { key: `mailbox-message-${message.id}`, className: 'st-card st-tool-card' },
-                    h('div', { className: 'st-card-head' },
-                      h('div', { className: 'st-tool-meta' },
-                        h('h3', { className: 'st-card-title' }, message.title || message.type),
-                        h(Badge, { tone: message.read_at ? 'neutral' : 'warn' }, message.read_at ? t('read') : t('unread')),
-                        message.requires_ack || message.acked_at
-                          ? h(Badge, { tone: message.acked_at ? 'success' : 'warn' }, message.acked_at ? t('employeeMailAcked') : t('employeeMailNeedsAck'))
-                          : null),
-                      h('span', { className: 'st-muted' }, `${message.employee_name} (${message.employee_uid})`)),
-                    h('p', { className: 'st-muted' }, message.summary),
-                    h('div', { className: 'st-tool-meta' },
-                      h('span', { className: 'st-muted' }, `${t('mailboxType')}: ${message.type}`),
-                      h('span', { className: 'st-muted' }, `${t('mailboxSource')}: ${message.source}`),
-                      h('span', { className: 'st-muted' }, `${t('mailboxWakePolicy')}: ${message.wake_policy}`),
-                      message.resource_id
-                        ? h('span', { className: 'st-muted' }, `${t('mailboxResource')}: ${message.resource_type ?? ''} ${message.resource_id}${message.resource_version ? `@v${message.resource_version}` : ''}`)
-                        : null,
-                      h('span', { className: 'st-muted' }, `${t('ticketCreatedAt')}: ${dateLabel(message.created_at)}`),
-                      message.read_at ? h('span', { className: 'st-muted' }, `${t('read')}: ${dateLabel(message.read_at)}`) : null,
-                      message.acked_at ? h('span', { className: 'st-muted' }, `${t('employeeMailAcked')}: ${dateLabel(message.acked_at)}`) : null))
-                })))
+              : filtered.map(renderMailboxMessage)))
           children.push(h('p', { key: 'mailbox-count', className: 'st-muted' }, `${filtered.length} ${t('mailboxMessages')}`))
           return children
         }
