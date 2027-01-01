@@ -317,3 +317,14 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - 自主策略、paused、看门狗、值班、审批与发版窗口规则保留；`next_action` 改为现行动作（含 `attention`、`propose_next`）。
 
 > 实现核对：门禁工单（`version_gate=true`）不能加入 `ticket_ids`；`ticketClose` / `ticketReopen` 分别抛 `VERSION_TASK_LOCKED` / `TASK_NOT_REOPENABLE`，`taskUpdate` / `updateTicket` 也抛 `VERSION_TASK_LOCKED`。`assignee_role` 不是 `superteam_task_create` / `superteam_task_update` / `updateTicket` 的入参，只能由流程派生。
+
+## 10. 未来扩展：一岗多员工（设计约束，尚未实现）
+
+当前 `role` 同时承担“岗位/职能”和“员工/席位”两种身份：一个岗位只有一份 `roles/<roleId>/memory.md`、一个 `chat.json`、一个 `inbox.json` 和一个 `wake` 配置。task / version 的目录化存储可以继续复用，但一岗多员工需要在身份层增加 employee，而不是继续往 role 上塞数组。
+
+- **岗位与员工分离。** `config.roles` 保留岗位定义（名称、职责、是否可执行、默认流程、岗位级默认模型）；新增 `config.employees`（或独立 `employees.json`）保存员工 `{ id, role, name, codename, model, wake, enabled }`。员工 id 稳定，先限制一个员工只属于一个岗位，后续再评估跨岗。
+- **任务步骤仍引用岗位。** `task.steps` 继续存 role id，表示流程需要的能力；新增可选的步骤员工指派（例如 `step_assignees`：step index → employee id，或任务级 `assignee_employee_id`）。未指定员工时，同岗位的可用员工都可领取；指定员工时只有该员工可领取。`assignee_role` 保留，新增 `assignee_employee_id` 供 UI 显示“某员工（某岗位）”；历史记录和 active claim 同时记录 `role` 与 `employee_id`。
+- **员工级文件。** 员工私有记忆、直聊绑定、留言收件箱放到 `employees/<employeeId>/`（`memory.md`、`chat.json`、`inbox.json`）；`roles/<roleId>/memory.md` 保留为岗位共享知识/规范，避免把个人经验和岗位标准混在一起。现有项目升级时，每个旧岗位自动派生一个默认员工（id = roleId），沿用现有岗位记忆与直聊绑定；任务步骤和历史里的 role 不变，缺少 employee_id 时按默认员工回退。
+- **并发与唤醒。** 保留全局 `maxParallelWorkers` 和岗位级 `roleConcurrency`；新增员工级并发上限。`wake` 移到员工级（岗位配置可作为新员工的默认值），自主领取只领取属于该员工或未指定员工的本岗位步骤；直聊工具按员工会话绑定识别员工，不再按岗位唯一绑定。
+- **迁移边界。** 不重写 task / version schema，也不改 `ticket_ids` 或版本状态机；只新增员工注册表、可选任务指派字段和员工文件目录。旧项目无需一次性迁移，读取时派生默认员工即可；若要把岗位记忆拆分给默认员工，单独做带备份的可选补全。
+- **待拍板。** 员工是否允许跨岗位、岗位共享记忆与员工私有记忆的初始归属、员工改名/停用/删除规则、同名员工的代号分配，以及 UI 里负责人按员工展示后是否仍保留岗位筛选。
