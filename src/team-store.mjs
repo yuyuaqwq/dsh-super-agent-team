@@ -1589,6 +1589,13 @@ export class TeamStore {
     })
     if (!(await fileExists(this.configFile))) await this._writeJson(this.configFile, rawConfig)
     const config = normalizeConfig(rawConfig, path.basename(this.root))
+    const rawTicketTypes = Array.isArray(rawConfig.ticket_types) ? rawConfig.ticket_types : []
+    if (rawTicketTypes.length !== config.ticket_types.length
+      || rawTicketTypes.some((type, index) => !type
+        || !TICKET_COLOR_TONES.includes(type.color)
+        || type.color !== config.ticket_types[index]?.color)) {
+      await this._writeJson(this.configFile, { ...rawConfig, ticket_types: config.ticket_types })
+    }
     const rawSettings = rawConfig.settings && typeof rawConfig.settings === 'object' ? rawConfig.settings : {}
     if (
       rawSettings.memoryExcerptChars !== config.settings.memoryExcerptChars

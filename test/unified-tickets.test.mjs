@@ -311,3 +311,22 @@ test('ticket types and select field options store theme color tones', async (t) 
     (error) => error instanceof TeamError && error.code === 'INVALID_ARGS',
   )
 })
+
+test('missing default ticket type colors are persisted on config load', async (t) => {
+  const { root, store } = await makeStore(t)
+  const configFile = path.join(root, '.super-team', 'config.json')
+  const raw = JSON.parse(await fs.readFile(configFile, 'utf8'))
+  for (const type of raw.ticket_types) delete type.color
+  await fs.writeFile(configFile, `${JSON.stringify(raw, null, 2)}\n`, 'utf8')
+  await store.status({ sessionId: 'pm-session' })
+  const saved = JSON.parse(await fs.readFile(configFile, 'utf8'))
+  const colors = Object.fromEntries(saved.ticket_types.map(type => [type.key, type.color]))
+  assert.deepEqual(colors, {
+    feature: 'accent',
+    bug: 'error',
+    task: 'success',
+    research: 'warn',
+    chore: 'idle',
+    epic: 'violet',
+  })
+})
