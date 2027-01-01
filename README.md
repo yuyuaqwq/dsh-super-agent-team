@@ -429,6 +429,8 @@ node scripts/seed-example-tools.mjs <project-root>
 
 当前项目已载入这 4 个示例；`mygame` 尚未载入。可以在面板里把 `note_append` 授权给某名员工再调用，验证写入与运行审计，也可以撤销 `text_stats` 验证立即拒绝。示例工具只在项目根目录读写，不接触生产资源。
 
+**工具优先与流水线边界：** PM/员工提示词要求先看可用工具，匹配时优先调用而不是自己重写；员工任务工作包会自动列出该员工已授权工具（id、名称、风险、版本、简述），不用时需在 SUMMARY 说明原因，使用时把 `run_id` 写进 EVIDENCE。这样不依赖员工主动创建工具：授权和发布由用户负责，员工只需判断和调用。工具库仍是单步原子能力；多步串联、步骤间传参、审批与回滚属于以后上层的「流水线」，当前不改名、也不把单步工具硬叫成流水线。
+
 任务修订号：每个任务的 `revision` 从 1 开始，任何元数据或 history 变更都会递增。`superteam_status`、`superteam_claim`、`superteam_complete`、`superteam_deliver` 等结果都会返回 revision；所有任务变更工具都要求传入 `expected_revision`，过期修订会返回 `TASK_STALE_REVISION`，必须先重读再重试。`superteam_task_update` 只改任务元数据，不绕过状态机；运行中的任务不能编辑。
 
 ---

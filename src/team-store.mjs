@@ -1018,7 +1018,7 @@ function taskHandoff(config, task, memoryText = '', employee = null) {
   return sections.join('\n')
 }
 
-function workPacket(config, task, root, memoryText, handoffPath, employee = null) {
+function workPacket(config, task, root, memoryText, handoffPath, employee = null, toolLines = []) {
   const roleId = task.steps[task.currentIndex]
   const role = config.roles[roleId]
   const feedback = task.feedback.slice(-3).reverse()
@@ -1083,6 +1083,18 @@ function workPacket(config, task, root, memoryText, handoffPath, employee = null
       : []),
     `- Workspace: ${root}`,
     '',
+    ...(Array.isArray(toolLines) && toolLines.length > 0
+      ? [
+          '## Available shared tools (granted to this employee)',
+          'Before implementing deterministic or repeatable work yourself, call superteam_tools(action="list") and then action="describe" for a matching tool. Use action="call" with a JSON input object; a PM-dispatched task worker must pass claim_token equal to the Task token at the end of this packet. If a matching tool is available but you choose not to use it, state why in SUMMARY. If you use one, include its run_id in EVIDENCE.',
+          ...toolLines,
+          '',
+        ]
+      : [
+          '## Available shared tools',
+          'No published shared tools are currently granted to this employee. Do not pretend to have access. If this step contains a deterministic repeatable operation, mention the need in SUMMARY or submit a draft with superteam_tools(action="propose") for user review.',
+          '',
+        ]),
     '## Objective',
     task.objective,
     '',
@@ -1634,6 +1646,28 @@ export class TeamStore {
     return { employees, created }
   }
 
+  async _grantedToolLinesForEmployeeUnsafe(uid) {
+    const grants = (await this.ledger.readToolGrants()).filter(grant => grant.employee_uid === uid)
+    if (grants.length === 0) return []
+    const grantedIds = new Set(grants.map(grant => grant.tool_id))
+    const byTool = new Map()
+    for (const tool of await this.ledger.listToolVersions()) {
+      const list = byTool.get(tool.tool_id) ?? []
+      list.push(tool)
+      byTool.set(tool.tool_id, list)
+    }
+    const lines = []
+    for (const [toolId, versions] of byTool) {
+      if (!grantedIds.has(toolId)) continue
+      const active = versions.find(tool => tool.status === 'published') ?? null
+      if (!active) continue
+      const description = active.description.length > 320 ? `${active.description.slice(0, 317)}...` : active.description
+      lines.push(`- ${active.tool_id} (${active.name}; risk=${active.risk}; v${active.version}): ${description}`)
+      if (lines.length >= 12) break
+    }
+    return lines
+  }
+
   async _prepareWorkPacket(config, task) {
     const roleId = task.steps[task.currentIndex]
     const employee = await this.ledger.readEmployee(task.active?.employeeUid)
@@ -1643,7 +1677,8 @@ export class TeamStore {
     const stem = `${task.active.workerName}-s${task.currentIndex + 1}-${randomUUID()}`
     const handoffPath = path.join(this.dir, 'handoffs', task.id, `${stem}.context.md`)
     const promptPath = path.join(this.dir, 'handoffs', task.id, `${stem}.prompt.md`)
-    let instruction = workPacket(config, task, this.root, memoryForPacket, handoffPath, employee)
+    const toolLines = await this._grantedToolLinesForEmployeeUnsafe(employee.uid)
+    let instruction = workPacket(config, task, this.root, memoryForPacket, handoffPath, employee, toolLines)
     if (task.worktree) {
       instruction += [
         '',
@@ -7821,7 +7856,7 @@ export class TeamStore {
         caller: { employee_uid: caller.employee.uid, employee_name: caller.employee.name, caller_kind: caller.kind },
         tools: available,
         hint: available.length > 0
-          ? 'Use action="describe" for one tool\'s full instructions and input schema, then action="call" with JSON input. Use action="propose" to submit a new draft for user review.'
+          ? 'Before implementing repeatable or deterministic work yourself, use a matching granted tool: action="describe" for full instructions and input schema, then action="call" with JSON input; include the returned run_id in your evidence. If you choose not to use a matching tool, explain why. Use action="propose" to submit a new draft for user review.'
           : 'No published tools are granted to this employee yet. The user grants tools in the Superteam panel. action="propose" can still submit a draft for review.',
       }
     })

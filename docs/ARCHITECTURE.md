@@ -101,9 +101,10 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 
 - **分层**：`team_tools` 是版本化工具包（单文件 Node ESM 源码 + 输入 JSON Schema + 说明 + 风险级别 + 超时 + 源码哈希）；`team_tool_grants` 是 `员工 UID × tool_id` 授权；`team_tool_runs` 是调用审计。工具与授权都属于项目，不跨项目共享。
 - **生命周期**：员工可用 `superteam_tools(action="propose")` 提交或更新自己的草稿，主 PM 员工可维护任意草稿；草稿不能调用。只有用户在主 PM 面板可以编辑任意草稿、发布、禁用/启用、删除草稿，以及逐员工授权或撤销；模型侧没有任何发布或授权动作。发布新版本会替代旧 `published`/`disabled` 版本（旧版本标为 `superseded`），已有授权立即作用于新版本，因此面板在发布前二次确认。
-- **模型入口**：PM 与员工预设都只注册 `superteam_tools`（`list` / `describe` / `call` / `propose`）。`list` 只返回当前调用员工已发布且被授权的工具（description 截断）；`describe` 才返回完整说明、输入 schema 和 stdin/stdout 契约；`call` 校验输入、执行并返回有界 `summary` / `data` / `artifacts` / `run_id`；`propose` 只写草稿。没有授权、停用或未发布的工具在 `call` 时分别以 `TOOL_NOT_GRANTED`、`TOOL_DISABLED`、`TOOL_NOT_PUBLISHED` 拒绝并记录 `denied` 运行。
+- **模型入口**：PM 与员工预设都只注册 `superteam_tools`（`list` / `describe` / `call` / `propose`）。`list` 只返回当前调用员工已发布且被授权的工具（description 截断）；`describe` 才返回完整说明、输入 schema 和 stdin/stdout 契约；`call` 校验输入、执行并返回有界 `summary` / `data` / `artifacts` / `run_id`；`propose` 只写草稿。没有授权、停用或未发布的工具在 `call` 时分别以 `TOOL_NOT_GRANTED`、`TOOL_DISABLED`、`TOOL_NOT_PUBLISHED` 拒绝并记录 `denied` 运行。**工具优先注入**：`_prepareWorkPacket` 把执行员工已授权工具（id、名称、风险、版本、简述）写进工作包；提示词要求匹配时优先调用，不用时说明原因，用了就把 `run_id` 写进证据。这解决“模型倾向自己动手且不知道有哪些工具”的问题，不要求员工自主创建工具。
 - **身份解析**：`TeamStore._resolveTeamToolCallerUnsafe` 在任务状态里用 `claim_token` 匹配 active work claim 的员工（`task-worker`）；否则用主 PM 会话绑定（`pm`）；否则用 `employee_chats` 中的会话绑定（`direct-chat`）。`claim_token` 与直聊绑定属于不同员工时报 `TOOL_CALLER_MISMATCH`。自主席位使用直聊绑定，PM 不占用员工直聊。
 - **执行**：`src/tool-library.mjs` 校验 schema 和输入，把源码写到系统临时目录并以 `node` 子进程执行，工作目录是项目根目录；只继承 PATH/SystemRoot/TEMP 等白名单环境变量，不继承密钥。stdout 上限 64KB、stderr 上限 8KB、超时默认 30 秒（1–300 秒可配），要求 stdout 是一个 JSON `{summary, data?, artifacts?}`。数据超过 6000 字符时只返回截断摘录，完整 stdout 留在运行记录里（面板预览前 2000 字符）。工具调用不在状态锁内执行，运行结束后再写审计。
+- **与流水线的边界**：当前工具库是单步原子能力（工具库）；多步串联、步骤间传参、审批点、失败回滚应作为上层「流水线」实现，引用这里的已发布工具。当前不把工具库改名为流水线，也不实现多步编排；等出现真实多步场景再加流水线层。
 - **安全边界**：工具库控制“员工能否调用某工具”并隔离执行环境，但不能阻止已发布脚本以 Host 用户权限读写项目目录；发布前的人工审核是核心闸门。项目凭据不要放在 agent 可读环境；需要更强边界时使用独立运行器和独立凭据。
 
 ## 7. 与 DSH 平台能力的对接
