@@ -1987,6 +1987,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-gate-head{display:flex;align-items:flex-start;gap:12px;padding:22px 22px 0;min-width:0}
 .st-gate-icon{display:grid;place-items:center;width:32px;height:32px;flex:none;border:1px solid color-mix(in srgb,var(--st-warn) 35%,var(--st-line));border-radius:10px;background:color-mix(in srgb,var(--st-warn) 12%,var(--st-card));color:var(--st-warn)}
 .st-gate-copy{display:flex;flex-direction:column;gap:6px;min-width:0}
+.st-ticket-dialog-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .st-gate-title{margin:0;font-size:17px;font-weight:600;line-height:1.35;color:var(--st-text)}
 .st-gate-text{margin:0;font-size:13px;line-height:1.6;color:var(--st-text);overflow-wrap:anywhere}
 .st-gate-meta{margin:0;font-size:12px;line-height:1.5;color:var(--st-sub)}
@@ -2406,6 +2407,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         return TICKET_TONES.includes(definition?.color) ? definition.color : 'accent'
       }
 
+      function ticketTypeTag(type, t, ticketTypes = null) {
+        return h('span', {
+          className: `st-tone-pill st-tone-pill--${ticketTypeTone(type, ticketTypes)}`,
+        }, ticketTypeText(type, t, ticketTypes))
+      }
+
       function ticketSeverityText(severity, t) {
         switch (severity) {
           case 'blocker': return t('ticketSeverityBlocker')
@@ -2605,12 +2612,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
       }
 
       function ticketMetaItems(task, t, ticketFieldDefs = [], ticketTypes = null) {
-        const items = [
-          h('span', {
-            key: 'ticket-type',
-            className: `st-tone-pill st-tone-pill--${ticketTypeTone(task.type, ticketTypes)}`,
-          }, `${t('ticketType')} · ${ticketTypeText(task.type, t, ticketTypes)}`),
-        ]
+        const items = []
         if (task.severity) items.push(h('span', { key: 'ticket-severity' }, `${t('ticketSeverity')} · ${ticketSeverityText(task.severity, t)}`))
         if (Array.isArray(task.labels) && task.labels.length > 0) {
           items.push(h('span', { key: 'ticket-labels' }, `${t('ticketLabels')} · ${task.labels.join(' / ')}`))
@@ -3215,9 +3217,6 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const metaItem = (key, label, value) => h('div', { key, className: 'st-meta-item' },
             h('span', { className: 'st-meta-label' }, label),
             h('span', { className: 'st-meta-value' }, value))
-          meta.push(metaItem('type', t('ticketType'), h('span', {
-            className: `st-tone-pill st-tone-pill--${ticketTypeTone(ticket.type, detail.ticket_types)}`,
-          }, ticketTypeText(ticket.type, t, detail.ticket_types))))
           if (allAssignees.length > 0) {
             meta.push(metaItem('assignee', t('ticketAssignee'), h('div', { className: 'st-assignee-chips' },
               ...allAssignees.map(roleId => h('span', {
@@ -3377,7 +3376,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const header = h('div', { className: 'st-gate-head' },
           h('div', { className: 'st-gate-icon' }, h(Icon, { name: 'activity', size: 18 })),
           h('div', { className: 'st-gate-copy' },
-            h('h2', { className: 'st-gate-title' }, ticket ? `${ticket.task_id} · ${ticket.title}` : t('ticketDetailTitle')),
+            h('div', { className: 'st-ticket-dialog-title' },
+              ticket ? ticketTypeTag(ticket.type, t, detail?.ticket_types ?? []) : null,
+              h('h2', { className: 'st-gate-title' }, ticket ? `${ticket.task_id} · ${ticket.title}` : t('ticketDetailTitle'))),
             h('p', { className: 'st-gate-hint' }, ticket ? (typeof statusLabel === 'function' ? statusLabel(ticket.status) : ticket.status) : '')),
           h('button', {
             type: 'button',
@@ -6086,6 +6087,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             h('div', { className: 'st-item-head' },
               h('div', { className: 'st-item-title' },
                 h('span', { className: 'st-id' }, task.id ?? '-'),
+                ticketTypeTag(task.type, t, (typeof data !== 'undefined' ? data?.ticket_types : team?.ticket_types) ?? []),
                 h('button', {
                   type: 'button',
                   className: 'st-task-title-btn',
@@ -6142,9 +6144,6 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               }
             })
           const expandedMeta = [
-            metaItem(t('ticketType'), h('span', {
-              className: `st-tone-pill st-tone-pill--${ticketTypeTone(task.type, ticketTypeDefinitions)}`,
-            }, ticketTypeText(task.type, t, ticketTypeDefinitions))),
             metaItem(t('ticketAssignee'), assignees.length > 0
               ? h('div', { className: 'st-assignee-chips' }, ...assignees.map(roleId => h('span', {
                   key: roleId,
@@ -6182,6 +6181,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   onClick: () => toggleTaskExpanded(task.id, task),
                 }, expanded ? '▾' : '▸'),
                 h('span', { className: 'st-id' }, task.id ?? '-'),
+                ticketTypeTag(task.type, t, ticketTypeDefinitions),
                 h('button', {
                   type: 'button',
                   className: 'st-task-title-btn',
@@ -9954,6 +9954,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             h('div', { className: 'st-item-head' },
               h('div', { className: 'st-item-title' },
                 h('span', { className: 'st-id' }, task.id ?? '-'),
+                ticketTypeTag(task.type, t, (typeof data !== 'undefined' ? data?.ticket_types : team?.ticket_types) ?? []),
                 h('span', {}, task.title || '-')),
               h(Badge, { tone: statusTone(task.status), dot: true }, statusLabel(task.status))),
             h('div', { className: 'st-item-meta' },
@@ -9972,6 +9973,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             h('div', { className: 'st-item-head' },
               h('div', { className: 'st-item-title' },
                 h('span', { className: 'st-id' }, task.id ?? '-'),
+                ticketTypeTag(task.type, t, (typeof data !== 'undefined' ? data?.ticket_types : team?.ticket_types) ?? []),
                 h('span', {}, task.title || '-'),
                 task.priority === 'high'
                   ? h(Badge, { tone: 'warn' }, t('priorityHigh'))

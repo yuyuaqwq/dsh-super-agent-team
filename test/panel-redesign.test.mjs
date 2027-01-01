@@ -119,6 +119,7 @@ test('version tab is a ticket-reference workbench with ticket picker and pending
   const meta = extractFunction('ticketMetaItems')
   assert.ok(meta.includes("task.version_id"))
   assert.match(meta, /className: 'st-version-tag'/)
+  assert.doesNotMatch(meta, /ticket-type|t\('ticketType'\)/)
   assert.match(source, /\.st-version-row{width:100%;min-height:52px;/)
   assert.match(source, /\.st-version-item-row\{display:flex;flex-direction:column;gap:10px;/)
   assert.match(source, /\.st-version-ticket-tags\{/)
@@ -207,7 +208,8 @@ test('ticket rows expand inline details and clicking the title opens the ticket 
   assert.match(row, /ticketAssignee/)
   assert.match(row, /ticketReporter/)
   assert.match(row, /ticketDependencies/)
-  assert.match(row, /st-tone-pill st-tone-pill--\$\{ticketTypeTone\(task\.type, ticketTypeDefinitions\)\}/)
+  assert.match(row, /ticketTypeTag\(task\.type, t, ticketTypeDefinitions\)/)
+  assert.match(row, /ticketTypeTag\(task\.type, t, ticketTypeDefinitions\),\s*\n\s*h\('button', \{\s*\n\s*type: 'button',\s*\n\s*className: 'st-task-title-btn'/)
   assert.match(row, /st-version-priority-pill st-version-priority-pill--\$\{task\.priority/)
   assert.match(row, /st-version-severity-pill st-version-severity-pill--\$\{task\.severity\}/)
   assert.match(row, /st-task-label-list/)
@@ -229,7 +231,8 @@ test('ticket creation and detail editing support multiple co-assignees', () => {
   assert.match(source, /ticketCoAssigneesHint/)
   assert.match(source, /ticketAssigneeRoles\(task\)\.includes\(taskAssigneeFilter\)/)
   assert.match(source, /st-version-priority-pill--\$\{ticket\.priority\}/)
-  assert.match(source, /st-tone-pill st-tone-pill--\$\{ticketTypeTone\(ticket\.type, detail\.ticket_types\)\}/)
+  assert.match(source, /ticketTypeTag\(ticket\.type, t, detail\?\.ticket_types \?\? \[\]\)/)
+  assert.doesNotMatch(source, /meta\.push\(metaItem\('type'/)
 })
 
 test('ticket types and select field options support theme colors', () => {
