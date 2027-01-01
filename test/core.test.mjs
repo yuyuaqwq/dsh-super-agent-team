@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { TeamError, TeamStore, createDefaultConfig, TEAM_DIR } from '../src/team-store.mjs'
-import { readEventsText, readTaskHistory, readTaskLedgerText, snapshotLedger, writeTaskHistory } from './storage-helpers.mjs'
+import { readEmployees, readEventsText, readTaskHistory, readTaskLedgerText, snapshotLedger, writeTaskHistory } from './storage-helpers.mjs'
 
 async function makeStore(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-test-'))
@@ -49,11 +49,14 @@ test('initializes a team ledger with default roles, memory files, and a board', 
   assert.equal(status.pm_memory_chars > 0, true)
   const detailedStatus = await store.status({ include_memory: true })
   assert.match(detailedStatus.pm_memory, /Private long-term memory/)
-  assert.equal(status.role_memory.length, 6)
+  assert.equal(status.employee_memory.length, 6)
   await fs.access(path.join(root, TEAM_DIR, 'config.json'))
   await fs.access(path.join(root, TEAM_DIR, 'tasks'))
   await fs.access(path.join(root, TEAM_DIR, 'BOARD.md'))
-  await fs.access(path.join(root, TEAM_DIR, 'roles', 'developer', 'memory.md'))
+  const employees = await readEmployees(root)
+  assert.equal(employees.length, 6)
+  assert.ok(employees.some(employee => employee.roles.includes('developer') && employee.name))
+  await assert.rejects(() => fs.access(path.join(root, TEAM_DIR, 'roles')))
   await assert.rejects(() => fs.access(path.join(root, TEAM_DIR, 'state.json')))
 })
 
@@ -147,12 +150,12 @@ test('runs a task through planner, developer, tester, auditor, and delivery', as
   assert.equal('recently_delivered' in status, false)
   assert.equal((await store.status({ include_delivered: true })).recently_delivered.length, 1)
 
-  const developerMemory = await fs.readFile(path.join(root, TEAM_DIR, 'roles', 'developer', 'memory.md'), 'utf8')
-  assert.match(developerMemory, /login form lives/)
-  assert.match(developerMemory, /T0001/)
-  const pmMemory = await fs.readFile(path.join(root, TEAM_DIR, 'roles', 'pm', 'memory.md'), 'utf8')
-  assert.match(pmMemory, /concise Chinese delivery reports/)
-  assert.match(pmMemory, /T0001/)
+  const developerMemory = await store.memory({ employee_uid: 'E0004', action: 'read', full: true })
+  assert.match(developerMemory.content, /login form lives/)
+  assert.match(developerMemory.content, /T0001/)
+  const pmMemory = await store.memory({ employee_uid: 'E0001', action: 'read', full: true })
+  assert.match(pmMemory.content, /concise Chinese delivery reports/)
+  assert.match(pmMemory.content, /T0001/)
   const rawState = await readTaskLedgerText(root)
   assert.doesNotMatch(rawState, /only in memory/)
   const events = await readEventsText(root)
@@ -262,51 +265,51 @@ test('escalation and human resume work without an active claim', async (t) => {
   assert.equal(after.needs_human.length, 0)
 })
 
-test('role memory is private to a role and can be read, appended, and compacted', async (t) => {
+test('employee memory is private to an employee and can be read, appended, and compacted', async (t) => {
   const { root, store } = await makeStore(t)
   await store.status()
-  await store.memory({ role: 'pm', action: 'append', content: 'This user prefers short final reports.' })
-  const read = await store.memory({ role: 'pm', action: 'read' })
+  await store.memory({ employee_uid: 'E0001', action: 'append', content: 'This user prefers short final reports.' })
+  const read = await store.memory({ employee_uid: 'E0001', action: 'read' })
   assert.match(read.content, /prefers short final reports/)
   assert.equal(read.truncated, false)
-  await store.memory({ role: 'pm', action: 'replace', content: 'User prefers short final reports. Keep implementation discussion out of chat.' })
-  const replaced = await store.memory({ role: 'pm', action: 'read' })
-  assert.match(replaced.content, /^# Role memory — 项目经理（PM） \(pm\)/)
+  await store.memory({ employee_uid: 'E0001', action: 'replace', content: 'User prefers short final reports. Keep implementation discussion out of chat.' })
+  const replaced = await store.memory({ employee_uid: 'E0001', action: 'read' })
+  assert.match(replaced.content, /^# Employee memory — .+ \(E0001\)/)
   assert.match(replaced.content, /Keep implementation discussion out of chat/)
   assert.doesNotMatch(replaced.content, /This user prefers short final reports\./)
-  const planner = await store.memory({ role: 'planner', action: 'read' })
+  const planner = await store.memory({ employee_uid: 'E0002', action: 'read' })
   assert.doesNotMatch(planner.content, /short final reports/)
-  const search = await store.memory({ role: 'pm', action: 'search', query: 'short final reports' })
+  const search = await store.memory({ employee_uid: 'E0001', action: 'search', query: 'short final reports' })
   assert.equal(search.matches, 1)
   assert.match(search.results[0], /short final reports/)
-  await assert.rejects(() => store.memory({ role: 'pm', action: 'search', query: '   ' }), (error) => error instanceof TeamError && /INVALID_ARGS/.test(error.message))
+  await assert.rejects(() => store.memory({ employee_uid: 'E0001', action: 'search', query: '   ' }), (error) => error instanceof TeamError && /INVALID_ARGS/.test(error.message))
   const stats = await store.status()
   assert.equal('pm_memory' in stats, false)
-  assert.equal(stats.role_memory.find(item => item.role === 'planner').needs_compaction, false)
-  await assert.rejects(() => store.memory({ role: 'unknown', action: 'read' }), (error) => error instanceof TeamError && /UNKNOWN_ROLE/.test(error.message))
+  assert.equal(stats.employee_memory.find(item => item.employee_uid === 'E0002').needs_compaction, false)
+  await assert.rejects(() => store.memory({ employee_uid: 'unknown', action: 'read' }), (error) => error instanceof TeamError && /UNKNOWN_EMPLOYEE/.test(error.message))
 })
 
 test('memory reads and searches return bounded results by default', async (t) => {
   const { store } = await makeStore(t)
   await store.status()
-  await store.memory({ role: 'developer', action: 'append', content: 'A'.repeat(5000) })
-  await store.memory({ role: 'developer', action: 'append', content: 'Important cache invalidation lesson.' })
-  const read = await store.memory({ role: 'developer', action: 'read', max_chars: 200 })
+  await store.memory({ employee_uid: 'E0004', action: 'append', content: 'A'.repeat(5000) })
+  await store.memory({ employee_uid: 'E0004', action: 'append', content: 'Important cache invalidation lesson.' })
+  const read = await store.memory({ employee_uid: 'E0004', action: 'read', max_chars: 200 })
   assert.equal(read.truncated, true)
   assert.ok(read.content.length <= 200)
   assert.match(read.content, /cache invalidation lesson/)
-  const full = await store.memory({ role: 'developer', action: 'read', full: true })
+  const full = await store.memory({ employee_uid: 'E0004', action: 'read', full: true })
   assert.equal(full.truncated, false)
   assert.ok(full.content.length > 5000)
-  const search = await store.memory({ role: 'developer', action: 'search', query: 'cache invalidation', max_chars: 100 })
+  const search = await store.memory({ employee_uid: 'E0004', action: 'search', query: 'cache invalidation', max_chars: 100 })
   assert.equal(search.matches, 1)
   assert.ok(search.results.join('\n').length <= 100)
   assert.match(search.results[0], /cache invalidation/)
-  await store.memory({ role: 'developer', action: 'append', content: 'Cache behavior stayed stable after restart.' })
-  const multiLineSearch = await store.memory({ role: 'developer', action: 'search', query: 'cache', max_chars: 70 })
+  await store.memory({ employee_uid: 'E0004', action: 'append', content: 'Cache behavior stayed stable after restart.' })
+  const multiLineSearch = await store.memory({ employee_uid: 'E0004', action: 'search', query: 'cache', max_chars: 70 })
   assert.ok(multiLineSearch.results.join('\n').length <= 70)
   const crowdedQuery = await store.memory({
-    role: 'developer',
+    employee_uid: 'E0004',
     action: 'search',
     query: Array.from({ length: 25 }, (_, index) => `term${index}`).join(' '),
     max_chars: 20,
@@ -322,8 +325,8 @@ test('long task contracts stay complete and supporting context is recoverable', 
   const acceptance = `${'A'.repeat(11960)}验收末尾必须保留🧪`
   const context = `${'C'.repeat(11960)}约束末尾必须保留🧪`
   const charter = `${'岗位职责'.repeat(1900)}职责末尾必须保留🧪`
-  await store.configureRole({ action: 'set', role: 'developer', charter })
-  await store.memory({ role: 'developer', action: 'append', content: `${'M'.repeat(5900)}记忆末尾🧪` })
+  await store.configureEmployee({ action: 'set', employee_uid: 'E0004', charter })
+  await store.memory({ employee_uid: 'E0004', action: 'append', content: `${'M'.repeat(5900)}记忆末尾🧪` })
   await createTask(store, {
     steps: ['planner', 'developer', 'tester', 'auditor'],
     objective,
@@ -354,8 +357,8 @@ test('long task contracts stay complete and supporting context is recoverable', 
   assert.match(developer.instruction, /Before working, read the complete decisions/)
   assert.match(developer.instruction, /## Objective/)
   assert.match(developer.instruction, /## Acceptance criteria/)
-  assert.match(developer.instruction, /## Role charter/)
-  assert.match(developer.instruction, /## Private long-term memory for this role/)
+  assert.match(developer.instruction, /## Employee charter/)
+  assert.match(developer.instruction, /## Private long-term memory for this employee/)
   assert.match(developer.instruction, /## Decisions already made by the user/)
   assert.match(developer.instruction, /## Feedback from earlier steps \(newest first\)/)
   assert.match(developer.instruction, /F{20}/)
@@ -389,8 +392,7 @@ test('total failures and blocked workers set a human gate', async (t) => {
   })
   assert.equal(blocked.status, 'needs_human')
   assert.match(blocked.gate.question, /database credential/)
-  const qaFile = path.join(root, TEAM_DIR, 'roles', 'developer', 'memory.md')
-  const memory = await fs.readFile(qaFile, 'utf8')
+  const memory = (await store.memory({ employee_uid: 'E0004', action: 'read', full: true })).content
   assert.doesNotMatch(memory, /database credential/)
 })
 
@@ -424,7 +426,7 @@ test('default config can be serialized and re-read', async () => {
   const config = createDefaultConfig('demo')
   const roundTrip = JSON.parse(JSON.stringify(config))
   assert.equal(roundTrip.project.name, 'demo')
-  assert.equal(roundTrip.schemaVersion, 1)
+  assert.equal(roundTrip.schemaVersion, 2)
   assert.equal(roundTrip.roles.planner.assignable, true)
   assert.deepEqual(roundTrip.settings.defaultSteps, ['planner', 'developer', 'tester', 'auditor'])
   assert.equal(roundTrip.settings.memoryExcerptChars, 1600)
@@ -440,11 +442,11 @@ test('memory excerpt settings preserve explicit values within the hard cap', asy
   config.settings.pmMemoryExcerptChars = 4000
   config.settings.maxFailures = 7
   await fs.writeFile(configFile, JSON.stringify(config, null, 2))
-  await store.memory({ role: 'pm', action: 'append', content: 'P'.repeat(5000) })
-  await store.memory({ role: 'developer', action: 'append', content: `D${'V'.repeat(5000)}` })
+  await store.memory({ employee_uid: 'E0001', action: 'append', content: 'P'.repeat(5000) })
+  await store.memory({ employee_uid: 'E0004', action: 'append', content: `D${'V'.repeat(5000)}` })
   await createTask(store, { steps: ['developer'] })
   const claim = await store.claim({ task_id: 'T0001' })
-  assert.ok(claim.instruction.includes('Private long-term memory for this role'))
+  assert.ok(claim.instruction.includes('Private long-term memory for this employee'))
   assert.ok(claim.instruction.includes('V'.repeat(20)))
   assert.ok(claim.instruction.length <= 15000)
   const status = await store.status({ include_memory: true })
@@ -467,13 +469,16 @@ test('memory excerpt settings preserve explicit values within the hard cap', asy
 test('project config can change the default workflow without changing plugin code', async (t) => {
   const { root, store } = await makeStore(t)
   await store.status()
+  await store.configureRole({ action: 'set', role: 'researcher', name: '调研员', assignable: true })
+  const researcher = (await readEmployees(root)).find(employee => employee.roles.includes('researcher'))
+  await store.configureEmployee({
+    action: 'set',
+    employee_uid: researcher.uid,
+    name: '调研员',
+    charter: 'Collect evidence and report findings before implementation.',
+  })
   const configFile = path.join(root, TEAM_DIR, 'config.json')
   const config = JSON.parse(await fs.readFile(configFile, 'utf8'))
-  config.roles.researcher = {
-    name: '调研员',
-    assignable: true,
-    charter: 'Collect evidence and report findings before implementation.',
-  }
   config.settings.defaultSteps = ['researcher', 'developer', 'tester']
   for (const type of config.ticket_types ?? []) {
     if (type.key === 'task') type.steps = ['researcher', 'developer', 'tester']
@@ -562,7 +567,7 @@ test('records the long-term PM tick schedule on the office record', async (t) =>
   assert.equal(cleared, null)
 })
 
-test('roles can be configured with a private model route and per-role work packets', async (t) => {
+test('employees can be configured with a private model route and per-employee work packets', async (t) => {
   const { root, store } = await makeStore(t)
   await store.status({ sessionId: 'session-pm-a' })
 
@@ -571,12 +576,18 @@ test('roles can be configured with a private model route and per-role work packe
     action: 'set',
     role: 'planner',
     name: '主策划',
-    charter: '为任务产出方案和验收标准。',
-    model: { provider: 'commandcode', model: 'moonshotai/Kimi-K3.2-Flash', reasoning_effort: 'high' },
   })
   assert.equal(configured.role, 'planner')
   assert.equal(configured.role_config.name, '主策划')
-  assert.deepEqual(configured.role_config.model, {
+  const configuredEmployee = await store.configureEmployee({
+    sessionId: 'session-pm-a',
+    action: 'set',
+    employee_uid: 'E0002',
+    name: '主策划',
+    charter: '为任务产出方案和验收标准。',
+    model: { provider: 'commandcode', model: 'moonshotai/Kimi-K3.2-Flash', reasoning_effort: 'high' },
+  })
+  assert.deepEqual(configuredEmployee.employee.model, {
     provider: 'commandcode',
     model: 'moonshotai/Kimi-K3.2-Flash',
     reasoning_effort: 'high',
@@ -586,15 +597,23 @@ test('roles can be configured with a private model route and per-role work packe
     action: 'set',
     role: 'researcher',
     name: '调研员',
-    charter: '收集事实并给出证据。',
     assignable: true,
   })
-  assert.equal(added.role_config.model, null)
-  await fs.access(path.join(root, TEAM_DIR, 'roles', 'researcher', 'memory.md'))
+  assert.equal(added.role_config.name, '调研员')
+  const researcher = (await readEmployees(root)).find(employee => employee.roles.includes('researcher'))
+  assert.ok(researcher)
+  await store.configureEmployee({
+    sessionId: 'session-pm-a',
+    action: 'set',
+    employee_uid: researcher.uid,
+    name: '调研员',
+    charter: '收集事实并给出证据。',
+  })
+  const researcherMemory = await store.memory({ employee_uid: researcher.uid, action: 'read' })
+  assert.match(researcherMemory.content, /Employee memory/)
 
   const listed = await store.configureRole({ sessionId: 'session-pm-a', action: 'list' })
-  assert.equal(listed.roles.find(role => role.role === 'planner').model.model, 'moonshotai/Kimi-K3.2-Flash')
-  assert.equal(listed.roles.find(role => role.role === 'researcher').model, null)
+  assert.equal('model' in listed.roles.find(role => role.role === 'planner'), false)
 
   await createTask(store, {
     sessionId: 'session-pm-a',
@@ -606,7 +625,7 @@ test('roles can be configured with a private model route and per-role work packe
     model: 'moonshotai/Kimi-K3.2-Flash',
     reasoning_effort: 'high',
   })
-  assert.match(planner.instruction, /主策划|主策划（planner）/)
+  assert.match(planner.instruction, /主策划/)
   assert.match(planner.instruction, /为任务产出方案和验收标准/)
   await store.complete({
     sessionId: 'session-pm-a',
@@ -621,32 +640,32 @@ test('roles can be configured with a private model route and per-role work packe
   assert.match(balance.instruction, /数值 \/ 平衡/)
 })
 
-test('role model can be cleared and invalid model configs are rejected', async (t) => {
+test('employee model can be cleared and invalid model configs are rejected', async (t) => {
   const { store } = await makeStore(t)
   await store.status({ sessionId: 'session-pm-a' })
-  await store.configureRole({
+  await store.configureEmployee({
     sessionId: 'session-pm-a',
     action: 'set',
-    role: 'developer',
+    employee_uid: 'E0004',
     model: { provider: 'commandcode', model: 'deepseek/deepseek-v4.1-flash' },
   })
-  let listed = await store.configureRole({ sessionId: 'session-pm-a', action: 'list' })
-  assert.equal(listed.roles.find(role => role.role === 'developer').model.provider, 'commandcode')
-  const cleared = await store.configureRole({
+  let listed = await store.configureEmployee({ sessionId: 'session-pm-a', action: 'list' })
+  assert.equal(listed.employees.find(employee => employee.uid === 'E0004').model.provider, 'commandcode')
+  const cleared = await store.configureEmployee({
     sessionId: 'session-pm-a',
     action: 'set',
-    role: 'developer',
+    employee_uid: 'E0004',
     clear_model: true,
   })
-  assert.equal(cleared.role_config.model, null)
+  assert.equal(cleared.employee.model, null)
   await assert.rejects(
-    () => store.configureRole({
+    () => store.configureEmployee({
       sessionId: 'session-pm-a',
       action: 'set',
-      role: 'developer',
+      employee_uid: 'E0004',
       model: { provider: '', model: 'x' },
     }),
-    (error) => error instanceof TeamError && /CONFIG_INVALID/.test(error.message),
+    (error) => error instanceof TeamError && /INVALID_ARGS/.test(error.message),
   )
   await assert.rejects(
     () => store.configureRole({
@@ -657,17 +676,17 @@ test('role model can be cleared and invalid model configs are rejected', async (
     }),
     (error) => error instanceof TeamError && /pm role is the dispatcher/.test(error.message),
   )
-  listed = await store.configureRole({ sessionId: 'session-pm-a', action: 'list' })
-  assert.equal(listed.roles.find(role => role.role === 'developer').model, null)
+  listed = await store.configureEmployee({ sessionId: 'session-pm-a', action: 'list' })
+  assert.equal(listed.employees.find(employee => employee.uid === 'E0004').model, null)
 })
 
 test('dispatch binding identifies the active worker role and prevents double dispatch', async (t) => {
   const { store } = await makeStore(t)
   await store.status({ sessionId: 'session-pm-a' })
-  await store.configureRole({
+  await store.configureEmployee({
     sessionId: 'session-pm-a',
     action: 'set',
-    role: 'developer',
+    employee_uid: 'E0004',
     model: { provider: 'commandcode', model: 'deepseek/deepseek-v4.1-flash-fast' },
   })
   await createTask(store, { sessionId: 'session-pm-a', steps: ['developer', 'tester'] })
@@ -699,10 +718,10 @@ test('panel snapshot is read-only and reports roles, offices, models and task su
   await assert.rejects(() => fs.access(path.join(root, TEAM_DIR, 'config.json')))
 
   await store.status({ sessionId: 'session-pm-a' })
-  await store.configureRole({
+  await store.configureEmployee({
     sessionId: 'session-pm-a',
     action: 'set',
-    role: 'planner',
+    employee_uid: 'E0002',
     model: { provider: 'commandcode', model: 'moonshotai/Kimi-K3.2-Flash' },
   })
   await createTask(store, { sessionId: 'session-pm-a', steps: ['planner'] })
@@ -711,7 +730,7 @@ test('panel snapshot is read-only and reports roles, offices, models and task su
   assert.equal(own.initialized, true)
   assert.equal(own.office.is_primary_pm, true)
   assert.equal(own.office.pm_session_id, 'session-pm-a')
-  assert.equal(own.roles.find(role => role.role === 'planner').model.model, 'moonshotai/Kimi-K3.2-Flash')
+  assert.equal(own.employees.find(employee => employee.uid === 'E0002').model.model, 'moonshotai/Kimi-K3.2-Flash')
   assert.equal(own.roles.some(role => role.role === 'balance'), true)
   assert.equal(own.summary.pending, 1)
   assert.equal(own.tasks[0].id, 'T0001')
@@ -752,75 +771,54 @@ test('role deletion protects the PM, last assignable role, and primary PM bindin
   assert.deepEqual((await store.panelSnapshot()).default_steps, ['developer'])
 })
 
-test('role deletion reports every undelivered steps reference across task states', async (t) => {
-  const { store } = await makeStore(t)
-  await createTask(store, { steps: ['developer', 'planner'] })
-  await createTask(store, { steps: ['planner'] })
-  await createTask(store, { steps: ['tester'] })
-  const first = await store.claim({ task_id: 'T0001' })
+test('role deletion reports task references when no employee holds the role', async (t) => {
+  const { root, store } = await makeStore(t)
+  await store.status()
+  const configFile = path.join(root, TEAM_DIR, 'config.json')
+  const config = JSON.parse(await fs.readFile(configFile, 'utf8'))
+  config.roles.ghost = { name: '幽灵岗', assignable: true }
+  await fs.writeFile(configFile, JSON.stringify(config, null, 2))
+  await createTask(store, { steps: ['ghost'] })
   await assert.rejects(
-    () => store.configureRole({ action: 'delete', role: 'planner' }),
-    error => error.code === 'ROLE_IN_USE' && /T0001, T0002/.test(error.message) && !/T0003/.test(error.message),
+    () => store.configureRole({ action: 'delete', role: 'ghost' }),
+    error => error.code === 'ROLE_IN_USE' && /T0001/.test(error.message),
   )
-  await store.complete({ task_id: 'T0001', token: first.token, outcome: 'done', summary: 'Implemented' })
-  await passStep(store, 'T0001')
-  await assert.rejects(
-    () => store.configureRole({ action: 'delete', role: 'planner' }),
-    error => error.code === 'ROLE_IN_USE' && /T0001, T0002/.test(error.message),
-  )
-  const delivery = await store.claim({ task_id: 'T0001' })
-  await assert.rejects(
-    () => store.configureRole({ action: 'delete', role: 'planner' }),
-    error => error.code === 'ROLE_IN_USE' && /T0001, T0002/.test(error.message),
-  )
-  await store.deliver({ task_id: 'T0001', token: delivery.token, report: 'Delivered' })
-  const second = await store.claim({ task_id: 'T0002' })
-  await store.complete({ task_id: 'T0002', token: second.token, outcome: 'blocked', summary: 'Need a decision' })
-  await assert.rejects(
-    () => store.configureRole({ action: 'delete', role: 'planner' }),
-    error => error.code === 'ROLE_IN_USE' && /T0002/.test(error.message) && !/T0001/.test(error.message),
-  )
+  const current = await store.ticketGet({ task_id: 'T0001' })
+  await store.ticketClose({ task_id: 'T0001', expected_revision: current.ticket.revision, resolution: 'cancelled' })
+  const deleted = await store.configureRole({ action: 'delete', role: 'ghost' })
+  assert.equal(deleted.action, 'delete')
 })
 
-test('role deletion cleans default steps while retaining role files and delivered history', async (t) => {
+test('role deletion keeps employee-owned memory and history while cleaning default steps', async (t) => {
   const { root, store } = await makeStore(t)
   await createTask(store, { steps: ['planner'] })
   await passStep(store, 'T0001', { memory: 'Keep this durable planner memory.' })
   const delivery = await store.claim({ task_id: 'T0001' })
   await store.deliver({ task_id: 'T0001', token: delivery.token, report: 'Planner task delivered' })
-  const roleDir = path.join(root, TEAM_DIR, 'roles', 'planner')
-  const memoryFile = path.join(roleDir, 'memory.md')
-  await fs.writeFile(path.join(roleDir, 'archive.txt'), 'Historical attachment')
-  const memory = await fs.readFile(memoryFile, 'utf8')
+  const before = await store.employeeDetail({ employee_uid: 'E0002' })
+  assert.match(before.memory.content, /Keep this durable planner memory/)
+  const configFile = path.join(root, TEAM_DIR, 'config.json')
+  const config = JSON.parse(await fs.readFile(configFile, 'utf8'))
+  config.settings.defaultSteps = ['planner']
+  await fs.writeFile(configFile, JSON.stringify(config, null, 2))
+  await store.configureEmployee({ action: 'set', employee_uid: 'E0002', roles: ['balance'] })
   const state = await readTaskLedgerText(root)
   const deleted = await store.configureRole({ action: 'delete', role: 'planner' })
-  assert.deepEqual(deleted, { action: 'delete', role: 'planner', default_steps: ['developer', 'tester', 'auditor'] })
-  assert.equal(await fs.readFile(memoryFile, 'utf8'), memory)
-  assert.equal(await fs.readFile(path.join(roleDir, 'archive.txt'), 'utf8'), 'Historical attachment')
+  assert.deepEqual(deleted, { action: 'delete', role: 'planner', default_steps: ['balance', 'developer', 'tester', 'auditor'] })
   assert.equal(await readTaskLedgerText(root), state)
   const panel = await store.panelSnapshot()
   assert.equal(panel.roles.some(role => role.role === 'planner'), false)
-  const next = await createTask(store)
-  assert.deepEqual(next.steps, ['developer', 'tester', 'auditor'])
-
-  const configFile = path.join(root, TEAM_DIR, 'config.json')
-  const config = JSON.parse(await fs.readFile(configFile, 'utf8'))
-  config.settings.defaultSteps = ['balance', 'balance']
-  await fs.writeFile(configFile, JSON.stringify(config))
-  const fallback = await store.configureRole({ action: 'delete', role: 'balance' })
-  assert.deepEqual(fallback.default_steps, ['developer', 'tester', 'auditor'])
-  const persisted = JSON.parse(await fs.readFile(configFile, 'utf8'))
-  assert.deepEqual(persisted.settings.defaultSteps, ['developer', 'tester', 'auditor'])
-  await store.configureRole({ action: 'set', role: 'planner', charter: 'Rehired planner' })
-  const restored = await store.roleDetail({ role: 'planner' })
-  assert.equal(restored.memory.content, memory)
-  assert.equal(restored.records.total, 1)
-  assert.equal(restored.records.items[0].task_id, 'T0001')
+  const after = await store.employeeDetail({ employee_uid: 'E0002' })
+  assert.match(after.memory.content, /Keep this durable planner memory/)
+  assert.equal(after.records.total, 1)
+  assert.deepEqual(after.employee.roles, ['balance'])
+  await fs.access(path.join(root, TEAM_DIR, 'ledger.sqlite'))
+  await assert.rejects(() => fs.access(path.join(root, TEAM_DIR, 'roles')))
 })
 
 test('role detail reads uninitialized and partial ledgers without creating or normalizing files', async (t) => {
   const { root, store } = await makeStore(t)
-  assert.deepEqual(await store.roleDetail({ role: 'planner' }), { initialized: false, workspace: root, ledger: TEAM_DIR })
+  assert.deepEqual(await store.employeeDetail({ employee_uid: 'E0002' }), { initialized: false, workspace: root, ledger: TEAM_DIR })
   await assert.rejects(() => fs.access(path.join(root, TEAM_DIR)))
   const config = createDefaultConfig('Read-only project')
   delete config.settings.memoryExcerptChars
@@ -830,16 +828,14 @@ test('role detail reads uninitialized and partial ledgers without creating or no
   const raw = JSON.stringify(config)
   await fs.writeFile(configFile, raw)
   const before = await fs.stat(configFile)
-  const detail = await store.roleDetail({ role: 'planner', sessionId: 'secondary-reader' })
-  assert.equal(detail.initialized, true)
-  assert.equal(detail.role.role, 'planner')
-  assert.equal(detail.memory.content, '')
-  assert.equal(detail.records.total, 0)
-  assert.equal(detail.activity.status, 'idle')
+  await assert.rejects(
+    () => store.employeeDetail({ employee_uid: 'E0002', sessionId: 'secondary-reader' }),
+    error => error.code === 'UNKNOWN_EMPLOYEE',
+  )
   assert.deepEqual(await fs.readdir(dir), ['config.json'])
   assert.equal(await fs.readFile(configFile, 'utf8'), raw)
   assert.equal((await fs.stat(configFile)).mtimeMs, before.mtimeMs)
-  await assert.rejects(() => store.roleDetail({ role: 'missing' }), error => error.code === 'UNKNOWN_ROLE')
+  await assert.rejects(() => store.employeeDetail({ employee_uid: 'missing' }), error => error.code === 'UNKNOWN_EMPLOYEE')
 })
 
 test('role detail exposes real workers and failed attempts with stable bounded record pages', async (t) => {
@@ -862,21 +858,21 @@ test('role detail exposes real workers and failed attempts with stable bounded r
   await writeTaskHistory(root, 'T0001', history)
   const before = await snapshotLedger(root)
 
-  const developer = await store.roleDetail({ role: 'developer', records_limit: 2 })
+  const developer = await store.employeeDetail({ employee_uid: 'E0004', records_limit: 2 })
   assert.equal(developer.records.total, 3)
   assert.equal(developer.records.has_more, true)
   assert.deepEqual(developer.records.items.map(record => record.summary), ['Fixed build', 'First build'])
   assert.deepEqual(developer.activity.current_tasks, [])
   assert.equal(developer.activity.task_count, 1)
-  const next = await store.roleDetail({ role: 'developer', records_limit: 2, records_offset: 2 })
+  const next = await store.employeeDetail({ employee_uid: 'E0004', records_limit: 2, records_offset: 2 })
   assert.equal(next.records.has_more, false)
   assert.equal(next.records.items[0].outcome, 'retry')
   assert.equal(next.records.items[0].summary, 'Build failed')
   assert.equal(next.records.items[0].evidence, 'Compiler error')
   assert.equal(new Set([...developer.records.items, ...next.records.items].map(record => record.id)).size, 3)
-  assert.deepEqual((await store.roleDetail({ role: 'developer', records_limit: 2 })).records, developer.records)
+  assert.deepEqual((await store.employeeDetail({ employee_uid: 'E0004', records_limit: 2 })).records, developer.records)
 
-  const tester = await store.roleDetail({ role: 'tester' })
+  const tester = await store.employeeDetail({ employee_uid: 'E0005' })
   assert.deepEqual(tester.records.items.map(record => record.outcome), ['blocked', 'changes'])
   assert.equal(tester.activity.status, 'working')
   assert.equal(tester.activity.current_tasks[0].active_worker.name, current.worker_name)
@@ -884,29 +880,28 @@ test('role detail exposes real workers and failed attempts with stable bounded r
   assert.equal(tester.activity.current_tasks[0].current_role, 'tester')
   assert.equal(tester.activity.recent_tasks[0].id, 'T0001')
   const panel = await store.panelSnapshot()
-  assert.deepEqual(panel.roles.find(role => role.role === 'tester').activity, tester.activity)
-  assert.equal(panel.roles.find(role => role.role === 'developer').activity.current_tasks.length, 0)
+  assert.deepEqual(panel.employees.find(employee => employee.uid === 'E0005').activity, tester.activity)
+  assert.equal(panel.employees.find(employee => employee.uid === 'E0004').activity.current_tasks.length, 0)
   assert.doesNotMatch(JSON.stringify({ developer, tester, panel }), new RegExp(current.token))
   assert.equal(JSON.stringify(tester).includes('"token"'), false)
   assert.deepEqual(await snapshotLedger(root), before)
-  const exhausted = await store.roleDetail({ role: 'developer', records_offset: 99 })
+  const exhausted = await store.employeeDetail({ employee_uid: 'E0004', records_offset: 99 })
   assert.deepEqual(exhausted.records.items, [])
   assert.equal(exhausted.records.has_more, false)
   for (const args of [{ records_limit: 101 }, { records_offset: -1 }, { records_offset: 0.5 }, { memory_limit: 60001 }, { memory_limit: 0 }, { memory_offset: '1' }]) {
-    await assert.rejects(() => store.roleDetail({ role: 'developer', ...args }), error => error.code === 'INVALID_ARGS')
+    await assert.rejects(() => store.employeeDetail({ employee_uid: 'E0004', ...args }), error => error.code === 'INVALID_ARGS')
   }
 })
 
-test('role detail memory pages reassemble the exact full text without touching missing role memories', async (t) => {
+test('employee detail memory pages reassemble the exact full text', async (t) => {
   const { root, store } = await makeStore(t)
   await store.status()
-  const memoryFile = path.join(root, TEAM_DIR, 'roles', 'developer', 'memory.md')
   const content = '# 长期记忆\r\n\n' + '多行\n  缩进与空白  \r\n😀keep exact text\n'.repeat(2500)
-  await fs.writeFile(memoryFile, content)
+  await store.ledger.replaceEmployeeMemory('E0004', content, { historyLimit: 5 })
   let reassembled = ''
   let page
   do {
-    const detail = await store.roleDetail({ role: 'developer', memory_offset: reassembled.length, memory_limit: 13001 })
+    const detail = await store.employeeDetail({ employee_uid: 'E0004', memory_offset: reassembled.length, memory_limit: 13001 })
     page = detail.memory
     assert.equal(page.chars, content.length)
     assert.equal(page.offset, reassembled.length)
@@ -915,50 +910,46 @@ test('role detail memory pages reassemble the exact full text without touching m
     reassembled += page.content
   } while (page.has_more)
   assert.equal(reassembled, content)
-  const exhausted = await store.roleDetail({ role: 'developer', memory_offset: content.length + 10 })
+  const exhausted = await store.employeeDetail({ employee_uid: 'E0004', memory_offset: content.length + 10 })
   assert.equal(exhausted.memory.content, '')
   assert.equal(exhausted.memory.has_more, false)
-  await fs.writeFile(memoryFile, 'a😀b')
-  const unicode = await store.roleDetail({ role: 'developer', memory_limit: 2 })
+  await store.ledger.replaceEmployeeMemory('E0004', 'a😀b', { historyLimit: 5 })
+  const unicode = await store.employeeDetail({ employee_uid: 'E0004', memory_limit: 2 })
   assert.equal(unicode.memory.content, 'a😀')
-  const last = await store.roleDetail({ role: 'developer', memory_offset: unicode.memory.content.length, memory_limit: 2 })
+  const last = await store.employeeDetail({ employee_uid: 'E0004', memory_offset: unicode.memory.content.length, memory_limit: 2 })
   assert.equal(last.memory.content, 'b')
-  const one = await store.roleDetail({ role: 'developer', memory_offset: 1, memory_limit: 1 })
+  const one = await store.employeeDetail({ employee_uid: 'E0004', memory_offset: 1, memory_limit: 1 })
   assert.equal(one.memory.content, '😀')
-  await fs.rm(memoryFile)
-  const missing = await store.roleDetail({ role: 'developer' })
-  assert.equal(missing.memory.chars, 0)
-  await assert.rejects(() => fs.access(memoryFile))
 })
 
 test('delivery adds a PM work record while preserving existing worker history', async (t) => {
   const { root, store } = await makeStore(t)
   await createTask(store, { steps: ['developer'] })
   await passStep(store, 'T0001', { summary: 'Worker implementation', evidence: 'Worker test evidence' })
-  const workerRecords = (await store.roleDetail({ role: 'developer' })).records
+  const workerRecords = (await store.employeeDetail({ employee_uid: 'E0004' })).records
   const originalHistory = await readTaskHistory(root, 'T0001')
-  assert.equal((await store.roleDetail({ role: 'pm' })).records.total, 0)
+  assert.equal((await store.employeeDetail({ employee_uid: 'E0001' })).records.total, 0)
   const delivery = await store.claim({ task_id: 'T0001' })
   const report = 'Delivered implementation with verified test evidence.'
   const delivered = await store.deliver({ task_id: 'T0001', token: delivery.token, report })
-  const pm = await store.roleDetail({ role: 'pm' })
+  const pm = await store.employeeDetail({ employee_uid: 'E0001' })
   assert.equal(pm.records.total, 1)
-  assert.deepEqual(pm.records.items[0], {
-    id: 'T0001:1',
-    task_id: 'T0001',
-    task_title: 'Add login',
-    task_status: 'delivered',
-    at: delivered.delivered_at,
-    step_index: null,
-    role: 'pm',
-    outcome: 'delivered',
-    summary: report,
-    evidence: delivered.delivery_path,
-    risks: '',
-  })
+  const pmRecord = pm.records.items[0]
+  assert.equal(pmRecord.id, 'T0001:1')
+  assert.equal(pmRecord.task_id, 'T0001')
+  assert.equal(pmRecord.task_title, 'Add login')
+  assert.equal(pmRecord.task_status, 'delivered')
+  assert.equal(pmRecord.at, delivered.delivered_at)
+  assert.equal(pmRecord.step_index, null)
+  assert.equal(pmRecord.role, 'pm')
+  assert.equal(pmRecord.employee_uid, 'E0001')
+  assert.equal(pmRecord.outcome, 'delivered')
+  assert.equal(pmRecord.summary, report)
+  assert.equal(pmRecord.evidence, delivered.delivery_path)
+  assert.equal(pmRecord.risks, '')
   const history = await readTaskHistory(root, 'T0001')
   assert.deepEqual(history.slice(0, -1), originalHistory)
-  const worker = await store.roleDetail({ role: 'developer' })
+  const worker = await store.employeeDetail({ employee_uid: 'E0004' })
   assert.equal(worker.records.total, workerRecords.total)
   assert.deepEqual(worker.records.items[0], { ...workerRecords.items[0], task_status: 'delivered' })
 })

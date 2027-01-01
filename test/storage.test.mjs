@@ -116,27 +116,26 @@ test('task revisions enforce compare-and-set and task_update edits metadata safe
   )
 })
 
-test('role chat and memory indexes are updated and memory replacement keeps bounded versions', async (t) => {
+test('employee chat and memory indexes are updated and memory replacement keeps bounded versions', async (t) => {
   const { root, store } = await makeStore(t)
   await store.status({ sessionId: 'pm-session' })
-  await store.bindRoleChat({ role: 'developer', sessionId: 'chat-dev' })
-  assert.deepEqual((await store.roleSessionIndex()).developer, ['chat-dev'])
-  const sessions = JSON.parse(await fs.readFile(path.join(root, '.super-team', 'index', 'role-sessions.json'), 'utf8'))
-  assert.deepEqual(sessions.roles.developer, ['chat-dev'])
+  await store.bindEmployeeChat({ employee_uid: 'E0004', sessionId: 'chat-dev' })
+  assert.deepEqual((await store.employeeSessionIndex()).E0004, ['chat-dev'])
+  assert.equal((await store.ledger.readEmployeeChat('E0004')).sessionId, 'chat-dev')
 
   for (let index = 1; index <= 7; index += 1) {
     await store.memory({
       sessionId: 'pm-session',
-      role: 'developer',
+      employee_uid: 'E0004',
       action: 'replace',
       content: `version ${index}`,
     })
   }
-  const versions = await fs.readdir(path.join(root, '.super-team', 'roles', 'developer', 'memory-history'))
+  const versions = await store.ledger.readEmployeeMemoryHistory('E0004')
   assert.equal(versions.length, 5)
-  const memory = await store.memory({ role: 'developer', action: 'read', full: true })
+  const memory = await store.memory({ employee_uid: 'E0004', action: 'read', full: true })
   assert.match(memory.content, /version 7/)
-  const organized = await store.roleMemoryOrganizedSince({ role: 'developer', since: '1970-01-01T00:00:00.000Z' })
+  const organized = await store.employeeMemoryOrganizedSince({ employee_uid: 'E0004', since: '1970-01-01T00:00:00.000Z' })
   assert.equal(organized, true)
 })
 
@@ -246,7 +245,7 @@ test('legacy migration backs up v1 files, splits events and externalizes integra
 
   const failure = await readTask(root, 'T0001')
   assert.equal((await readTaskMeta(root, 'T0001')).schemaVersion, 3)
-  assert.equal((await readTaskMeta(root, 'T0001')).revision, 1)
+  assert.equal((await readTaskMeta(root, 'T0001')).revision, 2)
   assert.equal(failure.integrationFailures[0].output, undefined)
   assert.match(failure.integrationFailures[0].output_path, /artifacts\/integration-failure-/)
   const failureOutput = await fs.readFile(path.join(root, failure.integrationFailures[0].output_path), 'utf8')
@@ -261,10 +260,11 @@ test('legacy migration backs up v1 files, splits events and externalizes integra
 
   const events = await readEvents(root)
   assert.equal(events.length, 3)
-  const sessions = JSON.parse(await fs.readFile(path.join(teamDir, 'index', 'role-sessions.json'), 'utf8'))
-  assert.ok(sessions.roles.developer.includes('legacy-chat'))
-  const organized = JSON.parse(await fs.readFile(path.join(teamDir, 'index', 'memory-organized.json'), 'utf8'))
-  assert.equal(organized.roles.developer.chars, 20)
+  const migratedStore = new TeamStore(root)
+  const sessions = await migratedStore.employeeSessionIndex()
+  assert.ok(sessions.E0004.includes('legacy-chat'))
+  const organizedMemory = await migratedStore.ledger.readEmployeeMemory('E0004')
+  assert.equal(organizedMemory.organizedChars, 20)
   assert.equal((await migrateProjectToSqlite(root)).already_migrated, true)
 })
 
@@ -315,7 +315,7 @@ test('v2 task files upgrade cleanly to the revisioned v3 schema', async (t) => {
   await fs.access(path.join(root, upgraded.backup, 'tasks', 'T0001', 'task.json'))
   const meta = await readTaskMeta(root, 'T0001')
   assert.equal(meta.schemaVersion, 3)
-  assert.equal(meta.revision, 1)
+  assert.equal(meta.revision, 2)
   assert.equal((await new TeamStore(root).panelSnapshot({})).tasks.length, 1)
   assert.equal((await migrateProjectToSqlite(root)).already_migrated, true)
 })

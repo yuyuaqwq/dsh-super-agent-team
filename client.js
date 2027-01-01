@@ -50,7 +50,34 @@ window.__ModuleLoader__.load({
       primaryPm: '主 PM 会话',
       currentSession: '当前会话',
       preset: '预设',
-      roles: '岗位与模型',
+      roles: '岗位与员工',
+      employees: '员工',
+      employee: '员工',
+      addEmployee: '新增员工',
+      newEmployeeTitle: '新增员工',
+      editEmployeeTitle: '编辑员工',
+      employeeUid: '员工 UID',
+      employeeUidAuto: '创建后自动分配',
+      employeeUidHelp: 'UID 全局唯一且永不复用，改名或换岗位都不变。',
+      employeeNameHelp: '姓名在团队内唯一（忽略大小写和首尾空格）。',
+      employeeRoles: '所属岗位（可多选）',
+      employeeRolesHelp: '同一员工可以跨岗位；流程步骤仍按岗位能力寻找员工。',
+      employeeEnabled: '启用状态',
+      employeeEnabledHelp: '启用后可以领取任务与开启直聊',
+      employeePrimaryPmHelp: '主 PM 员工必须先选择其他主 PM 才能停用。',
+      employeeNoRoles: '未分配岗位',
+      employeeDisabled: '已停用',
+      employeeCount: '名员工',
+      noEmployees: '该岗位还没有员工。',
+      employeeRosterHint: '岗位只代表能力与分组；员工才拥有 UID、姓名、职责、模型、唤醒、记忆、直聊和收件箱。',
+      employeeNameInUse: '这个员工姓名已经被使用，请换一个名字。',
+      employeeRolesRequired: '请至少选择一个岗位。',
+      employeeProfile: '员工档案',
+      employeeInbox: '收件箱',
+      employeeInboxEmpty: '没有留言。',
+      employeePendingMessages: '条未读留言',
+      read: '已读',
+      unread: '未读',
       role: '岗位',
       name: '名称',
       charter: '职责与边界',
@@ -66,6 +93,11 @@ window.__ModuleLoader__.load({
       newRoleTitle: '新增岗位',
       editRoleTitle: '编辑岗位',
       roleIdLocked: '创建后不可修改',
+      roleManageTitle: '岗位管理',
+      roleManageHint: '岗位只是能力标签与分组；职责、模型、唤醒、记忆、直聊和收件箱都在员工上配置。删除岗位前须先把持有它的员工改到其他岗位，并确保没有未交付任务引用它。',
+      roleSaved: '岗位已保存。',
+      rolePmExists: 'pm 岗位已存在，不能重复创建。',
+      requiredRoleName: '请填写岗位名称。',
       save: '保存',
       saving: '保存中…',
       deleting: '正在删除…',
@@ -82,7 +114,7 @@ window.__ModuleLoader__.load({
       modelSet: '指定模型',
       saveHint: '模型只影响之后领取/启动的 worker；已经在运行的不变。model 必须是 DSH Models 中已配置可用的路由。',
       noRoles: '暂无岗位',
-      teamIntro: '管理岗位职责与模型路由；下方显示默认流程。',
+      teamIntro: '管理员工名册；岗位只表示能力与分组，下方显示默认流程。',
       defaultFlow: '默认流程',
       tick: '长期值班',
       tickNone: '尚未开启长期值班',
@@ -122,6 +154,7 @@ window.__ModuleLoader__.load({
       noMatchingTasks: '没有匹配的工单',
       noMatchingTasksHint: '换个关键词或清除筛选条件试试。',
       taskCurrentRole: '当前岗位',
+      taskCurrentEmployee: '当前员工',
       priorityHigh: '高优先级',
       priorityLow: '低优先级',
       priorityNormal: '普通',
@@ -136,7 +169,7 @@ window.__ModuleLoader__.load({
       backShort: '返回',
       overview: '概况',
       tabOverview: '概况',
-      tabTeam: '岗位',
+      tabTeam: '岗位与员工',
       tabWatch: '值班',
       tabTasks: '工单',
       ticketStatusSummary: '工单状态',
@@ -361,6 +394,13 @@ window.__ModuleLoader__.load({
       ticketAssignedFilterLabel: '按负责人筛选',
       ticketAllAssignees: '全部负责人',
       ticketReporterFilterLabel: '按报告人筛选',
+      ticketStepAssignees: '步骤员工指派（可选）',
+      ticketStepAssigneeHelp: '每一步可以指定一名持有该岗位的员工；留空表示同岗位任意启用员工都可领取。',
+      ticketStepUnassigned: '不指定，同岗位员工都可领取',
+      ticketAssigneeEmployeeFilterLabel: '按负责人（员工）筛选',
+      ticketReporterEmployeeFilterLabel: '按报告人（员工）筛选',
+      ticketAllAssigneeEmployees: '全部负责人员工',
+      ticketAllReporterEmployees: '全部报告人员工',
       ticketAllReporters: '全部报告人',
       ticketMyTickets: '名下工单',
       ticketReportedTickets: '提交的工单',
@@ -542,13 +582,13 @@ window.__ModuleLoader__.load({
       dangerZone: '危险操作',
       deleteRole: '删除岗位',
       deleteRoleConfirm: '确认删除岗位',
-      deleteRoleWarning: '删除后岗位配置会移除，已保存的记忆、工作记录和历史文件会保留。',
+      deleteRoleWarning: '删除后岗位配置会从项目管理中移除；持有该岗位的员工必须先把岗位改到别处，未交付任务也不能再引用它。员工的记忆、直聊和工作历史保留。',
       deleteRoleKeepHistory: '记忆与历史将保留',
       deleteRoleCancel: '取消删除',
       deleteRoleConfirmButton: '确认删除',
       deleteRolePmProtected: '项目经理岗位受保护，不能删除。',
       deleteRoleReadOnly: '只有主 PM 会话可以删除岗位。',
-      roleDeleted: '岗位已删除。记忆与工作历史已保留。',
+      roleDeleted: '岗位已删除。员工、记忆与工作历史已保留。',
       navTitle: '超级团队',
       homeTitle: '超级团队',
       homeSubtitle: '项目列表与基本信息 · 详细操作在 PM 面板',
@@ -573,7 +613,7 @@ window.__ModuleLoader__.load({
       homePmLive: '主 PM 在线',
       homePmNotLive: '主 PM 未在线',
       homePmMissing: '尚未绑定主 PM',
-      homeRolesIntro: '查看岗位职责与模型路由；修改请回到项目主 PM 会话。',
+      homeRolesIntro: '按岗位分组查看员工；同一员工可以跨岗位。修改请回到项目主 PM 会话。',
       homeRetry: '重试',
       modelsLoading: '正在读取可选模型…',
       chooseModel: '请选择模型',
@@ -611,7 +651,7 @@ window.__ModuleLoader__.load({
       templateCopySuffix: '副本',
       templateDelete: '删除模板',
       templateDeleteConfirm: '确认删除模板',
-      templateDeleteWarning: '删除后这个自定义模板会从模板库移除；已套用的项目配置、岗位记忆和任务历史不受影响。',
+      templateDeleteWarning: '删除后这个自定义模板会从模板库移除；已套用的项目配置、员工记忆和任务历史不受影响。',
       templateDeleteConfirmButton: '确认删除',
       templateDeleteCancel: '取消删除',
       templateChooseFirst: '先选择团队模板',
@@ -621,17 +661,17 @@ window.__ModuleLoader__.load({
       backToBind: '返回绑定',
       roleChat: '找 TA 聊聊',
       roleChatOpening: '正在打开直聊…',
-      roleChatOpenFailed: '无法打开岗位直聊：',
-      roleChatUiUnavailable: 'DSH 当前无法创建或打开会话，岗位直聊不可用。',
-      roleChatMissingWorkspace: '无法确定项目工作区，不能创建岗位直聊。',
+      roleChatOpenFailed: '无法打开员工直聊：',
+      roleChatUiUnavailable: 'DSH 当前无法创建或打开会话，员工直聊不可用。',
+      roleChatMissingWorkspace: '无法确定项目工作区，不能创建员工直聊。',
       roleChatBusyTitle: '对方正在工作',
       roleChatBusyPrefix: '正在工作，暂时不能直接聊天。',
-      roleChatBusySeat: '（岗位自主执行中）',
+      roleChatBusySeat: '（员工自主执行中）',
       roleChatStartedAt: '开始于',
       roleChatBusyHint: '可以留言，不会打断当前步骤；收工后该岗位打开直聊时会先读取并回应。强制拉会会中断当前工作、先把账本里的 active 步骤停下来，再打开直聊。',
       roleMessageLabel: '给 TA 的留言',
       roleMessagePlaceholder: '写下你希望它收工后看到的话…',
-      roleMessageHelp: '留言不打断运行中的 worker，也不会自动写进岗位记忆；只有你之后明确要求记住，才会记录。',
+      roleMessageHelp: '留言不打断运行中的 worker，也不会自动写进员工记忆；只有你之后明确要求记住，才会记录。',
       roleMessageSend: '留言',
       roleMessageEmpty: '请先写下留言内容。',
       roleMessageLeft: '留言已保存。对方收工后打开直聊时会读到并回应。',
@@ -642,8 +682,8 @@ window.__ModuleLoader__.load({
       roleForceConfirmButton: '确认强制拉会',
       roleForceWorking: '正在中断并拉会…',
       roleWorkNoticeTitle: '该岗位正在工作',
-      roleWorkBannerPm: '这个岗位正在后台执行任务（PM 派出的子代理）。你现在打开的是岗位直聊席位，不是实时 worker；可以直接聊，消息不会实时送达或打断它。要立即打断它并找岗位本人，请点下面的「强制拉他开会」。',
-      roleWorkBlockedText: '该岗位的岗位自主席位正在执行任务，直接输入已暂停，避免插话打断。请改用留言（收工后会读到并回应），或强制拉会中断当前步骤。',
+      roleWorkBannerPm: '这个岗位正在后台执行任务（PM 派出的子代理）。你现在打开的是员工直聊席位，不是实时 worker；可以直接聊，消息不会实时送达或打断它。要立即打断它并找岗位本人，请点下面的「强制拉他开会」。',
+      roleWorkBlockedText: '该岗位的员工自主席位正在执行任务，直接输入已暂停，避免插话打断。请改用留言（收工后会读到并回应），或强制拉会中断当前步骤。',
       roleWorkCurrent: '当前任务',
       roleWorkStepLabel: '步骤',
       roleWorkLeaveNotice: '留言已保存；当前步骤结束后会读到并回应。',
@@ -653,8 +693,8 @@ window.__ModuleLoader__.load({
       meetingHint: '由 PM 主持。每个参会岗位会派一个临时代表，只依据自己的职责、长期记忆和近期工作记录发言；默认不打断在岗工作。',
       meetingTopicLabel: '会议主题 / 要讨论的问题',
       meetingTopicPlaceholder: '例如：第一阶段数值平衡还缺什么？下一步优先做什么？',
-      meetingRolesLabel: '选择参会岗位（2–5 个）',
-      meetingRolesHelp: '最多 5 个岗位；每个岗位只看到自己的记忆和记录。',
+      meetingRolesLabel: '选择参会员工（2–5 名）',
+      meetingRolesHelp: '最多 5 名员工；每名员工只看到自己的记忆和记录。',
       meetingSelected: '已选',
       meetingMinRoles: '至少选择 2 个岗位。',
       meetingMaxRoles: '最多选择 5 个岗位。',
@@ -675,20 +715,20 @@ window.__ModuleLoader__.load({
       meetingRecord: '会议记录已保存',
       meetingFailedSpeech: '发言失败',
       meetingWorkingTag: '在岗',
-      meetingNoRoles: '当前项目没有足够的可执行岗位（至少需要 2 个）。',
+      meetingNoRoles: '当前项目没有足够的可参会员工（至少需要 2 名）。',
       meetingError: '会议未能召开：',
       meetingRolePrivateNote: '只带自己的记忆和记录',
       roleReset: '重置上下文&整理记忆',
-      roleResetHint: '先让该岗位（PM 或员工）整理长期记忆，再新建空白会话并归档旧会话',
-      roleResetConfirmTitle: '重置岗位会话上下文并整理记忆？',
-      roleResetConfirmText: '会先让该岗位（PM 或员工）完整读取并整理自己的长期记忆，再把整理后的全文写回。确认写回后才会新建一个空白会话并改绑到这个岗位（PM 则是迁移 PM 指挥台）；旧会话归档保留（不删除），长期记忆、工作记录和留言都保留。PM 有进行中或交付中的任务时不能重置。',
+      roleResetHint: '先让该员工（主 PM 也是员工）整理长期记忆，再新建空白会话并归档旧会话',
+      roleResetConfirmTitle: '重置员工会话上下文并整理记忆？',
+      roleResetConfirmText: '会先让该员工完整读取并整理自己的长期记忆，再把整理后的全文写回。确认写回后才会新建一个空白会话并改绑到该员工（主 PM 则迁移 PM 指挥台）；旧会话归档保留（不删除），长期记忆、工作记录和留言都保留。PM 有进行中或交付中的任务时不能重置。',
       roleResetConfirm: '确认整理并重置',
       roleResetPending: '正在整理记忆并重置…',
       roleResetFailed: '重置上下文并整理记忆失败：',
       roleResetDone: '长期记忆已整理，已切换到新的空白会话。',
       roleResetArchiveFailed: '已切换会话，但旧会话归档失败，仍保留在会话列表中。',
       roleStats: '工作统计',
-      roleStatsHint: '统计包含该岗位的任务步骤会话和岗位直聊会话（含已归档或已重置的历史会话）；Token 来自 DSH 会话日志中的模型上报用量，不是账单。',
+      roleStatsHint: '统计包含该岗位的任务步骤会话和员工直聊会话（含已归档或已重置的历史会话）；Token 来自 DSH 会话日志中的模型上报用量，不是账单。',
       roleWorkTime: '累计工作时长',
       roleWorkSteps: '完成 / 尝试步骤',
       roleModelCalls: '模型调用',
@@ -710,8 +750,8 @@ window.__ModuleLoader__.load({
       roleWakeEnabled: '允许自主唤醒 / 领活',
       roleWakeEvery: '检查间隔（分钟）',
       roleWakeEveryUnit: '分钟（5–1440；事件优先，间隔只做冷却/补漏）',
-      roleWakeHelp: '默认关闭。开启前先打开一次该岗位直聊；只有轮到这个岗位且有可执行步骤时 Host 才会唤醒，空转不调用模型。模型和权限仍只属于该岗位。',
-      roleWakePm: 'PM 由项目值班管理，不使用岗位自主唤醒。',
+      roleWakeHelp: '默认关闭。开启前先打开一次该员工直聊；只有轮到这个岗位且有可执行步骤时 Host 才会唤醒，空转不调用模型。模型和权限仍只属于该岗位。',
+      roleWakePm: 'PM 由项目值班管理，不使用员工自主唤醒。',
       roleWakeEveryInvalid: '检查间隔必须是 5–1440 的整数分钟。',
       roleWakeNeedsChat: '开启自主唤醒前，请先打开一次该岗位的直聊窗口，建立岗位席位。',
       roleCodenameInUse: '这个代号已被本项目其他岗位使用，请换一个，或留空自动生成。',
@@ -788,7 +828,34 @@ window.__ModuleLoader__.load({
       primaryPm: 'Primary PM session',
       currentSession: 'Current session',
       preset: 'Preset',
-      roles: 'Roles and models',
+      roles: 'Roles and employees',
+      employees: 'Employees',
+      employee: 'Employee',
+      addEmployee: 'Add employee',
+      newEmployeeTitle: 'New employee',
+      editEmployeeTitle: 'Edit employee',
+      employeeUid: 'Employee UID',
+      employeeUidAuto: 'Assigned on create',
+      employeeUidHelp: 'UID is globally unique and never reused; it survives renames and role changes.',
+      employeeNameHelp: 'Names are unique across the team (trimmed, case-insensitive).',
+      employeeRoles: 'Roles (choose one or more)',
+      employeeRolesHelp: 'One employee may hold multiple roles; workflow steps still select by role capability.',
+      employeeEnabled: 'Enabled',
+      employeeEnabledHelp: 'Enabled employees can claim work and open a direct chat',
+      employeePrimaryPmHelp: 'Choose another primary PM before disabling this employee.',
+      employeeNoRoles: 'No roles',
+      employeeDisabled: 'Disabled',
+      employeeCount: 'employees',
+      noEmployees: 'No employees hold this employee yet.',
+      employeeRosterHint: 'Roles are capability groups; employees own UID, name, charter, model, wake, memory, direct chat and inbox.',
+      employeeNameInUse: 'That employee name is already in use; choose another name.',
+      employeeRolesRequired: 'Choose at least one role.',
+      employeeProfile: 'Employee profile',
+      employeeInbox: 'Inbox',
+      employeeInboxEmpty: 'No messages.',
+      employeePendingMessages: 'unread messages',
+      read: 'Read',
+      unread: 'Unread',
       role: 'Role',
       name: 'Name',
       charter: 'Responsibilities and boundaries',
@@ -804,6 +871,11 @@ window.__ModuleLoader__.load({
       newRoleTitle: 'New role',
       editRoleTitle: 'Edit role',
       roleIdLocked: 'Cannot be changed after creation',
+      roleManageTitle: 'Role management',
+      roleManageHint: 'Roles are capability groups only; charter, model, wake, memory, direct chat and inbox live on employees. Before deleting a role, move every employee holding it to another role and make sure no undelivered task references it.',
+      roleSaved: 'Role saved.',
+      rolePmExists: 'The pm role already exists and cannot be created twice.',
+      requiredRoleName: 'Enter a role name.',
       save: 'Save',
       saving: 'Saving…',
       deleting: 'Deleting…',
@@ -820,7 +892,7 @@ window.__ModuleLoader__.load({
       modelSet: 'Explicit model',
       saveHint: 'Model changes apply to later claims and workers; a running worker keeps its model. provider/model must be configured and usable in DSH Models.',
       noRoles: 'No roles yet',
-      teamIntro: 'Manage role charters and model routing; the default workflow is shown below.',
+      teamIntro: 'Manage the employee roster; roles are only capability groups, and the default workflow is shown below.',
       defaultFlow: 'Default workflow',
       tick: 'Long-term watch',
       tickNone: 'No long-term watch enabled',
@@ -860,6 +932,7 @@ window.__ModuleLoader__.load({
       noMatchingTasks: 'No matching tickets',
       noMatchingTasksHint: 'Try another keyword or clear the filters.',
       taskCurrentRole: 'Current role',
+      taskCurrentEmployee: 'Current employee',
       priorityHigh: 'High priority',
       priorityLow: 'Low priority',
       priorityNormal: 'Normal',
@@ -1099,6 +1172,13 @@ window.__ModuleLoader__.load({
       ticketAssignedFilterLabel: 'Filter by assignee',
       ticketAllAssignees: 'All assignees',
       ticketReporterFilterLabel: 'Filter by reporter',
+      ticketStepAssignees: 'Step employee assignment (optional)',
+      ticketStepAssigneeHelp: 'Assign an employee holding that role to a step, or leave empty so any enabled employee with the role can claim it.',
+      ticketStepUnassigned: 'Unassigned — any employee with the role',
+      ticketAssigneeEmployeeFilterLabel: 'Filter by assignee (employee)',
+      ticketReporterEmployeeFilterLabel: 'Filter by reporter (employee)',
+      ticketAllAssigneeEmployees: 'All assignee employees',
+      ticketAllReporterEmployees: 'All reporter employees',
       ticketAllReporters: 'All reporters',
       ticketMyTickets: 'Assigned tickets',
       ticketReportedTickets: 'Reported tickets',
@@ -1280,13 +1360,13 @@ window.__ModuleLoader__.load({
       dangerZone: 'Danger zone',
       deleteRole: 'Delete role',
       deleteRoleConfirm: 'Confirm role deletion',
-      deleteRoleWarning: 'The role configuration will be removed. Saved memory, work records, and history files will be kept.',
+      deleteRoleWarning: 'The role configuration will be removed from the project. Move every employee holding it to another role first, and make sure no undelivered task references it. Employee memory, direct chats and work history are kept.',
       deleteRoleKeepHistory: 'Memory and history will be kept',
       deleteRoleCancel: 'Cancel deletion',
       deleteRoleConfirmButton: 'Delete role',
       deleteRolePmProtected: 'The project manager role is protected and cannot be deleted.',
       deleteRoleReadOnly: 'Only the primary PM session can delete roles.',
-      roleDeleted: 'Role deleted. Memory and work history were kept.',
+      roleDeleted: 'Role deleted. Employees, memory and work history were kept.',
       navTitle: 'Superteam',
       homeTitle: 'Superteam',
       homeSubtitle: 'Projects and basic info · details in the PM panel',
@@ -1311,7 +1391,7 @@ window.__ModuleLoader__.load({
       homePmLive: 'Primary PM live',
       homePmNotLive: 'Primary PM not live',
       homePmMissing: 'No primary PM bound',
-      homeRolesIntro: 'Review role charters and model routing; edit them in the project’s primary PM session.',
+      homeRolesIntro: 'Review employees grouped by role; one employee can hold several roles. Edit in the project’s primary PM session.',
       homeRetry: 'Retry',
       modelsLoading: 'Reading available models…',
       chooseModel: 'Select a model',
@@ -1345,11 +1425,11 @@ window.__ModuleLoader__.load({
       templateNameRequired: 'Enter a template name.',
       templateSaved: 'Template saved.',
       templateDeleted: 'Template deleted.',
-      templateApplied: 'Template applied; the role configuration was updated.',
+      templateApplied: 'Template applied; the employee configuration was updated.',
       templateCopySuffix: 'copy',
       templateDelete: 'Delete template',
       templateDeleteConfirm: 'Confirm template deletion',
-      templateDeleteWarning: 'This custom template will be removed from the library. Applied projects, role memory and task history are unaffected.',
+      templateDeleteWarning: 'This custom template will be removed from the library. Applied projects, employee memory and task history are unaffected.',
       templateDeleteConfirmButton: 'Delete template',
       templateDeleteCancel: 'Cancel',
       templateChooseFirst: 'Choose a team template first',
@@ -1359,17 +1439,17 @@ window.__ModuleLoader__.load({
       backToBind: 'Back to binding',
       roleChat: 'Chat directly',
       roleChatOpening: 'Opening chat…',
-      roleChatOpenFailed: 'Could not open the role direct chat: ',
-      roleChatUiUnavailable: 'DSH cannot create or open sessions right now; the role direct chat is unavailable.',
-      roleChatMissingWorkspace: 'The project workspace could not be determined, so a role direct chat cannot be created.',
-      roleChatBusyTitle: 'This role is working',
+      roleChatOpenFailed: 'Could not open the employee direct chat: ',
+      roleChatUiUnavailable: 'DSH cannot create or open sessions right now; the employee direct chat is unavailable.',
+      roleChatMissingWorkspace: 'The project workspace could not be determined, so a employee direct chat cannot be created.',
+      roleChatBusyTitle: 'This employee is working',
       roleChatBusyPrefix: 'is working right now, so direct chat is unavailable.',
-      roleChatBusySeat: '(autonomous seat is executing)',
+      roleChatBusySeat: '(employee seat is executing)',
       roleChatStartedAt: 'Started',
-      roleChatBusyHint: 'You can leave a message without interrupting the current step; once the role is free, opening its direct chat will show and answer it. Forcing a meeting interrupts the current work, stops the active ledger step first, then opens the chat.',
-      roleMessageLabel: 'Message to this role',
-      roleMessagePlaceholder: 'Write what you want this role to see when it is free…',
-      roleMessageHelp: 'A message does not interrupt the running worker or write role memory. Only an explicit request to remember a lesson records it.',
+      roleChatBusyHint: 'You can leave a message without interrupting the current step; once the employee is free, opening its direct chat will show and answer it. Forcing a meeting interrupts the current work, stops the active ledger step first, then opens the chat.',
+      roleMessageLabel: 'Message to this employee',
+      roleMessagePlaceholder: 'Write what you want this employee to see when it is free…',
+      roleMessageHelp: 'A message does not interrupt the running worker or write employee memory. Only an explicit request to remember a lesson records it.',
       roleMessageSend: 'Leave message',
       roleMessageEmpty: 'Write a message first.',
       roleMessageLeft: 'Message saved. The role will see and answer it when it next opens its direct chat.',
@@ -1379,9 +1459,9 @@ window.__ModuleLoader__.load({
       roleForceConfirmText: 'This immediately stops the running worker. The active step will not count as done, and the task will wait for you to retry or cancel. Partial files already written are not automatically undone. After the meeting, use superteam_resume in the PM headquarters to retry or pause the task.',
       roleForceConfirmButton: 'Force meeting',
       roleForceWorking: 'Interrupting…',
-      roleWorkNoticeTitle: 'This role is working',
-      roleWorkBannerPm: 'This role is executing a task in the background (a PM-dispatched subagent). You are in its direct-chat seat, not the live worker; you can chat normally, and messages will not reach or interrupt the worker in real time. To interrupt it and talk to the role immediately, use Force a meeting below.',
-      roleWorkBlockedText: 'This role’s autonomous seat is executing a task, so direct input is paused to avoid interfering. Leave a message here (it will be read and answered after this step), or force a meeting to interrupt the current step.',
+      roleWorkNoticeTitle: 'This employee is working',
+      roleWorkBannerPm: 'This employee is executing a task in the background (a PM-dispatched subagent). You are in its direct-chat seat, not the live worker; you can chat normally, and messages will not reach or interrupt the worker in real time. To interrupt it and talk to the employee immediately, use Force a meeting below.',
+      roleWorkBlockedText: 'This employee’s employee seat is executing a task, so direct input is paused to avoid interfering. Leave a message here (it will be read and answered after this step), or force a meeting to interrupt the current step.',
       roleWorkCurrent: 'Current task',
       roleWorkStepLabel: 'Step',
       roleWorkLeaveNotice: 'Message saved; it will be read and answered after the current step ends.',
@@ -1391,8 +1471,8 @@ window.__ModuleLoader__.load({
       meetingHint: 'Hosted by the PM. Each selected role sends a temporary representative who speaks only from its own charter, long-term memory and recent work records; active work is not interrupted by default.',
       meetingTopicLabel: 'Meeting topic / question',
       meetingTopicPlaceholder: 'For example: What is still missing from phase-one balance? What should come next?',
-      meetingRolesLabel: 'Choose participants (2–5)',
-      meetingRolesHelp: 'Up to 5 roles; each representative sees only its own memory and records.',
+      meetingRolesLabel: 'Choose employees (2–5)',
+      meetingRolesHelp: 'Up to 5 employees; each representative sees only its own memory and records.',
       meetingSelected: 'Selected',
       meetingMinRoles: 'Choose at least 2 roles.',
       meetingMaxRoles: 'Choose at most 5 roles.',
@@ -1404,7 +1484,7 @@ window.__ModuleLoader__.load({
       meetingRunning: 'Asking each role representative to speak…',
       meetingRunningHint: 'Each role answers from its own long-term memory and recent records; this can take a minute or two.',
       meetingResultTitle: 'Statements collected',
-      meetingResultHint: 'These are the raw statements from the role representatives.',
+      meetingResultHint: 'These are the raw statements from the employee representatives.',
       meetingPmNotified: 'The statements were handed to the PM to prepare the minutes; the summary will appear in the PM headquarters.',
       meetingPmNotNotified: 'Statements were collected, but the PM could not be notified to prepare the minutes; check the PM headquarters later.',
       meetingOpenPm: 'Open PM headquarters',
@@ -1413,20 +1493,20 @@ window.__ModuleLoader__.load({
       meetingRecord: 'Meeting record saved',
       meetingFailedSpeech: 'Speech failed',
       meetingWorkingTag: 'Working',
-      meetingNoRoles: 'This project has fewer than 2 assignable roles.',
+      meetingNoRoles: 'This project has fewer than 2 employees who can attend.',
       meetingError: 'Could not start the meeting: ',
       meetingRolePrivateNote: 'Only its own memory and records',
       roleReset: 'Reset context & tidy memory',
-      roleResetHint: 'Ask this role (PM or employee) to tidy its long-term memory, then open a fresh session and archive the old one',
-      roleResetConfirmTitle: 'Reset this role session context and tidy its memory?',
-      roleResetConfirmText: 'This role (PM or employee) first reads and tidies its full long-term memory, then writes the consolidated version back. Only after that write-back is confirmed does a fresh blank session get created and bound to this role (for the PM, the headquarters moves to it); the old session is archived, never deleted, and memory, work records, and messages stay available. The PM cannot be reset while tasks are active or delivering.',
+      roleResetHint: 'Ask this employee (the primary PM is also an employee) to tidy its long-term memory, then open a fresh session and archive the old one',
+      roleResetConfirmTitle: 'Reset this employee session context and tidy its memory?',
+      roleResetConfirmText: 'This employee first reads and tidies its full long-term memory, then writes the consolidated version back. Only after that write-back is confirmed does a fresh blank session get created and bound to this employee (for the primary PM, the headquarters moves to it); the old session is archived, never deleted, and memory, work records, and messages stay available. The PM cannot be reset while tasks are active or delivering.',
       roleResetConfirm: 'Tidy memory & reset',
       roleResetPending: 'Tidying memory and resetting…',
       roleResetFailed: 'Could not reset the context and tidy memory: ',
       roleResetDone: 'Long-term memory tidied; switched to the fresh session.',
       roleResetArchiveFailed: 'Switched to the fresh session, but the old session could not be archived and remains in the list.',
       roleStats: 'Work stats',
-      roleStatsHint: 'Stats include this role’s task-step sessions and direct-chat sessions (including archived or reset history). Tokens come from provider-reported usage in DSH session logs, not a billing statement.',
+      roleStatsHint: 'Stats include this employee’s task-step sessions and direct-chat sessions (including archived or reset history). Tokens come from provider-reported usage in DSH session logs, not a billing statement.',
       roleWorkTime: 'Total work time',
       roleWorkSteps: 'Done / attempted steps',
       roleModelCalls: 'Model calls',
@@ -1448,10 +1528,10 @@ window.__ModuleLoader__.load({
       roleWakeEnabled: 'Allow autonomous wake / claim',
       roleWakeEvery: 'Check interval (minutes)',
       roleWakeEveryUnit: 'minutes (5–1440; event-first, interval is only cooldown/fallback)',
-      roleWakeHelp: 'Off by default. Open this role’s direct chat once before enabling. The Host wakes it only when it is this role’s turn and a step is ready; idle checks do not call the model. Its model and permissions stay scoped to the role.',
+      roleWakeHelp: 'Off by default. Open this employee’s direct chat once before enabling. The Host wakes it only when it is this employee’s turn and a step is ready; idle checks do not call the model. Its model and permissions stay scoped to the employee.',
       roleWakePm: 'The PM uses the project watch instead of per-role autonomous wake.',
       roleWakeEveryInvalid: 'Check interval must be a whole number of minutes between 5 and 1440.',
-      roleWakeNeedsChat: 'Open this role’s direct chat once to create its seat before enabling autonomous wake.',
+      roleWakeNeedsChat: 'Open this employee’s direct chat once to create its seat before enabling autonomous wake.',
       roleCodenameInUse: 'Another role in this project already uses that codename. Choose another, or leave it blank to generate one.',
       autonomousBadge: 'Autonomous',
       templateLastAssignable: 'A template needs at least one assignable role.',
@@ -2013,7 +2093,7 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-confirm-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
 
 /* Working-role session guard: a notice above the composer and a hard input
-   cover for an autonomous role-seat step. Both live inside the DSH composer
+   cover for an autonomous employee-seat step. Both live inside the DSH composer
    slots, so they scope the same theme aliases the panel uses. */
 .st-role-work-banner,.st-composer-guard{--st-text:var(--dsw-alias-label-primary);--st-sub:var(--dsw-alias-label-secondary);--st-line:var(--dsw-alias-border-l2);--st-line-soft:var(--dsw-alias-border-l1);--st-base:var(--dsw-alias-bg-base);--st-card:var(--dsw-alias-bg-layer-1);--st-surface:var(--dsw-alias-bg-layer-2);--st-accent:var(--dsw-alias-brand-primary);--st-error:var(--dsw-alias-state-error-primary);--st-success:var(--dsw-alias-state-success-primary);--st-warn:var(--dsw-alias-state-warn-primary);--st-idle:var(--dsw-alias-state-idle-primary);--st-success-text:color-mix(in srgb,var(--st-success) 60%,var(--st-text));--st-warn-text:color-mix(in srgb,var(--st-warn) 60%,var(--st-text));--st-error-text:color-mix(in srgb,var(--st-error) 60%,var(--st-text))}
 .st-role-work-banner{display:flex;flex-direction:column;gap:8px;box-sizing:border-box;width:100%;max-width:var(--dsh-composer-card-max-width,760px);margin:0 auto 6px;padding:9px 12px;border:1px solid color-mix(in srgb,var(--st-warn) 45%,var(--st-line));border-radius:12px;background:color-mix(in srgb,var(--st-warn) 10%,var(--st-card));color:var(--st-text);font-size:12px;line-height:1.55;text-align:left;overflow-wrap:anywhere}
@@ -2266,12 +2346,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
       return String(Math.round(n))
     }
 
-    function roleStatsLine(role, t) {
-      if (!role?.stats || role.role === 'pm') return null
-      const work = role.stats.work ?? {}
-      const usage = role.stats.usage
+    function roleStatsLine(employee, t) {
+      if (!employee?.stats) return null
+      const work = employee.stats.work ?? {}
+      const usage = employee.stats.usage
       const parts = [`${t('roleWorkTime')} ${formatDurationMs(work.work_ms, t)}`]
-      if (role.stats.usage_available !== false && usage) parts.push(`Token ${formatCompactCount(usage.total_tokens)}`)
+      if (employee.stats.usage_available !== false && usage) parts.push(`Token ${formatCompactCount(usage.total_tokens)}`)
       return h('div', { className: 'st-role-stats' }, parts.join(' · '))
     }
 
@@ -2310,22 +2390,22 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
       }
     }
 
-    function withRoleUsageResult(role, usageResult) {
+    function withEmployeeUsageResult(employee, usageResult) {
       return {
-        ...role,
+        ...employee,
         stats: {
-          ...(role.stats ?? {}),
-          usage: usageResult?.by_role?.[role.role] ?? emptyUsageTotals(),
+          ...(employee.stats ?? {}),
+          usage: usageResult?.by_employee?.[employee.uid] ?? emptyUsageTotals(),
           usage_available: usageResult?.available !== false,
         },
       }
     }
 
-    function applyRoleUsageToPanel(panel, usageResult) {
+    function applyEmployeeUsageToPanel(panel, usageResult) {
       return {
         ...panel,
         usage_pending: false,
-        roles: (panel.roles ?? []).map(role => withRoleUsageResult(role, usageResult)),
+        employees: (panel.employees ?? []).map(employee => withEmployeeUsageResult(employee, usageResult)),
       }
     }
 
@@ -2369,6 +2449,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
       function roleDisplayName(role) {
         if (!role) return '-'
         return role.codename ? `${role.codename}（${role.name}）` : role.name
+      }
+
+      function employeeDisplayName(employee) {
+        if (!employee) return '-'
+        if (typeof employee.display_name === 'string' && employee.display_name) return employee.display_name
+        const roleNames = Array.isArray(employee.role_names) ? employee.role_names : []
+        const name = employee.name ?? employee.employee_name ?? employee.uid ?? '-'
+        return roleNames.length > 0 ? `${roleNames.join(' / ')} · ${name}` : name
       }
 
       function roleShortName(role) {
@@ -2666,19 +2754,19 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         return items
       }
 
-      async function openRoleChatSession({ role, sessionId = null, workspaceId = null, t = fallbackText }) {
+      async function openEmployeeChatSession({ employeeUid, sessionId = null, workspaceId = null, t = fallbackText }) {
         const workspaceUi = ctx.get('uiWorkspace')
         const sessionsUi = ctx.get('sessions')
         if (!workspaceUi || typeof workspaceUi.openSession !== 'function'
           || !sessionsUi || typeof sessionsUi.create !== 'function') {
           throw new Error(t('roleChatUiUnavailable'))
         }
-        const lookupPayload = { role }
+        const lookupPayload = { employee_uid: employeeUid }
         if (workspaceId) lookupPayload.workspace_id = workspaceId
         else if (sessionId) lookupPayload.sessionId = sessionId
         else throw new Error(t('roleChatMissingWorkspace'))
-        const lookup = await call('getRoleChat', lookupPayload)
-        if (roleSeatTask(lookup)) {
+        const lookup = await call('getEmployeeChat', lookupPayload)
+        if (employeeSeatTask(lookup)) {
           return { status: 'working', lookup }
         }
         if (lookup.chat?.session_id) {
@@ -2686,9 +2774,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           let startedNow = false
           let targetSessionId = chatSessionId
           try {
-            const ensured = await call('ensureRoleChatStarted', {
+            const ensured = await call('ensureEmployeeChatStarted', {
               sessionId: chatSessionId,
-              ...(lookup.chat.role ? { role: lookup.chat.role } : {}),
+              ...(lookup.chat.employee_uid ? { employee_uid: lookup.chat.employee_uid } : {}),
               ...(lookup.workspace_id ? { workspace_id: lookup.workspace_id } : {}),
             })
             startedNow = ensured?.started === true
@@ -2724,28 +2812,28 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         })
         let bound
         try {
-          bound = await call('bindRoleChat', { sessionId: newSessionId, role })
+          bound = await call('bindEmployeeChat', { sessionId: newSessionId, employee_uid: employeeUid })
         } catch (error) {
-          if (error?.code === 'superteam/role-chat-busy') {
-            const latest = await call('getRoleChat', lookupPayload)
+          if (error?.code === 'superteam/employee-chat-busy') {
+            const latest = await call('getEmployeeChat', lookupPayload)
             return { status: 'working', lookup: latest }
           }
           if (error?.code !== 'superteam/session-not-live') throw error
           workspaceUi.openSession(newSessionId)
           await new Promise((resolve) => setTimeout(resolve, 150))
-          bound = await call('bindRoleChat', { sessionId: newSessionId, role })
+          bound = await call('bindEmployeeChat', { sessionId: newSessionId, employee_uid: employeeUid })
         }
         workspaceUi.openSession(bound.chat.session_id)
         return { status: 'opened', chat: bound.chat, lookup }
       }
 
-      function roleSeatTask(lookup) {
+      function employeeSeatTask(lookup) {
         const sessionId = lookup?.chat?.session_id
-        return (lookup?.activity?.current_tasks ?? []).find(task => task.active_worker?.claimant === 'role-seat'
+        return (lookup?.activity?.current_tasks ?? []).find(task => task.active_worker?.claimant === 'employee-seat'
           && (!task.active_worker?.seat_session_id || task.active_worker.seat_session_id === sessionId)) ?? null
       }
 
-      function useRoleChatWatch(sessionId, wakeToken) {
+      function useEmployeeChatWatch(sessionId, wakeToken) {
         const [lookup, setLookup] = React.useState(null)
         React.useEffect(() => {
           if (!sessionId) {
@@ -2758,8 +2846,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             if (cancelled || inFlight) return
             inFlight = true
             try {
-              const value = await call('getRoleChatForSession', { sessionId })
-              if (!cancelled) setLookup(value?.chat?.role ? value : null)
+              const value = await call('getEmployeeChatForSession', { sessionId })
+              if (!cancelled) setLookup(value?.chat?.employee_uid ? value : null)
             } catch {
               // Keep the last known guard state through a transient poll failure.
             } finally {
@@ -2785,12 +2873,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
       function roleWorkInfo(lookup) {
         const tasks = lookup?.activity?.current_tasks ?? []
-        const seatTask = roleSeatTask(lookup)
+        const seatTask = employeeSeatTask(lookup)
         const activeTask = seatTask ?? tasks[0] ?? null
         const worker = activeTask?.active_worker ?? null
-        const person = lookup?.role_codename
-          ? `${lookup.role_codename}（${lookup.role_name}）`
-          : (lookup?.role_name ?? lookup?.role ?? '')
+        const person = lookup?.chat?.display_name
+          ?? employeeDisplayName(lookup?.employee ?? lookup?.chat)
         const step = Number.isInteger(worker?.step_index) ? worker.step_index + 1 : null
         const taskLabel = activeTask ? [activeTask.id, activeTask.title].filter(Boolean).join(' · ') : ''
         return { activeTask, worker, person, step, taskLabel, seatWorking: Boolean(seatTask) }
@@ -2799,13 +2886,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
       function RoleWorkBanner(props) {
         const t = typeof props.t === 'function' ? props.t : fallbackText
         const sessionRunning = props.useSession(s => s.running)
-        const lookup = useRoleChatWatch(props.sessionId, sessionRunning)
+        const lookup = useEmployeeChatWatch(props.sessionId, sessionRunning)
         const { activeTask, person, step, taskLabel, seatWorking } = roleWorkInfo(lookup)
         const activeTaskId = activeTask?.id ?? ''
         const [pending, setPending] = React.useState('')
         const [confirmForce, setConfirmForce] = React.useState(false)
         const [error, setError] = React.useState('')
-        const working = Boolean(lookup?.chat?.role && lookup.activity?.status === 'working')
+        const working = Boolean(lookup?.chat?.employee_uid && lookup.activity?.status === 'working')
 
         React.useEffect(() => {
           if (!working || seatWorking) {
@@ -2823,9 +2910,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setError('')
           try {
             const base = lookup.workspace_id
-              ? { workspace_id: lookup.workspace_id, role: lookup.chat.role }
-              : { sessionId: props.sessionId, role: lookup.chat.role }
-            await call('forceRoleMeeting', { ...base, confirm: true })
+          ? { workspace_id: lookup.workspace_id, employee_uid: lookup.chat.employee_uid }
+          : { sessionId: props.sessionId, employee_uid: lookup.chat.employee_uid }
+            await call('forceEmployeeMeeting', { ...base, confirm: true })
             setConfirmForce(false)
           } catch (err) {
             setError(`${t('meetingError')}${err instanceof Error ? err.message : String(err)}`)
@@ -2877,11 +2964,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
       function RoleComposerGuard(props) {
         const t = typeof props.t === 'function' ? props.t : fallbackText
         const sessionRunning = props.useSession(s => s.running)
-        const lookup = useRoleChatWatch(props.sessionId, sessionRunning)
+        const lookup = useEmployeeChatWatch(props.sessionId, sessionRunning)
         const { activeTask, person, step, taskLabel, seatWorking } = roleWorkInfo(lookup)
         const activeTaskId = activeTask?.id ?? ''
         const blocking = Boolean(
-          lookup?.chat?.role
+          lookup?.chat?.employee_uid
           && lookup.activity?.status === 'working'
           && seatWorking,
         )
@@ -2910,7 +2997,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setConfirmForce(false)
           if (inputRef.current) inputRef.current.focus({ preventScroll: true })
           return undefined
-        }, [blocking, lookup?.chat?.role, activeTaskId])
+        }, [blocking, lookup?.chat?.employee_uid, activeTaskId])
 
         React.useEffect(() => {
           if (!blocking) return undefined
@@ -2929,7 +3016,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             if (observer) observer.disconnect()
             window.removeEventListener('resize', update)
           }
-        }, [blocking, lookup?.chat?.role, activeTaskId])
+        }, [blocking, lookup?.chat?.employee_uid, activeTaskId])
 
         React.useEffect(() => {
           if (!blocking) return undefined
@@ -2955,14 +3042,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             for (const name of names) window.removeEventListener(name, blockEvent, true)
             window.removeEventListener('focusin', redirectFocus, true)
           }
-        }, [blocking, height, lookup?.chat?.role, activeTaskId])
+        }, [blocking, height, lookup?.chat?.employee_uid, activeTaskId])
 
         if (!blocking) return null
 
         function rolePayload(extra) {
           const base = lookup.workspace_id
-            ? { workspace_id: lookup.workspace_id, role: lookup.chat.role }
-            : { sessionId: props.sessionId, role: lookup.chat.role }
+          ? { workspace_id: lookup.workspace_id, employee_uid: lookup.chat.employee_uid }
+          : { sessionId: props.sessionId, employee_uid: lookup.chat.employee_uid }
           return { ...base, ...extra }
         }
 
@@ -2976,7 +3063,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setError('')
           setNotice('')
           try {
-            await call('leaveRoleMessage', rolePayload({ content }))
+            await call('leaveEmployeeMessage', rolePayload({ content }))
             setDraft('')
             setNotice(t('roleWorkLeaveNotice'))
           } catch (err) {
@@ -2991,7 +3078,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setError('')
           setNotice('')
           try {
-            await call('forceRoleMeeting', rolePayload({ confirm: true }))
+            await call('forceEmployeeMeeting', rolePayload({ confirm: true }))
             setConfirmForce(false)
             setNotice(t('roleWorkForcedNotice'))
           } catch (err) {
@@ -3240,6 +3327,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 key: roleId,
                 className: `st-assignee-chip${roleId === primaryAssignee ? ' st-assignee-chip--primary' : ''}`,
               }, typeof displayName === 'function' ? displayName(roleId) : roleId)))))
+          }
+          if (ticket.assignee_employee_name) {
+            meta.push(metaItem('assignee-employee', t('taskCurrentEmployee'), ticket.assignee_employee_name))
+          }
+          if (ticket.reporter_employee_uid) {
+            meta.push(metaItem('reporter-employee', t('ticketReporter'), ticket.reporter_employee_name ?? ticket.reporter_employee_uid))
           }
           if (ticket.reporter_role) meta.push(metaItem('reporter', t('ticketReporter'), typeof displayName === 'function' ? displayName(ticket.reporter_role) : ticket.reporter_role))
           if (ticket.severity) {
@@ -3640,8 +3733,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         )
       }
 
-      function RoleMeetingDialog({ t, sessionId, roles, onClose, onOpenPm }) {
-        const candidates = (roles ?? []).filter(role => role.role !== 'pm' && role.assignable)
+      function RoleMeetingDialog({ t, sessionId, employees, roles, onClose, onOpenPm }) {
+        const roleById = new Map((roles ?? []).map(role => [role.role, role]))
+        const candidates = (employees ?? []).filter(employee => employee.enabled !== false
+          && !employee.is_primary_pm
+          && (employee.roles ?? []).some(roleId => roleById.get(roleId)?.assignable))
         const [selected, setSelected] = React.useState([])
         const [topic, setTopic] = React.useState('')
         const [interrupt, setInterrupt] = React.useState(false)
@@ -3654,15 +3750,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (topicRef.current) topicRef.current.focus()
         }, [])
 
-        function toggleRole(roleId) {
+        function toggleEmployee(employeeUid) {
           setError('')
           setSelected(current => {
-            if (current.includes(roleId)) return current.filter(id => id !== roleId)
+            if (current.includes(employeeUid)) return current.filter(uid => uid !== employeeUid)
             if (current.length >= 5) {
               setError(t('meetingMaxRoles'))
               return current
             }
-            return [...current, roleId]
+            return [...current, employeeUid]
           })
         }
 
@@ -3682,9 +3778,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setPending(true)
           setError('')
           try {
-            const value = await call('startRoleMeeting', {
+            const value = await call('startEmployeeMeeting', {
               sessionId,
-              roles: selected,
+              employees: selected,
               topic: topic.trim(),
               confirm: true,
               interrupt,
@@ -3721,17 +3817,17 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   h('span', { className: 'st-label' }, t('meetingRolesLabel')),
                   h('span', { className: 'st-help' }, t('meetingRolesHelp')),
                   h('div', { className: 'st-meeting-roles', role: 'group', 'aria-label': t('meetingRolesLabel') },
-                    ...candidates.map(role => h('label', { key: role.role, className: 'st-meeting-role' },
+                    ...candidates.map(employee => h('label', { key: employee.uid, className: 'st-meeting-role' },
                       h('input', {
                         type: 'checkbox',
-                        checked: selected.includes(role.role),
-                        disabled: pending || (!selected.includes(role.role) && selected.length >= 5),
-                        onChange: () => toggleRole(role.role),
+                        checked: selected.includes(employee.uid),
+                        disabled: pending || (!selected.includes(employee.uid) && selected.length >= 5),
+                        onChange: () => toggleEmployee(employee.uid),
                       }),
                       h('span', { className: 'st-meeting-role-body' },
-                        h('span', { className: 'st-meeting-role-name' }, roleDisplayName(role)),
-                        h('span', { className: 'st-meeting-role-meta' }, `${role.role} · ${t('meetingRolePrivateNote')}`)),
-                      role.activity?.status === 'working'
+                        h('span', { className: 'st-meeting-role-name' }, employeeDisplayName(employee)),
+                        h('span', { className: 'st-meeting-role-meta' }, `${employee.uid} · ${t('meetingRolePrivateNote')}`)),
+                      employee.activity?.status === 'working'
                         ? h(Badge, { tone: 'warn' }, t('meetingWorkingTag'))
                         : null))),
                   h('span', { className: 'st-meeting-selected' }, `${t('meetingSelected')} ${selected.length} / 5`)),
@@ -3765,12 +3861,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               result.participants?.length
                 ? h(React.Fragment, null,
                     ...result.participants.map(participant => h('article', {
-                      key: participant.role,
+                      key: participant.employee_uid ?? participant.name,
                       className: `st-meeting-speech${participant.ok ? '' : ' st-meeting-speech--failed'}`,
                     },
                       h('div', { className: 'st-meeting-speech-head' },
-                        h('span', {}, participant.display_name ?? participant.role_name ?? participant.role),
-                        h('span', { className: 'st-meeting-speech-meta' }, participant.role),
+                        h('span', {}, participant.display_name ?? participant.employee_name ?? participant.name),
+                        h('span', { className: 'st-meeting-speech-meta' }, participant.employee_uid ?? ''),
                         participant.ok ? null : h(Badge, { tone: 'warn' }, t('meetingFailedSpeech'))),
                       h('p', { className: 'st-meeting-speech-text' },
                         participant.ok
@@ -3782,8 +3878,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     h(Icon, { name: 'alert', size: 15 }),
                     h('div', {},
                       h('div', {}, t('meetingInterrupted')),
-                      ...result.interrupted.map(item => h('div', { key: item.role, className: 'st-meeting-note' },
-                        `${item.role} · ${item.task_id ?? ''} · ${item.cancellation?.method ?? ''}`))))
+                      ...result.interrupted.map(item => h('div', { key: item.employee_uid ?? item.role, className: 'st-meeting-note' },
+                        `${item.employee_name ?? item.employee_uid ?? item.role} · ${item.task_id ?? ''} · ${item.cancellation?.method ?? ''}`))))
                 : null,
               result.interrupt_skipped?.length
                 ? h('p', { className: 'st-meeting-note' }, `${t('meetingInterruptSkipped')}：${result.interrupt_skipped.join('、')}`)
@@ -3864,7 +3960,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }, [gate.key])
         if (!gate) return null
         const lookup = gate.lookup ?? {}
-        const person = lookup.role_codename ? `${lookup.role_codename}（${lookup.role_name}）` : lookup.role_name
+        const person = lookup.chat?.display_name ?? employeeDisplayName(lookup.employee ?? lookup.chat)
         const activeTask = (lookup.activity?.current_tasks ?? [])[0] ?? null
         const activeWorker = activeTask?.active_worker ?? null
         const startedAt = activeWorker?.started_at ?? activeWorker?.dispatched_at ?? null
@@ -3872,7 +3968,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           person,
           t('roleChatBusyPrefix'),
           activeTask ? `${activeTask.id}${activeTask.title ? ` · ${activeTask.title}` : ''}` : '',
-          activeWorker?.claimant === 'role-seat' ? t('roleChatBusySeat') : '',
+          activeWorker?.claimant === 'employee-seat' ? t('roleChatBusySeat') : '',
         ].filter(Boolean).join(' ')
         async function leaveMessage() {
           const content = draft.trim()
@@ -4012,13 +4108,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [versionTicketPickerQuery, setVersionTicketPickerQuery] = React.useState('')
         const [versionTicketPickerIds, setVersionTicketPickerIds] = React.useState([])
         const [editing, setEditing] = React.useState(false)
-        const [editingRole, setEditingRole] = React.useState(null)
-      const [form, setForm] = React.useState({ role: '', name: '', codename: '', charter: '', assignable: true, inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30 })
+        const [editingEmployeeUid, setEditingEmployeeUid] = React.useState(null)
+      const [form, setForm] = React.useState({ name: '', roles: [], charter: '', inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30, enabled: true })
         const [formError, setFormError] = React.useState('')
         const [modelCatalog, setModelCatalog] = React.useState({ value: null, status: 'idle', error: null })
         const [minutes, setMinutes] = React.useState(60)
         const [adoptConfirm, setAdoptConfirm] = React.useState(false)
-        const [detailRoleId, setDetailRoleId] = React.useState(null)
+        const [detailEmployeeUid, setDetailEmployeeUid] = React.useState(null)
         const [detailTab, setDetailTab] = React.useState('overview')
         const [detailData, setDetailData] = React.useState(null)
         const [detailLoading, setDetailLoading] = React.useState(false)
@@ -4026,6 +4122,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [detailError, setDetailError] = React.useState('')
         const [deleteConfirmRole, setDeleteConfirmRole] = React.useState(null)
         const [deleteError, setDeleteError] = React.useState('')
+        const [roleEditing, setRoleEditing] = React.useState(null)
+        const [roleFormError, setRoleFormError] = React.useState('')
         const [mainPanelHeight, setMainPanelHeight] = React.useState(null)
         const [detailPanelHeight, setDetailPanelHeight] = React.useState(null)
         const [dragOffset, setDragOffset] = React.useState({ x: 0, y: 0 })
@@ -4035,6 +4133,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [taskTypeFilter, setTaskTypeFilter] = React.useState('all')
         const [taskAssigneeFilter, setTaskAssigneeFilter] = React.useState('all')
         const [taskReporterFilter, setTaskReporterFilter] = React.useState('all')
+        const [taskAssigneeEmployeeFilter, setTaskAssigneeEmployeeFilter] = React.useState('all')
+        const [taskReporterEmployeeFilter, setTaskReporterEmployeeFilter] = React.useState('all')
         const [taskLabelFilter, setTaskLabelFilter] = React.useState('all')
         const [taskFieldFilters, setTaskFieldFilters] = React.useState({})
         const [fieldFiltersOpen, setFieldFiltersOpen] = React.useState(false)
@@ -4062,7 +4162,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [ticketFieldNotice, setTicketFieldNotice] = React.useState('')
         const [ticketFieldError, setTicketFieldError] = React.useState('')
         const [ticketCreating, setTicketCreating] = React.useState(false)
-        const [ticketCreateForm, setTicketCreateForm] = React.useState({ type: 'task', title: '', objective: '', acceptance: '', priority: 'normal', reporter_role: 'pm', steps: [], assignee_roles: [] })
+        const [ticketCreateForm, setTicketCreateForm] = React.useState({ type: 'task', title: '', objective: '', acceptance: '', priority: 'normal', reporter_role: 'pm', steps: [], step_assignees: [], assignee_roles: [] })
         const [ticketCreateBusy, setTicketCreateBusy] = React.useState(false)
         const [ticketCreateError, setTicketCreateError] = React.useState('')
         const [ticketCreateNotice, setTicketCreateNotice] = React.useState('')
@@ -4126,10 +4226,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const detailRequestRef = React.useRef(0)
         const detailFetchRef = React.useRef(null)
         const detailFetchSequenceRef = React.useRef(0)
-        const detailRoleRef = React.useRef(null)
+        const detailEmployeeRef = React.useRef(null)
         const detailTitleRef = React.useRef(null)
         const detailReturnFocusRef = React.useRef(null)
-        const roleDetailButtonRefs = React.useRef({})
+        const employeeDetailButtonRefs = React.useRef({})
         const restoreDetailFocusRef = React.useRef(false)
         const editFocusRef = React.useRef(null)
         const restoreEditFocusRef = React.useRef(false)
@@ -4253,10 +4353,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const usageRequestId = ++usageRequestRef.current
           setUsageLoading(true)
           try {
-            const usage = await call('getRoleUsage', { sessionId: requestedSessionId })
+            const usage = await call('getEmployeeUsage', { sessionId: requestedSessionId })
             if (requestId !== loadRequestRef.current || usageRequestId !== usageRequestRef.current
               || currentSessionRef.current !== requestedSessionId) return
-            setData(current => current ? applyRoleUsageToPanel(current, usage) : current)
+            setData(current => current ? applyEmployeeUsageToPanel(current, usage) : current)
           } catch {
             if (usageRequestId === usageRequestRef.current) {
               setData(current => current && current.usage_pending ? { ...current, usage_pending: false } : current)
@@ -4355,6 +4455,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setTaskAssigneeEmployeeFilter('all')
+          setTaskReporterEmployeeFilter('all')
           setTaskFieldFilters({})
           setFieldFiltersOpen(false)
           setSelectedSharedViewId(null)
@@ -4376,15 +4478,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           topTabFocusTargetRef.current = null
           restoreEditFocusRef.current = false
           setEditing(false)
-          setEditingRole(null)
+          setEditingEmployeeUid(null)
           setFormError('')
           restoreAdoptFocusRef.current = false
           setAdoptConfirm(false)
           detailRequestRef.current += 1
           detailFetchRef.current = null
-          detailRoleRef.current = null
+          detailEmployeeRef.current = null
           tabFocusTargetRef.current = null
-          setDetailRoleId(null)
+          setDetailEmployeeUid(null)
           setDetailTab('overview')
           setDetailData(null)
           setDetailLoading(false)
@@ -4394,6 +4496,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           restoreDetailFocusRef.current = false
           deleteReturnFocusRef.current = false
           setDeleteConfirmRole(null)
+          setRoleEditing(null)
+          setRoleFormError('')
           focusAfterLoadMoreRef.current = null
           setTicketTaskId(null)
         }, [sessionId])
@@ -4432,18 +4536,18 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }, [open])
 
         React.useEffect(() => {
-          if (open && detailRoleId) detailTitleRef.current?.focus()
-        }, [open, detailRoleId])
+          if (open && detailEmployeeUid) detailTitleRef.current?.focus()
+        }, [open, detailEmployeeUid])
 
         React.useEffect(() => {
-          if (!detailRoleId && !busy && restoreDetailFocusRef.current) {
+          if (!detailEmployeeUid && !busy && restoreDetailFocusRef.current) {
             restoreDetailFocusRef.current = false
             const roleId = detailReturnFocusRef.current?.roleId
-            const trigger = roleId ? roleDetailButtonRefs.current[roleId] : null
+            const trigger = roleId ? employeeDetailButtonRefs.current[roleId] : null
             const focusTarget = trigger?.isConnected ? trigger : panelRef.current
             focusTarget?.focus?.()
           }
-        }, [detailRoleId, busy])
+        }, [detailEmployeeUid, busy])
 
         React.useEffect(() => {
           if (editing) formFirstInputRef.current?.focus()
@@ -4475,7 +4579,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         React.useEffect(() => {
           if (!open) return
           if (bodyRef.current) bodyRef.current.scrollTop = 0
-        }, [activeTab, detailRoleId, detailTab, open])
+        }, [activeTab, detailEmployeeUid, detailTab, open])
 
         React.useEffect(() => {
           if (error && panelDataRef.current) errorRef.current?.focus?.()
@@ -4520,16 +4624,16 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
         // Measure the tallest tab once when the panel opens, then keep that height.
         React.useLayoutEffect(() => {
-          if (!open || detailRoleId || !data?.initialized || mainPanelHeight !== null) return
+          if (!open || detailEmployeeUid || !data?.initialized || mainPanelHeight !== null) return
           const height = measureBodyContentHeight()
           setMainPanelHeight(height > 0 ? height : 0)
-        }, [open, detailRoleId, data, mainPanelHeight])
+        }, [open, detailEmployeeUid, data, mainPanelHeight])
 
         React.useLayoutEffect(() => {
-          if (!open || !detailRoleId || !detailData || detailPanelHeight !== null) return
+          if (!open || !detailEmployeeUid || !detailData || detailPanelHeight !== null) return
           const height = measureBodyContentHeight()
           setDetailPanelHeight(height > 0 ? height : 0)
-        }, [open, detailRoleId, detailData, detailPanelHeight])
+        }, [open, detailEmployeeUid, detailData, detailPanelHeight])
 
         React.useEffect(() => {
           if (!open) return undefined
@@ -4542,7 +4646,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           clamp()
           window.addEventListener('resize', clamp)
           return () => window.removeEventListener('resize', clamp)
-        }, [open, mainPanelHeight, detailPanelHeight, detailRoleId, data?.initialized, detailData])
+        }, [open, mainPanelHeight, detailPanelHeight, detailEmployeeUid, data?.initialized, detailData])
 
         function openPanel() {
           resetTemplateInteraction()
@@ -4590,11 +4694,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setRoleResetConfirm(null)
           detailRequestRef.current += 1
           detailFetchRef.current = null
-          detailRoleRef.current = null
+          detailEmployeeRef.current = null
           tabFocusTargetRef.current = null
           topTabFocusTargetRef.current = null
           setOpen(false)
-          setDetailRoleId(null)
+          setDetailEmployeeUid(null)
           setDetailTab('overview')
           setDetailData(null)
           setDetailLoading(false)
@@ -4604,9 +4708,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           restoreDetailFocusRef.current = false
           deleteReturnFocusRef.current = false
           setDeleteConfirmRole(null)
+          setRoleEditing(null)
+          setRoleFormError('')
           restoreEditFocusRef.current = false
           setEditing(false)
-          setEditingRole(null)
+          setEditingEmployeeUid(null)
           setFormError('')
           restoreAdoptFocusRef.current = false
           setAdoptConfirm(false)
@@ -4648,12 +4754,17 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             setRoleResetConfirm(null)
             return
           }
-          if (detailRoleRef.current?.roleId) {
-            if (deleteConfirmRole) {
-              deleteReturnFocusRef.current = true
-              setDeleteConfirmRole(null)
-              return
-            }
+          if (deleteConfirmRole) {
+            setDeleteConfirmRole(null)
+            setDeleteError('')
+            return
+          }
+          if (roleEditing) {
+            setRoleEditing(null)
+            setRoleFormError('')
+            return
+          }
+          if (detailEmployeeRef.current?.roleId) {
             closeRoleDetail()
             return
           }
@@ -4690,13 +4801,13 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           closePanel()
         }
 
-        function openRoleDetail(role) {
-          if (!role?.role) return
-          const roleId = role.role
-          detailReturnFocusRef.current = { roleId, node: roleDetailButtonRefs.current[roleId] ?? document.activeElement }
+        function openRoleDetail(employee) {
+          if (!employee?.uid) return
+          const roleId = employee.uid
+          detailReturnFocusRef.current = { roleId, node: employeeDetailButtonRefs.current[roleId] ?? document.activeElement }
           detailFetchRef.current = null
-          detailRoleRef.current = { roleId, requestId: ++detailRequestRef.current }
-          setDetailRoleId(roleId)
+          detailEmployeeRef.current = { roleId, requestId: ++detailRequestRef.current }
+          setDetailEmployeeUid(roleId)
           setDetailTab('overview')
           setDetailData(null)
           setDetailPanelHeight(null)
@@ -4705,16 +4816,16 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           deleteReturnFocusRef.current = false
           setDeleteConfirmRole(null)
           focusAfterLoadMoreRef.current = null
-          void loadRoleDetail(roleId, { requestId: detailRoleRef.current.requestId })
+          void loadRoleDetail(roleId, { requestId: detailEmployeeRef.current.requestId })
         }
 
         function closeRoleDetail() {
           detailRequestRef.current += 1
           detailFetchRef.current = null
-          detailRoleRef.current = null
+          detailEmployeeRef.current = null
           tabFocusTargetRef.current = null
           restoreDetailFocusRef.current = true
-          setDetailRoleId(null)
+          setDetailEmployeeUid(null)
           setDetailTab('overview')
           setDetailData(null)
           setDetailPanelHeight(null)
@@ -4730,8 +4841,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         function detailRequestIsCurrent(roleId, requestId) {
           return requestId === detailRequestRef.current
             && currentSessionRef.current === sessionId
-            && detailRoleRef.current?.roleId === roleId
-            && detailRoleRef.current?.requestId === requestId
+            && detailEmployeeRef.current?.roleId === roleId
+            && detailEmployeeRef.current?.requestId === requestId
         }
 
         function detailResultWithOffsets(result) {
@@ -4751,7 +4862,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         async function loadRoleDetail(roleId, options = {}) {
           if (!sessionId || !roleId) return
           if (detailFetchRef.current) return
-          const requestId = options.requestId ?? detailRoleRef.current?.requestId ?? ++detailRequestRef.current
+          const requestId = options.requestId ?? detailEmployeeRef.current?.requestId ?? ++detailRequestRef.current
           const appendRecords = options.appendRecords === true
           const appendMemory = options.appendMemory === true
           const currentDetail = detailDataRef.current
@@ -4767,9 +4878,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             setDetailError('')
           }
           try {
-            const result = await call('getRoleDetail', {
+            const result = await call('getEmployeeDetail', {
               sessionId,
-              role: roleId,
+              employee_uid: roleId,
               records_offset: recordsOffset,
               records_limit: 20,
               memory_offset: memoryOffset,
@@ -4829,14 +4940,16 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             const result = await call('deleteRole', { sessionId, role: roleId })
             if (currentSessionRef.current !== sessionId) return
             setData(result.panel)
-            if (editingRole === roleId) {
+            if (editingEmployeeUid === roleId) {
               restoreEditFocusRef.current = false
               setEditing(false)
-              setEditingRole(null)
+              setEditingEmployeeUid(null)
               setFormError('')
             }
             closeRoleDetail()
             setActiveTab('team')
+            setDeleteConfirmRole(null)
+            setDeleteError('')
             setNotice(t('roleDeleted'))
           } catch (err) {
             if (currentSessionRef.current === sessionId) setDeleteError(err instanceof Error ? err.message : String(err))
@@ -4845,32 +4958,151 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
         }
 
+        function beginNewRole() {
+          if (busy || editing || roleEditing || deleteConfirmRole) return
+          setRoleEditing({ originalId: null, role: '', name: '', assignable: true })
+          setRoleFormError('')
+          setDeleteError('')
+        }
+
+        function beginEditRole(role) {
+          if (busy || editing || roleEditing || deleteConfirmRole) return
+          setRoleEditing({
+            originalId: role.role,
+            role: role.role,
+            name: role.name ?? role.role,
+            assignable: Boolean(role.assignable),
+          })
+          setRoleFormError('')
+          setDeleteError('')
+        }
+
+        function updateRoleDraft(field, value) {
+          setRoleEditing(previous => previous ? { ...previous, [field]: value } : previous)
+          setRoleFormError('')
+        }
+
+        async function saveRoleDraft() {
+          if (!sessionId || !roleEditing || busy) return
+          const roleId = roleEditing.originalId ?? roleEditing.role.trim()
+          const name = roleEditing.name.trim()
+          if (!roleEditing.originalId && roleId === 'pm') {
+            setRoleFormError(t('rolePmExists'))
+            return
+          }
+          if (!/^[a-z][a-z0-9_-]{0,31}$/.test(roleId)) {
+            setRoleFormError(t('invalidRoleId'))
+            return
+          }
+          if (!name) {
+            setRoleFormError(t('requiredRoleName'))
+            return
+          }
+          setBusy('saveRole')
+          setRoleFormError('')
+          setError('')
+          setNotice('')
+          try {
+            const result = await call('saveRole', {
+              sessionId,
+              role: roleId,
+              name,
+              assignable: roleId === 'pm' ? false : Boolean(roleEditing.assignable),
+            })
+            if (currentSessionRef.current !== sessionId) return
+            setData(result.panel)
+            setRoleEditing(null)
+            setActiveTab('team')
+            setNotice(t('roleSaved'))
+          } catch (err) {
+            if (currentSessionRef.current === sessionId) setRoleFormError(err instanceof Error ? err.message : String(err))
+          } finally {
+            if (currentSessionRef.current === sessionId) setBusy('')
+          }
+        }
+
+        function renderRoleManageForm() {
+          const editingRole = roleEditing.originalId !== null
+          const isPmRole = (roleEditing.originalId ?? roleEditing.role) === 'pm'
+          return h('div', { key: 'role-manage-form', className: 'st-form-card', 'aria-label': editingRole ? t('editRoleTitle') : t('newRoleTitle') },
+            h('div', { className: 'st-form-head' },
+              h('h3', { className: 'st-form-title' }, editingRole ? t('editRoleTitle') : t('newRoleTitle'))),
+            h('div', { className: 'st-form-grid' },
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('roleId')),
+                h('input', {
+                  type: 'text',
+                  className: 'st-input',
+                  value: roleEditing.role,
+                  readOnly: editingRole,
+                  disabled: editingRole,
+                  maxLength: 32,
+                  onChange: (event) => updateRoleDraft('role', event.target.value),
+                }),
+                editingRole ? h('span', { className: 'st-help' }, t('roleIdLocked')) : null),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('name')),
+                h('input', {
+                  type: 'text',
+                  className: 'st-input',
+                  value: roleEditing.name,
+                  maxLength: 100,
+                  onChange: (event) => updateRoleDraft('name', event.target.value),
+                })),
+              h('label', { className: 'st-field st-field--inline' },
+                h('span', { className: 'st-label' }, t('assignableShort')),
+                h('div', { className: 'st-check-row' },
+                  h('label', { className: `st-check${isPmRole ? ' st-check--disabled' : ''}` },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: isPmRole ? false : Boolean(roleEditing.assignable),
+                      disabled: isPmRole,
+                      onChange: (event) => updateRoleDraft('assignable', event.target.checked),
+                    }),
+                    h('span', {}, t('assignableShort')))))),
+            roleFormError ? h('div', { className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, roleFormError)) : null,
+            h('div', { className: 'st-form-actions' },
+              h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void saveRoleDraft() }, disabled: Boolean(busy) }, busy === 'saveRole' ? t('saving') : t('save')),
+              h('button', { type: 'button', className: 'st-btn st-btn--secondary', onClick: () => { setRoleEditing(null); setRoleFormError('') }, disabled: Boolean(busy) }, t('cancel'))))
+        }
+
+        function renderRoleDeleteConfirm() {
+          const role = (data?.roles ?? []).find(candidate => candidate.role === deleteConfirmRole)
+          return h('div', { key: 'role-delete-confirm', className: 'st-form-card', role: 'alertdialog', 'aria-label': t('deleteRoleConfirm') },
+            h('div', { className: 'st-form-head' },
+              h('h3', { className: 'st-form-title' }, `${t('deleteRoleConfirm')} · ${role?.name ?? deleteConfirmRole}`)),
+            h('p', { className: 'st-muted' }, t('deleteRoleWarning')),
+            deleteError ? h('div', { className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, deleteError)) : null,
+            h('div', { className: 'st-form-actions' },
+              h('button', { type: 'button', className: 'st-btn st-btn--danger', onClick: () => { void deleteRole(deleteConfirmRole) }, disabled: Boolean(busy) }, busy === 'deleteRole' ? t('deleting') : t('deleteRoleConfirmButton')),
+              h('button', { ref: deleteCancelRef, type: 'button', className: 'st-btn st-btn--secondary', onClick: () => { setDeleteConfirmRole(null); setDeleteError('') }, disabled: Boolean(busy) }, t('deleteRoleCancel'))))
+        }
+
         function changeField(key, value) {
           setForm((previous) => ({ ...previous, [key]: value }))
           setFormError('')
         }
 
-        function beginEdit(role) {
+        function beginEdit(employee) {
           editFocusRef.current = document.activeElement
           restoreEditFocusRef.current = false
           setEditing(true)
-          setEditingRole(role.role)
+          setEditingEmployeeUid(employee.uid)
           setError('')
           setNotice('')
           setFormError('')
           setAdoptConfirm(false)
           setForm({
-            role: role.role,
-            name: role.name,
-            codename: role.codename ?? '',
-            charter: role.charter,
-            assignable: role.assignable,
-            inherit: !role.model,
-            provider: role.model?.provider ?? '',
-            modelId: role.model?.model ?? '',
-            effort: role.model?.reasoning_effort ?? '',
-            wakeEnabled: Boolean(role.wake?.enabled),
-            wakeMinutes: role.wake?.every_minutes ?? 30,
+            name: employee.name,
+            roles: [...(employee.roles ?? [])],
+            charter: employee.charter ?? '',
+            inherit: !employee.model,
+            provider: employee.model?.provider ?? '',
+            modelId: employee.model?.model ?? '',
+            effort: employee.model?.reasoning_effort ?? '',
+            wakeEnabled: Boolean(employee.wake?.enabled),
+            wakeMinutes: employee.wake?.every_minutes ?? 30,
+            enabled: employee.enabled !== false,
           })
         }
 
@@ -4878,12 +5110,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           editFocusRef.current = document.activeElement
           restoreEditFocusRef.current = false
           setEditing(true)
-          setEditingRole(null)
+          setEditingEmployeeUid(null)
           setError('')
           setNotice('')
           setFormError('')
           setAdoptConfirm(false)
-          setForm({ role: '', name: '', codename: '', charter: '', assignable: true, inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30 })
+          setForm({ name: '', roles: [], charter: '', inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30, enabled: true })
         }
 
         function cancelEditing() {
@@ -4892,13 +5124,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setFormError('')
         }
 
-        async function saveRole() {
+        async function saveEmployee() {
           if (!sessionId) { setFormError(t('sessionMissing')); return }
-          const roleId = form.role.trim()
-          if (!/^[a-z][a-z0-9_-]{0,31}$/.test(roleId)) { setFormError(t('invalidRoleId')); return }
           if (!form.name.trim() || !form.charter.trim()) { setFormError(t('requiredRole')); return }
-          const isPmRole = roleId === 'pm'
-          if (!isPmRole && form.wakeEnabled) {
+          if (!Array.isArray(form.roles) || form.roles.length === 0) { setFormError(t('employeeRolesRequired')); return }
+          const hasPmRole = form.roles.includes('pm')
+          if (!hasPmRole && form.wakeEnabled) {
             const minutes = Number(form.wakeMinutes)
             if (!Number.isInteger(minutes) || minutes < 5 || minutes > 1440) {
               setFormError(t('roleWakeEveryInvalid'))
@@ -4907,14 +5138,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
           const payload = {
             sessionId,
-            role: roleId,
             name: form.name.trim(),
-            codename: form.codename.trim(),
+            roles: [...form.roles],
             charter: form.charter.trim(),
-            assignable: isPmRole ? false : Boolean(form.assignable),
-            wake_enabled: isPmRole ? false : Boolean(form.wakeEnabled),
+            enabled: Boolean(form.enabled),
+            wake_enabled: hasPmRole ? false : Boolean(form.wakeEnabled),
             wake_every_minutes: Number(form.wakeMinutes),
           }
+          if (editingEmployeeUid) payload.employee_uid = editingEmployeeUid
           if (form.inherit) {
             payload.clear_model = true
           } else {
@@ -4928,11 +5159,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             }
             payload.clear_model = false
           }
-          setBusy('saveRole')
+          setBusy('saveEmployee')
           setFormError('')
           setNotice('')
           try {
-            const result = await call('saveRole', payload)
+            const result = await call('saveEmployee', payload)
             if (currentSessionRef.current !== sessionId) return
             setData(result.panel)
             restoreEditFocusRef.current = true
@@ -4941,8 +5172,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             if (result.title && result.title.applied === false) setNotice(t('titleNotApplied'))
           } catch (err) {
             if (currentSessionRef.current === sessionId) {
-              if (err?.code === 'superteam/role-chat-required') setFormError(t('roleWakeNeedsChat'))
-              else if (err?.code === 'superteam/codename-in-use') setFormError(t('roleCodenameInUse'))
+              if (err?.code === 'superteam/employee-chat-required') setFormError(t('roleWakeNeedsChat'))
+              else if (err?.code === 'superteam/employee-name-in-use') setFormError(t('employeeNameInUse'))
               else setFormError(err instanceof Error ? err.message : String(err))
             }
           } finally {
@@ -5360,19 +5591,28 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             priority: 'normal',
             reporter_role: 'pm',
             steps: ticketWorkflowForType(preferred),
+            step_assignees: [],
             assignee_roles: [],
           })
+          setTicketCreateForm((previous) => ({ ...previous, step_assignees: previous.steps.map(() => null) }))
           setTicketCreating(true)
           setTicketCreateError('')
           setTicketCreateNotice('')
         }
 
         function toggleTicketCreateStep(roleId) {
+          setTicketCreateForm(previous => {
+            const steps = previous.steps.includes(roleId)
+              ? previous.steps.filter(id => id !== roleId)
+              : [...previous.steps, roleId]
+            return { ...previous, steps, step_assignees: steps.map(() => null) }
+          })
+        }
+
+        function setTicketCreateStepAssignee(index, uid) {
           setTicketCreateForm(previous => ({
             ...previous,
-            steps: previous.steps.includes(roleId)
-              ? previous.steps.filter(id => id !== roleId)
-              : [...previous.steps, roleId],
+            step_assignees: previous.steps.map((_, stepIndex) => stepIndex === index ? (uid || null) : (previous.step_assignees?.[stepIndex] ?? null)),
           }))
         }
 
@@ -5410,6 +5650,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               reporter_role: form.reporter_role || 'pm',
             }
             if (form.steps.length > 0) payload.steps = form.steps
+            if (Array.isArray(form.step_assignees) && form.step_assignees.some(Boolean)) {
+              payload.step_assignees = form.steps.map((_, index) => form.step_assignees[index] ?? null)
+            }
             if (form.assignee_roles.length > 0) payload.assignee_roles = form.assignee_roles
             const result = await call('createTicket', payload)
             if (currentSessionRef.current !== requestSession) return
@@ -5654,6 +5897,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTaskStatusFilter('all')
           setTaskTypeFilter('all')
           setTaskLabelFilter('all')
+          setTaskAssigneeEmployeeFilter('all')
+          setTaskReporterEmployeeFilter('all')
           setTaskFieldFilters({})
           setFieldFiltersOpen(false)
           setSelectedSharedViewId(null)
@@ -6049,6 +6294,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             task.question,
             statusLabel(task.status),
             task.current_role ? displayName(task.current_role) : '',
+            task.current_employee_name ?? '',
+            task.assignee_employee_name ?? '',
+            task.reporter_employee_uid ?? '',
             task.priority ? priorityLabel(task.priority) : '',
             ticketTypeText(task.type, t),
             task.severity ? ticketSeverityText(task.severity, t) : '',
@@ -6114,6 +6362,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h(Badge, { tone: statusTone(task.status), dot: true }, statusLabel(task.status))),
             h('div', { className: 'st-item-meta' },
               task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
+              task.current_employee_name ? h('span', {}, `${t('ticketAssignee')} · ${task.current_employee_name}`) : null,
               task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
               ...ticketMetaItems(task, t, ticketFieldDefinitions, (typeof data !== 'undefined' ? data?.ticket_types : team?.ticket_types) ?? []),
               h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen')),
@@ -6167,6 +6416,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   className: `st-assignee-chip${roleId === task.assignee_role ? ' st-assignee-chip--primary' : ''}`,
                 }, displayName(roleId))))
               : '-'),
+            task.assignee_employee_name || task.current_employee_name
+              ? metaItem(t('taskCurrentEmployee'), task.assignee_employee_name || task.current_employee_name)
+              : null,
             metaItem(t('ticketReporter'), h('span', { className: 'st-assignee-chip' }, displayName(reporter))),
             metaItem(t('ticketPriority'), h('span', {
               className: `st-version-priority-pill st-version-priority-pill--${task.priority ?? 'normal'}`,
@@ -6211,6 +6463,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h(Badge, { tone: statusTone(task.status), dot: true }, statusLabel(task.status))),
             h('div', { className: 'st-item-meta' },
               task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
+              task.current_employee_name ? h('span', {}, `${t('ticketAssignee')} · ${task.current_employee_name}`) : null,
               task.status === 'delivered'
                 ? h('span', {}, `${t('delivered')} · ${dateLabel(task.delivered_at ?? task.updated_at)}`)
                 : h('span', {}, dateLabel(task.updated_at)),
@@ -6278,7 +6531,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 h('span', { className: 'st-id' }, record.task_id ?? '-'),
                 h('span', {}, record.task_title ?? '')),
               h(Badge, { tone: outcomeTone(record.outcome ?? record.task_status) }, outcomeLabel(record.outcome ?? record.task_status ?? '-'))),
-            h('div', { className: 'st-record-meta' }, `${dateLabel(record.at)} · ${displayName(record.role ?? detailRoleId)}`),
+            h('div', { className: 'st-record-meta' }, `${dateLabel(record.at)} · ${displayName(record.role ?? detailEmployeeUid)}`),
             record.summary ? h('p', { className: 'st-record-summary' }, record.summary) : null,
             record.evidence ? h('div', { className: 'st-record-field' },
               h('span', { className: 'st-record-field-label' }, t('evidence')),
@@ -6311,19 +6564,19 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const defaultSteps = data?.default_steps ?? []
         const headerBadgeLabel = isPrimary ? t('hqBadge') : !hasPrimary ? t('unboundBadge') : t('readOnly')
         const headerBadgeTone = isPrimary ? 'success' : 'neutral'
-        const detailRole = detailData?.role ?? data?.roles?.find((role) => role.role === detailRoleId)
+        const detailRole = detailData?.employee ?? data?.employees?.find((employee) => employee.uid === detailEmployeeUid)
 
         React.useEffect(() => {
           if (!editing) return
-          const currentRoles = data?.roles ?? []
-          const missing = editingRole !== null && !currentRoles.some((role) => role.role === editingRole)
+          const currentEmployees = data?.employees ?? []
+          const missing = editingEmployeeUid !== null && !currentEmployees.some((employee) => employee.uid === editingEmployeeUid)
           if (!canWrite || missing) {
             restoreEditFocusRef.current = false
             setEditing(false)
-            setEditingRole(null)
+            setEditingEmployeeUid(null)
             setFormError('')
           }
-        }, [data, editing, editingRole, canWrite])
+        }, [data, editing, editingEmployeeUid, canWrite])
 
         const templateRoleOpen = templateRoleForm !== null
         React.useEffect(() => {
@@ -6710,42 +6963,67 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }, uid)
         }
 
+        function toggleFormRole(roleId) {
+          setForm((previous) => ({
+            ...previous,
+            roles: previous.roles.includes(roleId)
+              ? previous.roles.filter(id => id !== roleId)
+              : [...previous.roles, roleId],
+          }))
+          setFormError('')
+        }
+
         function renderRoleForm() {
-          const isPm = form.role.trim() === 'pm'
+          const editingEmployee = editingEmployeeUid ? (data?.employees ?? []).find(employee => employee.uid === editingEmployeeUid) : null
+          const isPrimaryPm = Boolean(editingEmployee?.is_primary_pm)
+          const hasPmRole = form.roles.includes('pm')
           const modelFields = form.inherit ? null : renderModelFields()
-          const wakeRow = form.wakeEnabled && !isPm
+          const wakeRow = form.wakeEnabled && !hasPmRole
             ? h('label', { className: 'st-field st-field--inline' },
                 h('span', { className: 'st-label' }, t('roleWakeEvery')),
                 h('input', { type: 'number', min: 5, max: 1440, step: 1, className: 'st-input st-input--short', value: form.wakeMinutes, onChange: (event) => changeField('wakeMinutes', event.target.value) }),
                 h('span', { className: 'st-help' }, t('roleWakeEveryUnit')))
-            : h('span', { className: 'st-help' }, isPm ? t('roleWakePm') : t('roleWakeHelp'))
+            : h('span', { className: 'st-help' }, hasPmRole ? t('roleWakePm') : t('roleWakeHelp'))
+          const rolePicker = h('div', { className: 'st-field st-field--full' },
+            h('span', { className: 'st-label' }, t('employeeRoles')),
+            h('div', { className: 'st-check-row', role: 'group', 'aria-label': t('employeeRoles') },
+              ...(data?.roles ?? []).map(role => h('label', { key: role.role, className: 'st-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: form.roles.includes(role.role),
+                  onChange: () => toggleFormRole(role.role),
+                }),
+                h('span', {}, `${role.name} (${role.role})`)))),
+            h('span', { className: 'st-help' }, t('employeeRolesHelp')))
           const wakeField = h('div', { className: 'st-field st-field--full' },
             h('div', { className: 'st-check-row' },
-              h('label', { className: `st-check${isPm ? ' st-check--disabled' : ''}` },
-                h('input', { type: 'checkbox', checked: Boolean(form.assignable), disabled: isPm, onChange: (event) => changeField('assignable', event.target.checked) }),
-                h('span', {}, t('assignable'))),
               h('label', { className: 'st-check' },
                 h('input', { type: 'checkbox', checked: Boolean(form.inherit), onChange: (event) => changeField('inherit', event.target.checked) }),
                 h('span', {}, t('inheritModel'))),
-              h('label', { className: `st-check${isPm ? ' st-check--disabled' : ''}` },
-                h('input', { type: 'checkbox', checked: Boolean(form.wakeEnabled), disabled: isPm, onChange: (event) => changeField('wakeEnabled', event.target.checked) }),
+              h('label', { className: 'st-check' },
+                h('input', { type: 'checkbox', checked: Boolean(form.wakeEnabled), disabled: hasPmRole, onChange: (event) => changeField('wakeEnabled', event.target.checked) }),
                 h('span', {}, t('roleWakeEnabled')))),
             h('div', { className: 'st-wake-row' }, wakeRow))
-          return h('section', { key: 'role-form', className: 'st-form-card', 'aria-label': editingRole ? t('editRoleTitle') : t('newRoleTitle') },
+          return h('section', { key: 'employee-form', className: 'st-form-card', 'aria-label': editingEmployeeUid ? t('editEmployeeTitle') : t('newEmployeeTitle') },
             h('div', { className: 'st-form-head' },
-              h('h3', { className: 'st-form-title' }, editingRole ? `${t('editRoleTitle')} · ${form.name || editingRole}` : t('newRoleTitle'))),
+              h('h3', { className: 'st-form-title' }, editingEmployeeUid ? `${t('editEmployeeTitle')} · ${form.name || editingEmployeeUid}` : t('newEmployeeTitle'))),
             h('div', { className: 'st-form-grid' },
               h('label', { className: 'st-field' },
-                h('span', { className: 'st-label' }, t('roleId')),
-                h('input', { ref: editingRole === null ? formFirstInputRef : undefined, type: 'text', className: 'st-input', value: form.role, disabled: editingRole !== null, onChange: (event) => changeField('role', event.target.value), placeholder: 'planner' }),
-                editingRole !== null ? h('span', { className: 'st-help' }, t('roleIdLocked')) : null),
+                h('span', { className: 'st-label' }, t('employeeUid')),
+                h('input', { type: 'text', className: 'st-input', value: editingEmployeeUid ?? '', readOnly: true, placeholder: t('employeeUidAuto') }),
+                h('span', { className: 'st-help' }, t('employeeUidHelp'))),
               h('label', { className: 'st-field' },
                 h('span', { className: 'st-label' }, t('name')),
-                h('input', { ref: editingRole !== null ? formFirstInputRef : undefined, type: 'text', className: 'st-input', value: form.name, onChange: (event) => changeField('name', event.target.value) })),
-              h('label', { className: 'st-field' },
-                h('span', { className: 'st-label' }, t('roleCodename')),
-                h('input', { type: 'text', className: 'st-input', value: form.codename, maxLength: 40, placeholder: t('roleCodenamePlaceholder'), onChange: (event) => changeField('codename', event.target.value) }),
-                h('span', { className: 'st-help' }, t('roleCodenameHelp'))),
+                h('input', { ref: formFirstInputRef, type: 'text', className: 'st-input', value: form.name, maxLength: 40, onChange: (event) => changeField('name', event.target.value) }),
+                h('span', { className: 'st-help' }, t('employeeNameHelp'))),
+              h('label', { className: 'st-field st-field--inline' },
+                h('span', { className: 'st-label' }, t('employeeEnabled')),
+                h('div', { className: 'st-check-row' },
+                  h('label', { className: `st-check${isPrimaryPm ? ' st-check--disabled' : ''}` },
+                    h('input', { type: 'checkbox', checked: Boolean(form.enabled), disabled: isPrimaryPm, onChange: (event) => changeField('enabled', event.target.checked) }),
+                    h('span', {}, t('employeeEnabledHelp')))),
+                isPrimaryPm ? h('span', { className: 'st-help' }, t('employeePrimaryPmHelp')) : null),
+              rolePicker,
               h('label', { className: 'st-field st-field--full' },
                 h('span', { className: 'st-label' }, t('charter')),
                 h('textarea', { className: 'st-input', value: form.charter, onChange: (event) => changeField('charter', event.target.value) })),
@@ -6756,22 +7034,22 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h(Icon, { name: 'alert', size: 16 }),
               h('span', {}, formError)) : null,
             h('div', { className: 'st-form-actions' },
-              h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void saveRole() }, disabled: Boolean(busy) }, busy === 'saveRole' ? t('saving') : t('save')),
+              h('button', { type: 'button', className: 'st-btn st-btn--primary', onClick: () => { void saveEmployee() }, disabled: Boolean(busy) }, busy === 'saveEmployee' ? t('saving') : t('save')),
               h('button', { type: 'button', className: 'st-btn st-btn--secondary', onClick: cancelEditing, disabled: Boolean(busy) }, t('cancel'))))
         }
 
-        async function openRoleChat(roleOrId) {
-          const role = typeof roleOrId === 'string'
-            ? ((data?.roles ?? []).find((candidate) => candidate.role === roleOrId) ?? { role: roleOrId })
-            : roleOrId
-          if (!sessionId || busy || !role || role.role === 'pm') return
+        async function openRoleChat(employeeOrUid) {
+          const employee = typeof employeeOrUid === 'string'
+            ? ((data?.employees ?? []).find((candidate) => candidate.uid === employeeOrUid) ?? { uid: employeeOrUid })
+            : employeeOrUid
+          if (!sessionId || busy || !employee || employee.is_primary_pm || employee.enabled === false) return
           setBusy('roleChat')
           setError('')
           setNotice('')
           try {
-            const outcome = await openRoleChatSession({ sessionId, role: role.role, t })
+            const outcome = await openEmployeeChatSession({ sessionId, employeeUid: employee.uid, t })
             if (outcome.status === 'working') {
-              setRoleChatGate({ key: `${role.role}:${Date.now()}`, role: role.role, lookup: outcome.lookup })
+              setRoleChatGate({ key: `${employee.uid}:${Date.now()}`, uid: employee.uid, lookup: outcome.lookup })
             }
           } catch (err) {
             if (currentSessionRef.current === sessionId) {
@@ -6782,10 +7060,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
         }
 
-        async function resetRoleContext(targetRole = null) {
+        async function resetRoleContext(targetEmployeeUid = null) {
           const workspaceUi = ctx.get('uiWorkspace')
-          const role = targetRole || data?.role_chat?.role
-          if (!role || busy) return
+          const employeeUid = targetEmployeeUid || data?.employee_chat?.employee_uid
+          if (!employeeUid || busy) return
           if (!workspaceUi || typeof workspaceUi.openSession !== 'function') {
             setError(`${t('roleResetFailed')} ${t('roleChatUiUnavailable')}`)
             return
@@ -6794,7 +7072,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setError('')
           setNotice('')
           try {
-            const result = await call('resetRoleChat', { role, sessionId, confirm: true })
+            const result = await call('resetEmployeeChat', { employee_uid: employeeUid, sessionId, confirm: true })
             if (currentSessionRef.current === sessionId) setRoleResetConfirm(null)
             pendingResetNoticeRef.current = result?.archived === false
               ? t('roleResetArchiveFailed')
@@ -6820,9 +7098,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         async function leaveRoleChatMessage(content) {
           const gate = roleChatGate
           if (!gate) return
-          await call('leaveRoleMessage', {
+          await call('leaveEmployeeMessage', {
             workspace_id: gate.lookup?.workspace_id,
-            role: gate.role,
+            employee_uid: gate.uid,
             content,
           })
         }
@@ -6830,68 +7108,73 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         async function forceRoleChatMeeting() {
           const gate = roleChatGate
           if (!gate) return
-          await call('forceRoleMeeting', {
+          await call('forceEmployeeMeeting', {
             workspace_id: gate.lookup?.workspace_id,
-            role: gate.role,
+            employee_uid: gate.uid,
             confirm: true,
           })
           setRoleChatGate(null)
           setNotice(t('roleForceStarted'))
-          await openRoleChat(gate.role)
+          await openRoleChat(gate.uid)
         }
 
-        function renderRoleRow(role) {
-          const activity = role.activity ?? {}
-          const memoryStat = roleMemoryStat(role.role)
-          const modelNode = role.model
+        function employeeMemoryStat(uid) {
+          return (data?.memory ?? []).find((item) => item.employee_uid === uid) ?? null
+        }
+
+        function renderRoleRow(employee, groupRoleId = '') {
+          const activity = employee.activity ?? {}
+          const memoryStat = employeeMemoryStat(employee.uid)
+          const modelNode = employee.model
             ? h('span', { className: 'st-model-value' },
-                h('span', { className: 'st-code' }, role.model.provider),
+                h('span', { className: 'st-code' }, employee.model.provider),
                 ' / ',
-                h('span', { className: 'st-code' }, role.model.model),
-                role.model.reasoning_effort ? h(Badge, { tone: 'neutral' }, role.model.reasoning_effort) : null)
+                h('span', { className: 'st-code' }, employee.model.model),
+                employee.model.reasoning_effort ? h(Badge, { tone: 'neutral' }, employee.model.reasoning_effort) : null)
             : h('span', { className: 'st-model-value st-model-value--muted' }, t('modelInherited'))
-          return h('div', { key: role.role, className: 'st-role-row' },
-            h('div', { className: `st-role-avatar${role.role === 'pm' ? ' st-role-avatar--lead' : ''}`, 'aria-hidden': true }, initialFor(role.codename || role.name, role.role)),
+          return h('div', { key: `${groupRoleId}:${employee.uid}`, className: 'st-role-row' },
+            h('div', { className: `st-role-avatar${employee.is_primary_pm ? ' st-role-avatar--lead' : ''}`, 'aria-hidden': true }, initialFor(employee.name, employee.uid)),
             h('div', { className: 'st-role-main' },
               h('div', { className: 'st-role-name' },
-                role.codename ? h('span', { className: 'st-codename' }, role.codename) : null,
-                h('span', { className: role.codename ? 'st-role-function' : undefined }, role.name),
-                h('span', { className: 'st-id' }, role.role)),
+                h('span', {}, employee.name),
+                h('span', { className: 'st-id' }, employee.uid),
+                employee.is_primary_pm ? h(Badge, { tone: 'accent' }, t('pmRole')) : null,
+                employee.enabled === false ? h(Badge, { tone: 'neutral' }, t('employeeDisabled')) : null),
               h('div', { className: 'st-role-meta' },
                 h(Badge, { tone: activityTone(activity), dot: true }, activityLabel(activity)),
                 h('span', {}, `${activity.open_task_count ?? 0} ${t('openTaskCount')}`),
-                h('span', { className: 'st-role-flag' },
-                  role.assignable ? h(Icon, { name: 'check', size: 12 }) : null,
-                  role.assignable ? t('assignableShort') : role.role === 'pm' ? t('pmRole') : t('nonAssignableShort')),
-                role.wake?.enabled ? h(Badge, { tone: 'accent' }, t('autonomousBadge')) : null,
+                h('span', { className: 'st-role-flag' }, (employee.role_names ?? []).join(' / ') || t('employeeNoRoles')),
+                employee.wake?.enabled ? h(Badge, { tone: 'accent' }, t('autonomousBadge')) : null,
                 memoryStat?.needs_compaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null),
-              roleStatsLine(role, t)),
+              roleStatsLine(employee, t)),
             h('div', { className: 'st-role-model' },
               h('span', { className: 'st-mini-label' }, t('model')),
               modelNode),
             h('div', { className: 'st-role-actions' },
-              h('button', { ref: (node) => { roleDetailButtonRefs.current[role.role] = node }, type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', 'aria-label': `${t('viewDetails')}: ${roleDisplayName(role)}`, onClick: () => openRoleDetail(role), disabled: Boolean(busy) || editing }, t('viewDetails')),
-              role.role !== 'pm'
-                ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', 'aria-label': `${t('roleChat')}: ${roleDisplayName(role)}`, onClick: () => { void openRoleChat(role) }, disabled: Boolean(busy) || editing }, busy === 'roleChat' ? t('roleChatOpening') : t('roleChat'))
+              h('button', { ref: (node) => { employeeDetailButtonRefs.current[employee.uid] = node }, type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', 'aria-label': `${t('viewDetails')}: ${employeeDisplayName(employee)}`, onClick: () => openRoleDetail(employee), disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) }, t('viewDetails')),
+              !employee.is_primary_pm && employee.enabled !== false
+                ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', 'aria-label': `${t('roleChat')}: ${employeeDisplayName(employee)}`, onClick: () => { void openRoleChat(employee) }, disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) }, busy === 'roleChat' ? t('roleChatOpening') : t('roleChat'))
                 : null,
               canWrite
-                ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', 'aria-label': `${t('edit')}: ${roleDisplayName(role)}`, onClick: () => beginEdit(role), disabled: Boolean(busy) || editing }, t('edit'))
+                ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', 'aria-label': `${t('edit')}: ${employeeDisplayName(employee)}`, onClick: () => beginEdit(employee), disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) }, t('edit'))
                 : null))
         }
 
         function renderTeam() {
           const children = []
+          const roles = data?.roles ?? []
+          const employees = data?.employees ?? []
           if (!canWrite) {
             children.push(banner('neutral', 'shield', readOnlyText(canAdopt, true), 'readonly'))
           }
           children.push(h('div', { key: 'head', className: 'st-section-head' },
             h('div', {},
-              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'team', size: 16 }), t('roles')),
-              h('p', { className: 'st-section-desc' }, t('teamIntro'))),
+              h('h3', { className: 'st-section-title' }, h(Icon, { name: 'team', size: 16 }), t('employees')),
+              h('p', { className: 'st-section-desc' }, t('homeRolesIntro'))),
             canWrite
               ? h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: beginNew, disabled: Boolean(busy) || editing },
                   h(Icon, { name: 'plus', size: 14 }),
-                  t('addRole'))
+                  t('addEmployee'))
               : null))
           if (defaultSteps.length > 0) {
             children.push(h('div', { key: 'flow', className: 'st-flow' },
@@ -6902,10 +7185,63 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               ]).filter(Boolean)))
           }
           if (editing) children.push(renderRoleForm())
-          children.push(roles.length === 0
-            ? h('div', { key: 'empty-roles' }, emptyState({ icon: 'team', title: t('noRoles') }))
-            : h('div', { key: 'roles', className: 'st-role-list' }, ...roles.map(renderRoleRow)))
-          children.push(h('p', { key: 'save-hint', className: 'st-help' }, t('saveHint')))
+          const roleGroups = roles.map(role => ({
+            role,
+            employees: employees.filter(employee => (employee.roles ?? []).includes(role.role)),
+          }))
+          const unassigned = employees.filter(employee => !(employee.roles ?? []).length)
+          if (roleGroups.length === 0 && unassigned.length === 0) {
+            children.push(h('div', { key: 'empty-roles' }, emptyState({ icon: 'team', title: t('noRoles') })))
+          } else {
+            for (const group of roleGroups) {
+              children.push(h('section', { key: `employee-group-${group.role.role}`, className: 'st-card' },
+                h('div', { className: 'st-card-head' },
+                  h('h3', { className: 'st-card-title' }, group.role.name, ' ', h('span', { className: 'st-id' }, group.role.role)),
+                  h('div', { className: 'st-role-actions' },
+                    h(Badge, { tone: group.role.assignable ? 'success' : 'neutral' }, group.role.assignable ? t('assignableShort') : t('nonAssignableShort')),
+                    h('span', { className: 'st-muted' }, `${group.employees.length} ${t('employeeCount')}`))),
+                group.employees.length === 0
+                  ? h('p', { className: 'st-muted' }, t('noEmployees'))
+                  : h('div', { className: 'st-role-list' }, ...group.employees.map(employee => renderRoleRow(employee, group.role.role)))))
+            }
+            if (unassigned.length > 0) {
+              children.push(h('section', { key: 'employee-group-none', className: 'st-card' },
+                h('div', { className: 'st-card-head' }, h('h3', { className: 'st-card-title' }, t('employeeNoRoles'))),
+                h('div', { className: 'st-role-list' }, ...unassigned.map(employee => renderRoleRow(employee, 'none')))))
+            }
+          }
+          children.push(
+            h('section', { key: 'role-management', className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'shield', size: 16 }), t('roleManageTitle')),
+                canWrite
+                  ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: beginNewRole, disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) },
+                      h(Icon, { name: 'plus', size: 14 }),
+                      t('addRole'))
+                  : null),
+              h('p', { className: 'st-muted' }, t('roleManageHint')),
+              roleEditing ? renderRoleManageForm() : null,
+              deleteConfirmRole ? renderRoleDeleteConfirm() : null,
+              roles.length > 0
+                ? h('div', { className: 'st-role-list' },
+                    ...roles.map(role =>
+                      h('div', { key: `role-manage-${role.role}`, className: 'st-role-row' },
+                        h('div', { className: 'st-role-main' },
+                          h('div', { className: 'st-role-name' },
+                            h('span', {}, role.name),
+                            h('span', { className: 'st-id' }, role.role),
+                            h(Badge, { tone: role.assignable ? 'success' : 'neutral' }, role.assignable ? t('assignableShort') : t('nonAssignableShort'))),
+                          h('div', { className: 'st-role-meta' },
+                            h('span', {}, `${(role.employee_uids ?? []).length} ${t('employeeCount')}`))),
+                        canWrite
+                          ? h('div', { className: 'st-role-actions' },
+                              h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => beginEditRole(role), disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) }, t('edit')),
+                              role.role !== 'pm'
+                                ? h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { setRoleEditing(null); setRoleFormError(''); setDeleteConfirmRole(role.role); setDeleteError('') }, disabled: Boolean(busy) || editing || Boolean(roleEditing) || Boolean(deleteConfirmRole) }, t('deleteRole'))
+                                : null)
+                          : null)))
+                : h('p', { className: 'st-muted' }, t('noRoles'))))
+          children.push(h('p', { key: 'save-hint', className: 'st-help' }, t('employeeRosterHint')))
           return children
         }
 
@@ -7717,6 +8053,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         function renderTicketCreateForm() {
           if (!ticketCreating) return null
           const roles = (data?.roles ?? []).filter(role => role.assignable !== false && role.role !== 'pm')
+          const employees = data?.employees ?? []
           const form = ticketCreateForm
           return h('section', { key: 'ticket-create-form', className: 'st-form-card' },
             h('div', { className: 'st-form-head' },
@@ -7737,7 +8074,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   disabled: ticketCreateBusy,
                   onChange: event => {
                     const type = event.target.value
-                    setTicketCreateForm(previous => ({ ...previous, type, steps: ticketWorkflowForType(type) }))
+                    const steps = ticketWorkflowForType(type)
+                    setTicketCreateForm(previous => ({ ...previous, type, steps, step_assignees: steps.map(() => null) }))
                   },
                 }, ...ticketTypeDefinitions.map(type => h('option', { key: type.key, value: type.key }, type.label)))),
               h('label', { className: 'st-field' },
@@ -7815,7 +8153,24 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                         onChange: () => toggleTicketCreateStep(role.role),
                       }),
                       h('span', {}, displayName(role.role))))),
-                  h('p', { className: 'st-help' }, t('ticketWorkflowHint'))))),
+                  h('p', { className: 'st-help' }, t('ticketWorkflowHint')),
+                  form.steps.length > 0
+                    ? h('div', { className: 'st-step-assignees' },
+                        h('span', { className: 'st-label' }, t('ticketStepAssignees')),
+                        h('span', { className: 'st-help' }, t('ticketStepAssigneeHelp')),
+                        ...form.steps.map((roleId, index) => h('label', { key: `${roleId}-${index}`, className: 'st-field st-field--inline' },
+                          h('span', { className: 'st-label' }, `${index + 1}. ${versionRoleName(roleId)}`),
+                          h('select', {
+                            className: 'st-input st-select',
+                            value: form.step_assignees?.[index] ?? '',
+                            disabled: ticketCreateBusy,
+                            onChange: event => setTicketCreateStepAssignee(index, event.target.value),
+                          },
+                            h('option', { value: '' }, t('ticketStepUnassigned')),
+                            ...employees
+                              .filter(employee => employee.enabled !== false && (employee.roles ?? []).includes(roleId))
+                              .map(employee => h('option', { key: employee.uid, value: employee.uid }, `${employee.name} · ${employee.uid}`))))))
+                    : null))),
             h('div', { className: 'st-form-actions' },
               h('button', {
                 type: 'button',
@@ -7864,7 +8219,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (taskLabelFilter !== 'all' && !labelOptions.includes(taskLabelFilter)) labelOptions.push(taskLabelFilter)
           const fieldFilterCount = ticketFieldFilterCount(taskFieldFilters, ticketFieldDefinitions)
           const filterActive = Boolean(query) || taskStatusFilter !== 'all' || taskTypeFilter !== 'all' || taskLabelFilter !== 'all'
-            || taskAssigneeFilter !== 'all' || taskReporterFilter !== 'all' || fieldFilterCount > 0
+            || taskAssigneeFilter !== 'all' || taskReporterFilter !== 'all'
+            || taskAssigneeEmployeeFilter !== 'all' || taskReporterEmployeeFilter !== 'all' || fieldFilterCount > 0
           const visibleTasks = tasks.slice()
             .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || String(b.id ?? '').localeCompare(String(a.id ?? '')))
             .filter((task) => (taskStatusFilter === 'all' || task.status === taskStatusFilter)
@@ -7872,6 +8228,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               && (taskLabelFilter === 'all' || (Array.isArray(task.labels) && task.labels.includes(taskLabelFilter)))
               && (taskAssigneeFilter === 'all' || ticketAssigneeRoles(task).includes(taskAssigneeFilter))
               && (taskReporterFilter === 'all' || (task.reporter_role ?? 'pm') === taskReporterFilter)
+              && (taskAssigneeEmployeeFilter === 'all' || task.assignee_employee_uid === taskAssigneeEmployeeFilter || task.current_employee_uid === taskAssigneeEmployeeFilter)
+              && (taskReporterEmployeeFilter === 'all' || task.reporter_employee_uid === taskReporterEmployeeFilter)
               && taskMatchesCustomFieldFilters(task, taskFieldFilters, ticketFieldDefinitions)
               && taskMatchesQuery(task, query, data?.ticket_fields ?? []))
           const countLabel = filterActive
@@ -7901,6 +8259,16 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('select', { className: 'st-input st-select', value: taskReporterFilter, onChange: (event) => setTaskReporterFilter(event.target.value) },
                 h('option', { value: 'all' }, t('ticketAllReporters')),
                 ...(data?.roles ?? []).map(role => h('option', { key: role.role, value: role.role }, displayName(role.role))))),
+            h('label', { className: 'st-task-filter' },
+              h('span', { className: 'st-sr-only' }, t('ticketAssigneeEmployeeFilterLabel')),
+              h('select', { className: 'st-input st-select', value: taskAssigneeEmployeeFilter, onChange: (event) => setTaskAssigneeEmployeeFilter(event.target.value) },
+                h('option', { value: 'all' }, t('ticketAllAssigneeEmployees')),
+                ...(data?.employees ?? []).map(employee => h('option', { key: employee.uid, value: employee.uid }, employeeDisplayName(employee))))),
+            h('label', { className: 'st-task-filter' },
+              h('span', { className: 'st-sr-only' }, t('ticketReporterEmployeeFilterLabel')),
+              h('select', { className: 'st-input st-select', value: taskReporterEmployeeFilter, onChange: (event) => setTaskReporterEmployeeFilter(event.target.value) },
+                h('option', { value: 'all' }, t('ticketAllReporterEmployees')),
+                ...(data?.employees ?? []).map(employee => h('option', { key: employee.uid, value: employee.uid }, employeeDisplayName(employee))))),
             h('label', { className: 'st-task-filter' },
               h('span', { className: 'st-sr-only' }, t('ticketLabelFilterLabel')),
               h('select', { className: 'st-input st-select', value: taskLabelFilter, onChange: (event) => setTaskLabelFilter(event.target.value) },
@@ -8143,25 +8511,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }
 
         function renderDeleteZone() {
-          if (detailRoleId === 'pm') return banner('neutral', 'shield', t('deleteRolePmProtected'), 'pm-note')
-          if (!canWrite) return banner('neutral', 'shield', t('deleteRoleReadOnly'), 'readonly-delete')
-          if (!deleteConfirmRole) {
-            return h('div', { key: 'danger', className: 'st-danger-zone' },
-              h('h3', { className: 'st-danger-zone-title' }, t('dangerZone')),
-              h('button', { ref: deleteButtonRef, type: 'button', className: 'st-btn st-btn--danger st-btn--sm', onClick: () => setDeleteConfirmRole(detailRoleId), disabled: Boolean(busy) },
-                h(Icon, { name: 'trash', size: 14 }),
-                t('deleteRole')))
-          }
-          return h('div', { key: 'delete-confirm', className: 'st-confirm-card', role: 'group', 'aria-label': t('deleteRoleConfirm') },
-            h('h3', { className: 'st-confirm-title' }, t('deleteRoleConfirm')),
-            h('p', { className: 'st-confirm-text' }, t('deleteRoleWarning')),
-            h('p', { className: 'st-confirm-text' }, t('deleteRoleKeepHistory')),
-            deleteError ? h('div', { ref: deleteErrorRef, tabIndex: -1, className: 'st-alert', role: 'alert' },
-              h(Icon, { name: 'alert', size: 16 }),
-              h('span', {}, deleteError)) : null,
-            h('div', { className: 'st-confirm-actions' },
-              h('button', { type: 'button', className: 'st-btn st-btn--danger', onClick: () => { void deleteRole(detailRoleId) }, disabled: Boolean(busy) }, busy === 'deleteRole' ? t('deleting') : t('deleteRoleConfirmButton')),
-              h('button', { ref: deleteCancelRef, type: 'button', className: 'st-btn st-btn--secondary', onClick: () => { deleteReturnFocusRef.current = true; setDeleteConfirmRole(null) }, disabled: Boolean(busy) }, t('deleteRoleCancel'))))
+          return null
         }
 
         function renderDetailOverview() {
@@ -8173,7 +8523,22 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const recentTasks = uniqueTasks.filter((task) => !currentIds.has(task.id))
           const memoryChars = detailData?.memory?.chars ?? 0
           const detailMemoryNeedsCompaction = memoryNeedsCompaction(memoryChars)
+          const inbox = detailData?.inbox ?? { pending: 0, recent: [] }
+          const profile = detailRole ?? detailData?.employee ?? {}
           return [
+            h('section', { key: 'employee-profile', className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'team', size: 16 }), t('employeeProfile')),
+                profile.is_primary_pm ? h(Badge, { tone: 'accent' }, t('pmRole')) : null),
+              h('div', { className: 'st-meta-grid' },
+                metaItem(t('employeeRoles'), (profile.role_names ?? []).join(' / ') || '-'),
+                metaItem(t('employeeEnabled'), profile.enabled === false ? t('employeeDisabled') : t('employeeEnabled')),
+                metaItem(t('model'), profile.model
+                  ? `${profile.model.provider} / ${profile.model.model}${profile.model.reasoning_effort ? ` · ${profile.model.reasoning_effort}` : ''}`
+                  : t('modelInherited')),
+                metaItem(t('roleWakeEnabled'), profile.wake?.enabled
+                  ? `${profile.wake.every_minutes ?? 30} ${t('tickUnit')}`
+                  : '-'))),
             h('section', { key: 'activity', className: 'st-card' },
               h('div', { className: 'st-card-head' },
                 h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('activity')),
@@ -8183,10 +8548,21 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 metaItem(t('openTaskCount'), String(activity.open_task_count ?? 0)),
                 metaItem(t('lastActivity'), dateLabel(activity.last_activity_at)),
                 metaItem(t('memoryChars'), h(React.Fragment, null, String(memoryChars), detailMemoryNeedsCompaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)))),
-            detailRoleId === 'pm' ? null : roleStatsCard(detailData?.stats ?? detailRole?.stats, t),
+            roleStatsCard(detailData?.stats ?? detailRole?.stats, t),
             h('section', { key: 'charter', className: 'st-card' },
               h('h3', { className: 'st-card-title' }, t('charter')),
               h('p', { className: 'st-record-summary st-charter-text' }, detailRole?.charter ?? '-')),
+            h('section', { key: 'employee-inbox', className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'list', size: 16 }), t('employeeInbox')),
+                h('span', { className: 'st-muted' }, `${inbox.pending ?? 0} ${t('employeePendingMessages')}`)),
+              (inbox.recent ?? []).length === 0
+                ? h('p', { className: 'st-muted' }, t('employeeInboxEmpty'))
+                : h('div', { className: 'st-focus-list' }, ...(inbox.recent ?? []).slice().reverse().map(message => h('div', { key: message.id, className: 'st-focus-item' },
+                    h('div', { className: 'st-item-head' },
+                      h('span', { className: 'st-item-title' }, message.content),
+                      h(Badge, { tone: message.read_at ? 'neutral' : 'warn' }, message.read_at ? t('read') : t('unread'))),
+                    h('div', { className: 'st-item-meta' }, dateLabel(message.created_at)))))),
             h('section', { key: 'current', className: 'st-card' },
               h('div', { className: 'st-card-head' }, h('h3', { className: 'st-card-title' }, t('currentWork'))),
               currentTasks.length === 0
@@ -8242,7 +8618,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   onClick: () => {
                     if (moreBusy) return
                     focusAfterLoadMoreRef.current = 'records'
-                    void loadRoleDetail(detailRoleId, { requestId: detailRoleRef.current?.requestId, appendRecords: true })
+                    void loadRoleDetail(detailEmployeeUid, { requestId: detailEmployeeRef.current?.requestId, appendRecords: true })
                   },
                 }, loadingRecords ? t('loadingMore') : t('loadMore'))
               : h('span', { ref: recordsEndRef, tabIndex: -1, className: 'st-muted' }, t('noMore'))))
@@ -8276,7 +8652,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   onClick: () => {
                     if (moreBusy) return
                     focusAfterLoadMoreRef.current = 'memory'
-                    void loadRoleDetail(detailRoleId, { requestId: detailRoleRef.current?.requestId, appendMemory: true })
+                    void loadRoleDetail(detailEmployeeUid, { requestId: detailEmployeeRef.current?.requestId, appendMemory: true })
                   },
                 }, loadingMemory ? t('loadingMore') : t('loadMore'))
               : h('span', { ref: memoryEndRef, tabIndex: -1, className: 'st-muted' }, t('noMore'))))
@@ -8376,9 +8752,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             clearTemplatePreview()
             restoreEditFocusRef.current = false
             setEditing(false)
-            setEditingRole(null)
+            setEditingEmployeeUid(null)
             setFormError('')
-            if (detailRoleId) closeRoleDetail()
+            if (detailEmployeeUid) closeRoleDetail()
             setMainPanelHeight(null)
             setDetailPanelHeight(null)
             if (result.title && result.title.applied === false) setTemplateNotice(t('titleNotApplied'))
@@ -9225,8 +9601,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           return h('div', {
             key: tabId,
             role: 'tabpanel',
-            id: `${uid}-detail-${detailRoleId}-${tabId}-panel`,
-            'aria-labelledby': `${uid}-detail-${detailRoleId}-${tabId}-tab`,
+            id: `${uid}-detail-${detailEmployeeUid}-${tabId}-panel`,
+            'aria-labelledby': `${uid}-detail-${detailEmployeeUid}-${tabId}-tab`,
             tabIndex: isActive ? 0 : -1,
             'aria-hidden': isActive ? undefined : 'true',
             className: `st-tab-panel${isActive ? '' : ' st-tab-panel--ghost'}`,
@@ -9262,11 +9638,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
         function refreshCurrent() {
           if (refreshDisabled) return
-          if (detailRoleId) {
+          if (detailEmployeeUid) {
             if (detailFetchRef.current) return
             const requestId = ++detailRequestRef.current
-            detailRoleRef.current = { roleId: detailRoleId, requestId }
-            void loadRoleDetail(detailRoleId, { requestId })
+            detailEmployeeRef.current = { roleId: detailEmployeeUid, requestId }
+            void loadRoleDetail(detailEmployeeUid, { requestId })
           } else {
             if (activeTab === 'templates') {
               clearTemplatePreview()
@@ -9277,7 +9653,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
         }
 
-        const refreshDisabled = detailRoleId
+        const refreshDisabled = detailEmployeeUid
           ? Boolean(busy) || detailLoading || Boolean(detailLoadingMore)
           : Boolean(busy) || loading
 
@@ -9293,21 +9669,20 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           onPointerCancel: endDrag,
           onLostPointerCapture: loseDragCapture,
         },
-          detailRoleId
+          detailEmployeeUid
             ? h(React.Fragment, null,
                 h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm st-back', onClick: closeRoleDetail, disabled: Boolean(busy), 'aria-label': t('back'), title: t('back') },
                   h(Icon, { name: 'arrowLeft', size: 16 }),
                   h('span', {}, t('backShort'))),
                 h('div', { className: 'st-detail-id' },
-                  h('div', { className: `st-role-avatar${detailRoleId === 'pm' ? ' st-role-avatar--lead' : ''}`, 'aria-hidden': true }, initialFor(detailRole?.name, detailRoleId)),
+                  h('div', { className: `st-role-avatar${detailRole?.is_primary_pm ? ' st-role-avatar--lead' : ''}`, 'aria-hidden': true }, initialFor(detailRole?.name, detailEmployeeUid)),
                   h('div', { className: 'st-brand-text' },
-                    h('h2', { ref: detailTitleRef, id: `${uid}-title`, tabIndex: -1, className: 'st-detail-name' }, detailRole?.name ?? detailRoleId),
+                    h('h2', { ref: detailTitleRef, id: `${uid}-title`, tabIndex: -1, className: 'st-detail-name' }, detailRole?.name ?? detailEmployeeUid),
                     h('div', { className: 'st-detail-sub' },
-                      h('span', { className: 'st-id' }, detailRoleId),
+                      h('span', { className: 'st-id' }, detailEmployeeUid),
                       detailRole
                         ? h('span', { className: 'st-role-flag' },
-                            detailRole.assignable ? h(Icon, { name: 'check', size: 12 }) : null,
-                            detailRole.assignable ? t('assignableShort') : detailRole.role === 'pm' ? t('pmRole') : t('nonAssignableShort'))
+                            (detailRole.role_names ?? []).join(' / ') || '—')
                         : null))))
             : h('div', { className: 'st-brand' },
                 h('div', { className: 'st-brand-icon', 'aria-hidden': true }, h(Icon, { name: 'team', size: 18 })),
@@ -9315,8 +9690,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   h('h2', { ref: mainTitleRef, id: `${uid}-title`, tabIndex: -1, className: 'st-header-title' }, t('panelTitle')),
                   h('div', { className: 'st-header-sub' }, subtitle))),
           h('div', { className: 'st-header-actions' },
-            data?.initialized && !detailRoleId ? h(Badge, { tone: headerBadgeTone }, headerBadgeLabel) : null,
-            !detailRoleId && data?.initialized && data?.office?.pm_session_id
+            data?.initialized && !detailEmployeeUid ? h(Badge, { tone: headerBadgeTone }, headerBadgeLabel) : null,
+            !detailEmployeeUid && data?.initialized && data?.office?.pm_session_id
               ? h('button', {
                   type: 'button',
                   className: 'st-btn st-btn--secondary st-btn--sm',
@@ -9332,28 +9707,28 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   h(Icon, { name: 'team', size: 15 }),
                   h('span', {}, t('meetingButton')))
               : null,
-            !detailRoleId && data?.role_chat?.role
+            !detailEmployeeUid && data?.employee_chat?.employee_uid
               ? h('button', {
                   type: 'button',
                   className: 'st-btn st-btn--reset st-btn--sm',
                   onClick: () => {
-                    setRoleResetConfirm(data.role_chat.role)
+                    setRoleResetConfirm(data.employee_chat.employee_uid)
                     setNotice('')
                     setError('')
                   },
                   disabled: Boolean(busy) || editing || adoptConfirm || Boolean(roleResetConfirm),
                   title: t('roleResetHint'),
-                  'aria-label': `${t('roleReset')}: ${data.role_chat.display_name || data.role_chat.role_name || data.role_chat.role}`,
+                  'aria-label': `${t('roleReset')}: ${data.employee_chat.display_name || data.employee_chat.employee_name || data.employee_chat.employee_uid}`,
                 },
                   h(Icon, { name: 'memory', size: 15 }),
                   h('span', {}, busy === 'roleReset' ? t('roleResetPending') : t('roleReset')))
               : null,
-            !detailRoleId && !data?.role_chat?.role && data?.initialized && data?.office?.is_primary_pm
+            !detailEmployeeUid && !data?.employee_chat?.employee_uid && data?.initialized && data?.office?.is_primary_pm
               ? h('button', {
                   type: 'button',
                   className: 'st-btn st-btn--reset st-btn--sm',
                   onClick: () => {
-                    setRoleResetConfirm('pm')
+                    setRoleResetConfirm(data.office?.pm_employee_uid ?? 'pm')
                     setNotice('')
                     setError('')
                   },
@@ -9364,18 +9739,18 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   h(Icon, { name: 'memory', size: 15 }),
                   h('span', {}, busy === 'roleReset' ? t('roleResetPending') : t('roleReset')))
               : null,
-            detailRoleId && detailData?.role_chat
+            detailEmployeeUid && detailData?.employee_chat
               ? h('button', {
                   type: 'button',
                   className: 'st-btn st-btn--reset st-btn--sm',
                   onClick: () => {
-                    setRoleResetConfirm(detailRoleId)
+                    setRoleResetConfirm(detailEmployeeUid)
                     setNotice('')
                     setError('')
                   },
                   disabled: Boolean(busy) || editing || adoptConfirm || Boolean(roleResetConfirm),
                   title: t('roleResetHint'),
-                  'aria-label': `${t('roleReset')}: ${detailRole ? roleDisplayName(detailRole) : detailRoleId}`,
+                  'aria-label': `${t('roleReset')}: ${detailRole ? employeeDisplayName(detailRole) : detailEmployeeUid}`,
                 },
                   h(Icon, { name: 'memory', size: 15 }),
                   h('span', {}, busy === 'roleReset' ? t('roleResetPending') : t('roleReset')))
@@ -9391,7 +9766,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           ['tasks', t('tabTasks'), tasks.length, null],
           ['versions', t('tabVersions'), Array.isArray(versionsData?.versions) ? versionsData.versions.length : null,
             data?.iteration?.state === 'active' ? 'success' : data?.iteration?.state === 'paused' ? 'warn' : null],
-          ['team', t('tabTeam'), roles.length, null],
+          ['team', t('tabTeam'), (data?.employees ?? []).length, null],
           ['templates', t('tabTemplates'), templates ? templates.length : null, null],
           ['watch', t('tabWatch'), null, tickDotTone],
         ]
@@ -9421,17 +9796,17 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           ['records', t('records')],
           ['memory', t('memory')],
         ]
-        const detailTabStrip = detailRoleId
-          ? h('div', { className: 'st-tabs', role: 'tablist', 'aria-label': detailRole?.name ?? detailRoleId ?? t('title') },
+        const detailTabStrip = detailEmployeeUid
+          ? h('div', { className: 'st-tabs', role: 'tablist', 'aria-label': detailRole?.name ?? detailEmployeeUid ?? t('title') },
               ...detailTabDefs.map(([tabId, label]) => h('button', {
                 key: tabId,
                 type: 'button',
                 role: 'tab',
-                id: `${uid}-detail-${detailRoleId}-${tabId}-tab`,
+                id: `${uid}-detail-${detailEmployeeUid}-${tabId}-tab`,
                 ref: (node) => { tabRefs.current[tabId] = node },
                 tabIndex: detailTab === tabId ? 0 : -1,
                 'aria-selected': detailTab === tabId,
-                'aria-controls': detailTab === tabId ? `${uid}-detail-${detailRoleId}-${tabId}-panel` : undefined,
+                'aria-controls': detailTab === tabId ? `${uid}-detail-${detailEmployeeUid}-${tabId}-panel` : undefined,
                 className: 'st-tab',
                 disabled: Boolean(busy) || Boolean(deleteConfirmRole),
                 onClick: () => { focusAfterLoadMoreRef.current = null; setDetailTab(tabId); setDetailError('') },
@@ -9439,29 +9814,31 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               }, label)))
           : null
 
-        const progressActive = Boolean((loading && data) || (detailRoleId && (detailLoading || detailLoadingMore)))
+        const progressActive = Boolean((loading && data) || (detailEmployeeUid && (detailLoading || detailLoadingMore)))
         const progress = h('div', { className: `st-progress${progressActive ? ' is-active' : ''}`, 'aria-hidden': true },
           h('div', { className: 'st-progress-bar' }))
         const liveBusyText = loading && data
           ? t('refreshing')
-          : detailRoleId && detailLoading && detailData
+          : detailEmployeeUid && detailLoading && detailData
             ? t('detailLoading')
-            : detailRoleId && detailLoadingMore
+            : detailEmployeeUid && detailLoadingMore
               ? t('loadingMore')
               : ''
 
-        const measuringMain = Boolean(!detailRoleId && data?.initialized && mainPanelHeight === null)
-        const measuringDetail = Boolean(detailRoleId && detailData && detailPanelHeight === null)
-        const fixedBodyHeight = detailRoleId
+        const measuringMain = Boolean(!detailEmployeeUid && data?.initialized && mainPanelHeight === null)
+        const measuringDetail = Boolean(detailEmployeeUid && detailData && detailPanelHeight === null)
+        const fixedBodyHeight = detailEmployeeUid
           ? (detailData && detailPanelHeight ? detailPanelHeight : null)
           : (data?.initialized && mainPanelHeight ? mainPanelHeight : null)
         const bodyChildren = []
         const resetTargetRole = roleResetConfirm
-          ? ((data?.roles ?? []).find(role => role.role === roleResetConfirm) ?? detailRole ?? (data?.role_chat?.role === roleResetConfirm ? data.role_chat : null))
+          ? ((data?.employees ?? []).find(employee => employee.uid === roleResetConfirm)
+            ?? detailRole
+            ?? (data?.employee_chat?.employee_uid === roleResetConfirm ? data.employee_chat : null))
           : null
-        const resetTargetLabel = resetTargetRole?.codename
-          ? `${resetTargetRole.codename}（${resetTargetRole.name}）`
-          : (resetTargetRole?.name || resetTargetRole?.role_name || resetTargetRole?.display_name || roleResetConfirm)
+        const resetTargetLabel = resetTargetRole
+          ? employeeDisplayName(resetTargetRole)
+          : (roleResetConfirm ?? '')
         const roleResetBanner = roleResetConfirm
           ? h('div', {
               key: 'role-reset-confirm',
@@ -9494,7 +9871,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('div', { className: 'st-spinner', 'aria-hidden': true }),
               h('span', {}, t('loading'))))
           }
-        } else if (detailRoleId) {
+        } else if (detailEmployeeUid) {
           if (detailError && detailData) {
             bodyChildren.push(h('div', { key: 'detail-error', ref: detailErrorRef, tabIndex: -1, className: 'st-alert', role: 'alert' },
               h(Icon, { name: 'alert', size: 16 }),
@@ -9514,12 +9891,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   type: 'button',
                   className: 'st-btn st-btn--secondary st-btn--sm',
                   onClick: () => {
-                    if (!detailRoleId) return
+                    if (!detailEmployeeUid) return
                     if (detailFetchRef.current) return
                     detailTitleRef.current?.focus?.()
                     const requestId = ++detailRequestRef.current
-                    detailRoleRef.current = { roleId: detailRoleId, requestId }
-                    void loadRoleDetail(detailRoleId, { requestId })
+                    detailEmployeeRef.current = { roleId: detailEmployeeUid, requestId }
+                    void loadRoleDetail(detailEmployeeUid, { requestId })
                   },
                 }, t('refresh')),
               })))
@@ -9616,7 +9993,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           onMouseDown: (event) => event.stopPropagation(),
         },
           header,
-          detailRoleId ? detailTabStrip : topTabStrip,
+          detailEmployeeUid ? detailTabStrip : topTabStrip,
           progress,
           h('span', { className: 'st-sr-only', role: 'status', 'aria-live': 'polite' }, liveBusyText),
           h('div', { ref: bodyRef, className: 'st-body', style: fixedBodyHeight ? { height: `${fixedBodyHeight}px` } : undefined }, ...bodyChildren)))
@@ -9640,6 +10017,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 key: 'superteam-meeting',
                 t,
                 sessionId,
+                employees: data.employees ?? [],
                 roles: data.roles ?? [],
                 onClose: () => setMeetingOpen(false),
                 onOpenPm: (pmSessionId) => {
@@ -9739,7 +10117,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const topTabFocusRef = React.useRef(null)
         const roleTabRefs = React.useRef({})
         const roleTabFocusRef = React.useRef(null)
-        const roleDetailButtonRefs = React.useRef({})
+        const employeeDetailButtonRefs = React.useRef({})
         const lastRoleButtonRef = React.useRef(null)
         const restoreRoleFocusRef = React.useRef(false)
         const focusRoleOnOpenRef = React.useRef(false)
@@ -9843,8 +10221,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           return role ? roleDisplayName(role) : (id ?? '-')
         }
 
-        function roleMemoryStat(id) {
-          return (team?.memory ?? []).find((item) => item.role === id) ?? null
+        function roleMemoryStat(uid) {
+          return (team?.memory ?? []).find((item) => item.employee_uid === uid) ?? null
         }
 
         function memoryNeedsCompaction(chars) {
@@ -9901,6 +10279,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             task.question,
             statusLabel(task.status),
             task.current_role ? displayName(task.current_role) : '',
+            task.current_employee_name ?? '',
+            task.assignee_employee_name ?? '',
+            task.reporter_employee_uid ?? '',
             task.priority ? priorityLabel(task.priority) : '',
             ticketTypeText(task.type, t),
             task.severity ? ticketSeverityText(task.severity, t) : '',
@@ -9976,6 +10357,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h(Badge, { tone: statusTone(task.status), dot: true }, statusLabel(task.status))),
             h('div', { className: 'st-item-meta' },
               task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
+              task.current_employee_name ? h('span', {}, `${t('ticketAssignee')} · ${task.current_employee_name}`) : null,
               task.failures > 0 ? h('span', { className: 'st-text-warn' }, `${t('retries')} ${task.failures}`) : null,
               ...ticketMetaItems(task, t, ticketFieldDefinitions, (typeof data !== 'undefined' ? data?.ticket_types : team?.ticket_types) ?? []),
               h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', onClick: () => setTicketTaskId(task.id) }, t('ticketOpen')),
@@ -9998,6 +10380,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h(Badge, { tone: statusTone(task.status), dot: true }, statusLabel(task.status))),
             h('div', { className: 'st-item-meta' },
               task.status !== 'delivered' && task.current_role ? h('span', {}, `${t('taskCurrentRole')} · ${displayName(task.current_role)}`) : null,
+              task.current_employee_name ? h('span', {}, `${t('ticketAssignee')} · ${task.current_employee_name}`) : null,
               task.status === 'delivered'
                 ? h('span', {}, `${t('delivered')} · ${dateLabel(task.delivered_at ?? task.updated_at)}`)
                 : h('span', {}, dateLabel(task.updated_at)),
@@ -10088,9 +10471,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             setRoleError('')
           }
           try {
-            const result = await call('getTeamRoleDetail', {
+            const result = await call('getTeamEmployeeDetail', {
               workspace_id: workspaceId,
-              role: targetRoleId,
+              employee_uid: targetRoleId,
               records_offset: recordsOffset,
               records_limit: 20,
               memory_offset: memoryOffset,
@@ -10140,7 +10523,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
         }
 
-        function openRoleDetail(role) {
+        function openRoleDetail(employee) {
           setActionError('')
           setRoleChatError('')
           setRoleResetConfirm(null)
@@ -10149,18 +10532,18 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           roleSeqRef.current += 1
           roleFetchInFlightRef.current = null
           const requestId = roleRequestRef.current
-          roleIdRef.current = role.role
+          roleIdRef.current = employee.uid
           roleDetailRef.current = null
-          lastRoleButtonRef.current = role.role
+          lastRoleButtonRef.current = employee.uid
           focusRoleOnOpenRef.current = true
           restoreRoleFocusRef.current = false
-          setRoleId(role.role)
+          setRoleId(employee.uid)
           setRoleTab('overview')
           setRoleDetail(null)
           setRoleLoading(true)
           setRoleLoadingMore('')
           setRoleError('')
-          void loadRoleDetail(role.role, { requestId })
+          void loadRoleDetail(employee.uid, { requestId })
         }
 
         function closeRoleDetail() {
@@ -10206,7 +10589,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             setTeam(result)
             setTeamError('')
             if (options.reloadRole === true && roleIdRef.current) {
-              const stillExists = (result.roles ?? []).some((role) => role.role === roleIdRef.current)
+              const stillExists = (result.employees ?? []).some((employee) => employee.uid === roleIdRef.current)
               if (stillExists) {
                 roleRequestRef.current += 1
                 roleSeqRef.current += 1
@@ -10423,7 +10806,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           } else if (restoreRoleFocusRef.current) {
             restoreRoleFocusRef.current = false
             const previous = lastRoleButtonRef.current
-            roleDetailButtonRefs.current[previous]?.focus?.()
+            employeeDetailButtonRefs.current[previous]?.focus?.()
           }
         }, [roleId])
 
@@ -10465,13 +10848,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
         async function openRoleChatFromHome(targetRoleId) {
           const workspaceId = selectedIdRef.current
-          if (!aliveRef.current || !workspaceId || roleChatBusy || !targetRoleId || targetRoleId === 'pm') return
+          const employee = (team?.employees ?? []).find(item => item.uid === targetRoleId)
+          if (!aliveRef.current || !workspaceId || roleChatBusy || !targetRoleId || !employee || employee.is_primary_pm || employee.enabled === false) return
           setRoleChatBusy(true)
           setRoleChatError('')
           try {
-            const outcome = await openRoleChatSession({ workspaceId, role: targetRoleId, t })
+            const outcome = await openEmployeeChatSession({ workspaceId, employeeUid: targetRoleId, t })
             if (aliveRef.current && outcome.status === 'working') {
-              setRoleChatGate({ key: `${targetRoleId}:${Date.now()}`, role: targetRoleId, lookup: outcome.lookup })
+              setRoleChatGate({ key: `${targetRoleId}:${Date.now()}`, uid: targetRoleId, lookup: outcome.lookup })
             }
           } catch (err) {
             if (aliveRef.current) {
@@ -10482,7 +10866,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           }
         }
 
-        async function resetRoleChatFromHome(targetRoleId) {
+        async function resetEmployeeChatFromHome(targetRoleId) {
           const workspaceId = selectedIdRef.current
           if (!aliveRef.current || !workspaceId || !targetRoleId || roleResetBusy) return
           const workspaceUi = ctx.get('uiWorkspace')
@@ -10493,8 +10877,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setRoleResetBusy('roleReset')
           setRoleResetError('')
           try {
-            const result = await call('resetRoleChat', {
-              role: targetRoleId,
+            const result = await call('resetEmployeeChat', {
+              employee_uid: targetRoleId,
               workspace_id: workspaceId,
               confirm: true,
             })
@@ -10520,9 +10904,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         async function leaveRoleChatMessageFromHome(content) {
           const gate = roleChatGate
           if (!gate) return
-          await call('leaveRoleMessage', {
+          await call('leaveEmployeeMessage', {
             workspace_id: gate.lookup?.workspace_id,
-            role: gate.role,
+            employee_uid: gate.uid,
             content,
           })
         }
@@ -10530,58 +10914,58 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         async function forceRoleChatMeetingFromHome() {
           const gate = roleChatGate
           if (!gate) return
-          await call('forceRoleMeeting', {
+          await call('forceEmployeeMeeting', {
             workspace_id: gate.lookup?.workspace_id,
-            role: gate.role,
+            employee_uid: gate.uid,
             confirm: true,
           })
           setRoleChatGate(null)
           setRoleChatError('')
-          await openRoleChatFromHome(gate.role)
+          await openRoleChatFromHome(gate.uid)
         }
 
-        function renderRoleRow(role) {
-          const roleActivity = role.activity ?? {}
-          const memoryStat = roleMemoryStat(role.role)
-          const modelNode = role.model
+        function renderRoleRow(employee, groupRoleId = '') {
+          const employeeActivity = employee.activity ?? {}
+          const memoryStat = roleMemoryStat(employee.uid)
+          const modelNode = employee.model
             ? h('span', { className: 'st-model-value' },
-                h('span', { className: 'st-code' }, role.model.provider),
+                h('span', { className: 'st-code' }, employee.model.provider),
                 ' / ',
-                h('span', { className: 'st-code' }, role.model.model),
-                role.model.reasoning_effort ? h(Badge, { tone: 'neutral' }, role.model.reasoning_effort) : null)
+                h('span', { className: 'st-code' }, employee.model.model),
+                employee.model.reasoning_effort ? h(Badge, { tone: 'neutral' }, employee.model.reasoning_effort) : null)
             : h('span', { className: 'st-model-value st-model-value--muted' }, t('modelInherited'))
-          return h('div', { key: role.role, className: 'st-role-row' },
-            h('div', { className: `st-role-avatar${role.role === 'pm' ? ' st-role-avatar--lead' : ''}`, 'aria-hidden': true }, initialFor(role.name, role.role)),
+          return h('div', { key: `${groupRoleId}:${employee.uid}`, className: 'st-role-row' },
+            h('div', { className: `st-role-avatar${employee.is_primary_pm ? ' st-role-avatar--lead' : ''}`, 'aria-hidden': true }, initialFor(employee.name, employee.uid)),
             h('div', { className: 'st-role-main' },
               h('div', { className: 'st-role-name' },
-                h('span', {}, role.name),
-                h('span', { className: 'st-id' }, role.role)),
+                h('span', {}, employee.name),
+                h('span', { className: 'st-id' }, employee.uid),
+                employee.is_primary_pm ? h(Badge, { tone: 'accent' }, t('pmRole')) : null,
+                employee.enabled === false ? h(Badge, { tone: 'neutral' }, t('employeeDisabled')) : null),
               h('div', { className: 'st-role-meta' },
-                h(Badge, { tone: activityTone(roleActivity), dot: true }, activityLabel(roleActivity)),
-                h('span', {}, `${roleActivity.open_task_count ?? 0} ${t('openTaskCount')}`),
-                h('span', { className: 'st-role-flag' },
-                  role.assignable ? h(Icon, { name: 'check', size: 12 }) : null,
-                  role.assignable ? t('assignableShort') : role.role === 'pm' ? t('pmRole') : t('nonAssignableShort')),
-                role.wake?.enabled ? h(Badge, { tone: 'accent' }, t('autonomousBadge')) : null,
+                h(Badge, { tone: activityTone(employeeActivity), dot: true }, activityLabel(employeeActivity)),
+                h('span', {}, `${employeeActivity.open_task_count ?? 0} ${t('openTaskCount')}`),
+                h('span', { className: 'st-role-flag' }, (employee.role_names ?? []).join(' / ') || t('employeeNoRoles')),
+                employee.wake?.enabled ? h(Badge, { tone: 'accent' }, t('autonomousBadge')) : null,
                 memoryStat?.needs_compaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null),
-              roleStatsLine(role, t)),
+              roleStatsLine(employee, t)),
             h('div', { className: 'st-role-model' },
               h('span', { className: 'st-mini-label' }, t('model')),
               modelNode),
             h('div', { className: 'st-role-actions' },
               h('button', {
-                ref: (node) => { roleDetailButtonRefs.current[role.role] = node },
+                ref: (node) => { roleDetailButtonRefs.current[employee.uid] = node },
                 type: 'button',
                 className: 'st-btn st-btn--secondary st-btn--sm',
-                'aria-label': `${t('viewDetails')}: ${roleDisplayName(role)}`,
-                onClick: () => openRoleDetail(role),
+                'aria-label': `${t('viewDetails')}: ${employeeDisplayName(employee)}`,
+                onClick: () => openRoleDetail(employee),
               }, t('viewDetails')),
-              role.role !== 'pm'
+              !employee.is_primary_pm && employee.enabled !== false
                 ? h('button', {
                     type: 'button',
                     className: 'st-btn st-btn--secondary st-btn--sm',
-                    'aria-label': `${t('roleChat')}: ${roleDisplayName(role)}`,
-                    onClick: () => { void openRoleChatFromHome(role.role) },
+                    'aria-label': `${t('roleChat')}: ${employeeDisplayName(employee)}`,
+                    onClick: () => { void openRoleChatFromHome(employee.uid) },
                     disabled: roleChatBusy,
                   }, roleChatBusy ? t('roleChatOpening') : t('roleChat'))
                 : null))
@@ -10649,11 +11033,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
         function renderTeamTab() {
           const roles = team.roles ?? []
+          const employees = team.employees ?? []
           const defaultSteps = team.default_steps ?? []
           const children = [
             h('div', { key: 'head', className: 'st-section-head' },
               h('div', {},
-                h('h3', { className: 'st-section-title' }, h(Icon, { name: 'team', size: 16 }), t('roles')),
+                h('h3', { className: 'st-section-title' }, h(Icon, { name: 'team', size: 16 }), t('employees')),
                 h('p', { className: 'st-section-desc' }, t('homeRolesIntro')))),
           ]
           if (defaultSteps.length > 0) {
@@ -10664,9 +11049,28 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 h('span', { key: `step-${index}-${step}`, className: 'st-flow-chip' }, displayName(step)),
               ]).filter(Boolean)))
           }
-          children.push(roles.length === 0
-            ? h('div', { key: 'empty-roles' }, emptyState({ icon: 'team', title: t('noRoles') }))
-            : h('div', { key: 'roles', className: 'st-role-list' }, ...roles.map(renderRoleRow)))
+          if (roles.length === 0 && employees.length === 0) {
+            children.push(h('div', { key: 'empty-roles' }, emptyState({ icon: 'team', title: t('noRoles') })))
+            return children
+          }
+          for (const role of roles) {
+            const holders = employees.filter(employee => (employee.roles ?? []).includes(role.role))
+            children.push(h('section', { key: `employee-group-${role.role}`, className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, role.name, ' ', h('span', { className: 'st-id' }, role.role)),
+                h('div', { className: 'st-role-actions' },
+                  h(Badge, { tone: role.assignable ? 'success' : 'neutral' }, role.assignable ? t('assignableShort') : t('nonAssignableShort')),
+                  h('span', { className: 'st-muted' }, `${holders.length} ${t('employeeCount')}`))),
+              holders.length === 0
+                ? h('p', { className: 'st-muted' }, t('noEmployees'))
+                : h('div', { className: 'st-role-list' }, ...holders.map(employee => renderRoleRow(employee, role.role)))))
+          }
+          const unassigned = employees.filter(employee => !(employee.roles ?? []).length)
+          if (unassigned.length > 0) {
+            children.push(h('section', { key: 'employee-group-none', className: 'st-card' },
+              h('div', { className: 'st-card-head' }, h('h3', { className: 'st-card-title' }, t('employeeNoRoles'))),
+              h('div', { className: 'st-role-list' }, ...unassigned.map(employee => renderRoleRow(employee, 'none')))))
+          }
           return children
         }
 
@@ -10874,7 +11278,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const summary = team.summary ?? {}
           const topTabs = [
             ['overview', t('tabOverview'), null, null],
-            ['team', t('tabTeam'), (team.roles ?? []).length, null],
+            ['team', t('tabTeam'), (team.employees ?? []).length, null],
             ['watch', t('tabWatch'), null,
               team.tick_live ? (team.tick_live.status === 'paused' ? 'warn' : 'success') : (team.office?.tick ? 'idle' : null)],
             ['tasks', t('tabTasks'), (team.tasks ?? []).length, (summary.needs_human ?? 0) > 0 ? 'warn' : null],
@@ -10926,7 +11330,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 h('h3', { className: 'st-card-title' }, h(Icon, { name: 'list', size: 16 }), t('homeBasicInfo'))),
               h('div', { className: 'st-meta-grid' },
                 metaItem(t('primaryPm'), h(React.Fragment, null, pmTitle, ' ', h(Badge, { tone: pmTone, dot: Boolean(pmId) }, pmLabel))),
-                metaItem(t('tabTeam'), String((team.roles ?? []).length)),
+                metaItem(t('employees'), String((team.employees ?? []).length)),
                 metaItem(t('taskCount'), String(summary.total ?? (team.tasks ?? []).length)),
                 metaItem(t('needsHuman'), String(summary.needs_human ?? 0)),
                 metaItem(t('iteration'), `${iterationStateText(state, t)}${active ? ` · ${active.label || active.id} · ${active.title}` : ''}`),
@@ -10991,7 +11395,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }
 
         function renderRoleOverviewTab() {
-          const role = roleDetail?.role ?? (team.roles ?? []).find((candidate) => candidate.role === roleId)
+          const role = roleDetail?.employee ?? (team.employees ?? []).find((candidate) => candidate.uid === roleId)
           const roleActivity = roleDetail?.activity ?? role?.activity ?? {}
           const currentTasks = roleActivity.current_tasks ?? []
           const activeTaskItems = [...(roleActivity.current_tasks ?? []), ...(roleActivity.recent_tasks ?? [])]
@@ -10999,17 +11403,18 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const currentIds = new Set(currentTasks.map((task) => task.id))
           const recentTasks = uniqueTasks.filter((task) => !currentIds.has(task.id))
           const memoryChars = roleDetail?.memory?.chars ?? 0
-          const resetConfirm = roleResetConfirm === roleId && roleId && roleDetail?.role_chat
+          const inbox = roleDetail?.inbox ?? { pending: 0, recent: [] }
+          const resetConfirm = roleResetConfirm === roleId && roleId && roleDetail?.employee_chat
             ? h('div', {
                 key: 'role-reset-confirm',
                 className: 'st-reset-confirm',
                 role: 'region',
                 'aria-label': t('roleResetConfirmTitle'),
               },
-                h('div', { className: 'st-reset-confirm-title' }, `${t('roleResetConfirmTitle')} ${role ? roleDisplayName(role) : roleId}`),
+                h('div', { className: 'st-reset-confirm-title' }, `${t('roleResetConfirmTitle')} ${role ? employeeDisplayName(role) : roleId}`),
                 h('div', {}, t('roleResetConfirmText')),
                 h('div', { className: 'st-reset-confirm-actions' },
-                  h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: () => { void resetRoleChatFromHome(roleId) }, disabled: roleResetBusy === 'roleReset' }, roleResetBusy === 'roleReset' ? t('roleResetPending') : t('roleResetConfirm')),
+                  h('button', { type: 'button', className: 'st-btn st-btn--primary st-btn--sm', onClick: () => { void resetEmployeeChatFromHome(roleId) }, disabled: roleResetBusy === 'roleReset' }, roleResetBusy === 'roleReset' ? t('roleResetPending') : t('roleResetConfirm')),
                   h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => { setRoleResetConfirm(null); setRoleResetError('') }, disabled: roleResetBusy === 'roleReset' }, t('cancel'))))
             : null
           return [
@@ -11019,6 +11424,19 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   h(Icon, { name: 'alert', size: 16 }),
                   h('span', {}, roleResetError))
               : null,
+            h('section', { key: 'employee-profile', className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'team', size: 16 }), t('employeeProfile')),
+                role?.is_primary_pm ? h(Badge, { tone: 'accent' }, t('pmRole')) : null),
+              h('div', { className: 'st-meta-grid' },
+                metaItem(t('employeeRoles'), (role?.role_names ?? []).join(' / ') || '-'),
+                metaItem(t('employeeEnabled'), role?.enabled === false ? t('employeeDisabled') : t('employeeEnabled')),
+                metaItem(t('model'), role?.model
+                  ? `${role.model.provider} / ${role.model.model}${role.model.reasoning_effort ? ` · ${role.model.reasoning_effort}` : ''}`
+                  : t('modelInherited')),
+                metaItem(t('roleWakeEnabled'), role?.wake?.enabled
+                  ? `${role.wake.every_minutes ?? 30} ${t('tickUnit')}`
+                  : '-'))),
             h('section', { key: 'activity', className: 'st-card' },
               h('div', { className: 'st-card-head' },
                 h('h3', { className: 'st-card-title' }, h(Icon, { name: 'activity', size: 16 }), t('activity')),
@@ -11029,10 +11447,21 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 metaItem(t('lastActivity'), dateLabel(roleActivity.last_activity_at)),
                 metaItem(t('memoryChars'), h(React.Fragment, null, String(memoryChars),
                   memoryNeedsCompaction(memoryChars) ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)))),
-            roleId === 'pm' ? null : roleStatsCard(roleDetail?.stats ?? role?.stats, t),
+            roleStatsCard(roleDetail?.stats ?? role?.stats, t),
             h('section', { key: 'charter', className: 'st-card' },
               h('h3', { className: 'st-card-title' }, t('charter')),
               h('p', { className: 'st-record-summary st-charter-text' }, role?.charter ?? '-')),
+            h('section', { key: 'employee-inbox', className: 'st-card' },
+              h('div', { className: 'st-card-head' },
+                h('h3', { className: 'st-card-title' }, h(Icon, { name: 'list', size: 16 }), t('employeeInbox')),
+                h('span', { className: 'st-muted' }, `${inbox.pending ?? 0} ${t('employeePendingMessages')}`)),
+              (inbox.recent ?? []).length === 0
+                ? h('p', { className: 'st-muted' }, t('employeeInboxEmpty'))
+                : h('div', { className: 'st-focus-list' }, ...(inbox.recent ?? []).slice().reverse().map(message => h('div', { key: message.id, className: 'st-focus-item' },
+                    h('div', { className: 'st-item-head' },
+                      h('span', { className: 'st-item-title' }, message.content),
+                      h(Badge, { tone: message.read_at ? 'neutral' : 'warn' }, message.read_at ? t('read') : t('unread'))),
+                    h('div', { className: 'st-item-meta' }, dateLabel(message.created_at)))))),
             h('section', { key: 'current', className: 'st-card' },
               h('div', { className: 'st-card-head' }, h('h3', { className: 'st-card-title' }, t('currentWork'))),
               currentTasks.length === 0
@@ -11118,7 +11547,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             ['records', t('records')],
             ['memory', t('memory')],
           ]
-          return h('div', { className: 'st-tabs', role: 'tablist', 'aria-label': roleDetail?.role?.name ?? roleId ?? t('role') },
+          return h('div', { className: 'st-tabs', role: 'tablist', 'aria-label': roleDetail?.employee?.name ?? roleId ?? t('employee') },
             ...defs.map(([tabId, label]) => h('button', {
               key: tabId,
               type: 'button',
@@ -11135,7 +11564,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         }
 
         function renderRoleView() {
-          const role = roleDetail?.role ?? (team.roles ?? []).find((candidate) => candidate.role === roleId)
+          const role = roleDetail?.employee ?? (team.employees ?? []).find((candidate) => candidate.uid === roleId)
           const roleActivity = roleDetail?.activity ?? role?.activity ?? {}
           const header = h('div', { key: 'role-head', className: 'st-home-role-head' },
             h('button', {
@@ -11145,14 +11574,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               onClick: closeRoleDetail,
             }, h(Icon, { name: 'arrowLeft', size: 14 }), t('back')),
             h('div', { className: 'st-home-role-copy' },
-            h('h3', { className: 'st-home-role-title' }, role ? roleDisplayName(role) : (roleId ?? '-')),
+            h('h3', { className: 'st-home-role-title' }, role ? employeeDisplayName(role) : (roleId ?? '-')),
               h('div', { className: 'st-home-role-meta' },
               h('span', { className: 'st-id' }, roleId ?? '-'),
               h(Badge, { tone: activityTone(roleActivity), dot: true }, activityLabel(roleActivity)),
-              role && role.assignable !== undefined
-                ? h('span', {}, role.assignable ? t('assignableShort') : role.role === 'pm' ? t('pmRole') : t('nonAssignableShort'))
+              role
+                ? h('span', {}, [...(role.role_names ?? [])].join(' / ') || '—')
                 : null)),
-            roleId && roleId !== 'pm'
+            roleId && role && !role.is_primary_pm && role.enabled !== false
               ? h('button', {
                   type: 'button',
                   className: 'st-btn st-btn--secondary st-btn--sm',
@@ -11160,7 +11589,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   disabled: roleChatBusy,
                 }, roleChatBusy ? t('roleChatOpening') : t('roleChat'))
               : null,
-            roleId && roleDetail?.role_chat
+            roleId && roleDetail?.employee_chat
               ? h('button', {
                   type: 'button',
                   className: 'st-btn st-btn--reset st-btn--sm',

@@ -3,6 +3,7 @@ import path from 'node:path'
 import { SqliteLedger } from './sqlite-ledger.mjs'
 import { migrateLegacyStorage, upgradeTaskStorage } from './storage-migration.mjs'
 import { TeamError } from './team-errors.mjs'
+import { migrateEmployeesToLedger } from './employee-migration.mjs'
 
 async function fileExists(file) {
   try {
@@ -100,15 +101,39 @@ export async function migrateProjectToSqlite(root, { dryRun = false } = {}) {
     const existingVersions = await ledger.readAllVersions()
     const existingEvents = await ledger.readEvents()
     if (existingTasks.length > 0 || existingVersions.length > 0 || existingEvents.length > 0) {
+      if (dryRun) {
+        const employeePlan = await migrateEmployeesToLedger(projectRoot, { dryRun: true })
+        return {
+          migrated: false,
+          already_migrated: employeePlan.already_migrated,
+          dryRun: true,
+          root: projectRoot,
+          tasks: existingTasks.length,
+          versions: existingVersions.length,
+          events: existingEvents.length,
+          employees: (await ledger.readAllEmployees()).length,
+          employees_created: employeePlan.employees_created,
+          employee_migration: employeePlan,
+          message: employeePlan.already_migrated
+            ? 'the SQLite ledger already contains task and employee data'
+            : 'the SQLite ledger already contains task data; employee migration would run',
+        }
+      }
+      const employeePlan = await migrateEmployeesToLedger(projectRoot)
+      const employees = await ledger.readAllEmployees()
       return {
-        migrated: false,
-        already_migrated: true,
+        migrated: employeePlan.migrated,
+        already_migrated: employeePlan.already_migrated,
         dryRun,
         root: projectRoot,
         tasks: existingTasks.length,
         versions: existingVersions.length,
         events: existingEvents.length,
-        message: 'the SQLite ledger already contains data',
+        employees: employees.length,
+        employees_created: employeePlan.employees_created,
+        employee_migration: employeePlan,
+        backup: employeePlan.backup ?? null,
+        message: employeePlan.already_migrated ? 'the SQLite ledger already contains employee and task data' : 'employee identities migrated in the existing SQLite ledger',
       }
     }
   }
@@ -135,6 +160,7 @@ export async function migrateProjectToSqlite(root, { dryRun = false } = {}) {
 
   const collected = await collectJsonLedger(projectRoot)
   if (dryRun) {
+    const employeePlan = await migrateEmployeesToLedger(projectRoot, { dryRun: true })
     return {
       migrated: false,
       dryRun: true,
@@ -144,6 +170,7 @@ export async function migrateProjectToSqlite(root, { dryRun = false } = {}) {
       comments: collected.comments.length,
       versions: collected.versions.length,
       events: collected.events.length,
+      employee_migration: employeePlan,
     }
   }
 
@@ -188,6 +215,7 @@ export async function migrateProjectToSqlite(root, { dryRun = false } = {}) {
     archived.push('events')
   }
 
+  const employeePlan = await migrateEmployeesToLedger(projectRoot)
   return {
     migrated: true,
     already_migrated: false,
@@ -202,5 +230,9 @@ export async function migrateProjectToSqlite(root, { dryRun = false } = {}) {
     archived,
     upgraded: v2Count > 0,
     upgradedTasks: v2Count,
+    employees_created: employeePlan.employees_created,
+    employees: (await ledger.readAllEmployees()).length,
+    employee_backup: employeePlan.backup ?? null,
+    employee_migration: employeePlan,
   }
 }

@@ -228,11 +228,12 @@ export function builtinTemplate(id) {
 export function templateRolesFromSnapshot(snapshot) {
   const roles = {}
   for (const role of snapshot.roles ?? []) {
+    const holder = (snapshot.employees ?? []).find(employee => (employee.roles ?? []).includes(role.role))
     roles[role.role] = {
       name: role.name,
       assignable: role.assignable,
-      charter: role.charter,
-      model: role.model ?? null,
+      charter: role.charter ?? holder?.charter ?? `承担「${role.name}」岗位职责，对交付结果负责。`,
+      model: role.model ?? holder?.model ?? null,
     }
   }
   return {
@@ -268,18 +269,9 @@ export function buildTeamTemplateApplyPlan({ template, currentRoles = {}, curren
         assignmentWarnings.push({ role: roleId, task_ids: references })
       }
     }
-    const model = mode === 'replace' || !existing
-      ? (templateRole.model ?? null)
-      : (existing.model ?? null)
     const nextRole = {
       name: templateRole.name,
       assignable,
-      charter: templateRole.charter,
-      model,
-      codename: existing?.codename ?? templateRole.codename ?? null,
-      wake: existing?.wake
-        ? { enabled: Boolean(existing.wake.enabled), every_minutes: existing.wake.every_minutes ?? 30 }
-        : { enabled: false, every_minutes: 30 },
     }
     targetRoles[roleId] = nextRole
     if (!existing) {
@@ -288,9 +280,7 @@ export function buildTeamTemplateApplyPlan({ template, currentRoles = {}, curren
     }
     const fields = []
     if (existing.name !== nextRole.name) fields.push('name')
-    if (existing.charter !== nextRole.charter) fields.push('charter')
     if (Boolean(existing.assignable) !== Boolean(nextRole.assignable)) fields.push('assignable')
-    if (mode === 'replace' && JSON.stringify(existing.model ?? null) !== JSON.stringify(nextRole.model ?? null)) fields.push('model')
     if (fields.length > 0) rolesUpdated.push({ role: roleId, fields })
   }
   const rolesRemoved = mode === 'replace' ? currentIds.filter((id) => !templateIds.includes(id)) : []

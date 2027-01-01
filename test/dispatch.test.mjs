@@ -70,8 +70,8 @@ test('handoff snapshots preserve every decision and only the assigned role memor
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const store = new TeamStore(root)
   await store.status()
-  await store.memory({ role: 'developer', action: 'append', content: 'Developer private lesson.' })
-  await store.memory({ role: 'tester', action: 'append', content: 'Tester private lesson.' })
+  await store.memory({ employee_uid: 'E0004', action: 'append', content: 'Developer private lesson.' })
+  await store.memory({ employee_uid: 'E0005', action: 'append', content: 'Tester private lesson.' })
   await store.taskCreate({ title: 'Decisions', objective: 'Retain decisions.', acceptance: 'All answers available.', steps: ['developer'] })
   for (let index = 0; index < 5; index++) {
     await store.escalate({ task_id: 'T0001', question: `Question ${index}` })

@@ -1,13 +1,13 @@
-# 存储结构（SQLite 账本 / task schema v3）
+# 存储结构（SQLite 账本 / task schema v3 / 员工主实体）
 
-本文描述当前超级团队的持久化结构。任务、任务历史、评论、版本和事件已经迁到 SQLite（WAL）；配置、岗位记忆/直聊、保存视图、交付报告、handoff、worktree 等继续使用文件。旧 JSON 任务目录和版本目录不再被运行时读取。
+本文描述当前超级团队的持久化结构。任务、历史、评论、版本、审计事件，以及员工、员工-岗位关系、员工记忆及历史、直聊、收件箱和会话索引都在 SQLite（WAL）账本 `.super-team/ledger.sqlite`；配置、保存视图、字段定义、交付报告、handoff、worktree 等继续使用文件。旧 JSON 任务目录、版本目录和岗位目录都不再被运行时读取。
 
 ## 设计目标
 
-- 任务、历史、评论、版本和事件由一个事务型账本承载，写入不再逐任务重写文件。
-- 任务状态与历史在同一数据库事务中提交；`revision` 继续做 CAS。
+- 任务、历史、评论、版本、事件和员工私有数据由同一个事务型账本承载。
+- 任务状态与历史在同一事务中提交；`revision` 继续做 CAS。
+- 员工是身份主实体：岗位只是能力标签与分组；员工可以跨岗位，私有记忆、直聊、收件箱和唤醒都归员工 UID。
 - 大段集成日志、交付报告、handoff、worktree 仍作为文件产物保留，数据库只存元数据和路径。
-- 任务列表、历史、评论、版本、事件有独立表和索引；当前运行时在进程内缓存完整任务状态，避免每次操作重复解析账本。
 - 审计证据不直接删除；`BOARD.md` 仍是生成物，不是真源。
 
 ## 目录布局
@@ -17,31 +17,24 @@
   ledger.sqlite                  SQLite 账本（WAL 模式）
   ledger.sqlite-wal              SQLite WAL（运行时）
   ledger.sqlite-shm              SQLite 共享内存（运行时）
-  config.json                    项目、岗位、ticket_types、iteration 配置
-  office.json                    PM 指挥台绑定和 tick 镜像
+  config.json                    项目、岗位能力（仅 name/assignable）、ticket_types、iteration 配置
+  office.json                    PM 指挥台绑定、主 PM 员工 UID 和 tick 镜像
   BOARD.md                       由 SQLite 任务生成的只读看板
   task-views.json                已保存的筛选视图
   ticket-fields.json             自定义字段定义
   iteration/state.json           自主迭代运行状态
-  roles/<role>/
-    memory.md                    岗位长期记忆
-    memory-history/              记忆覆盖前的最近 5 个版本
-    chat.json                    岗位直聊绑定
-    inbox.json                   忙碌时用户留言队列
   handoffs/Txxxx/                每次派发的完整上下文和 prompt
   deliveries/Txxxx.md            最终交付报告
-  meetings/<meeting-id>.md       多岗位会议原始发言
+  meetings/<meeting-id>.md       多员工会议原始发言
   worktrees/Txxxx/               并行任务 git worktree
   tasks/Txxxx/artifacts/         任务产物（集成日志等；任务元数据在 SQLite）
   versions/Vxxxx/release.md      版本发布记录（版本元数据在 SQLite）
-  events/                        旧 JSON 事件目录的归档/迁移来源，运行时不再写入
-  index/
-    role-sessions.json           岗位 -> 历史会话 id 索引
-    memory-organized.json        岗位 -> 最近一次记忆整理回执
-  archive/                       旧 JSON 账本和迁移备份
+  archive/
+    json-ledger-<timestamp>/     旧 JSON 任务/版本/事件元数据（迁移后）
+    employee-model-<timestamp>/  旧 roles/、旧 index/ 和旧 config.json（员工迁移后）
 ```
 
-`task-views.json`、`ticket-fields.json`、`config.json`、`roles/<role>/memory.md` 等文件结构保持不变；迁移 SQLite 不影响这些文件。`BOARD.md` 仍由 `_writeBoard` 生成，方便人和外部工具只读查看。
+`task-views.json`、`ticket-fields.json`、`config.json` 和产物目录继续使用文件。员工不再有 `employees/<uid>/` 目录；旧 `roles/<role>/memory.md`、`chat.json`、`inbox.json`、`memory-history/` 在员工迁移成功后归档，不再读取。
 
 ## SQLite 表
 
@@ -60,24 +53,50 @@ versions(id TEXT PRIMARY KEY, revision INTEGER, status TEXT,
          updated_at TEXT, data TEXT NOT NULL)
 events(seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, event TEXT,
        task_id TEXT, role TEXT, data TEXT NOT NULL)
+employees(uid TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
+          charter TEXT NOT NULL, model TEXT, wake_enabled INTEGER, wake_every_minutes INTEGER,
+          enabled INTEGER, created_at TEXT, updated_at TEXT)
+employee_roles(uid TEXT, role_id TEXT, PRIMARY KEY(uid, role_id))
+employee_memory(uid TEXT PRIMARY KEY, content TEXT NOT NULL, updated_at TEXT,
+                organized_at TEXT, organized_chars INTEGER)
+employee_memory_history(seq INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT, at TEXT, content TEXT NOT NULL)
+employee_chats(uid TEXT PRIMARY KEY, session_id TEXT NOT NULL UNIQUE,
+               title TEXT, created_at TEXT, updated_at TEXT)
+employee_inbox(id TEXT PRIMARY KEY, uid TEXT, content TEXT NOT NULL, created_at TEXT, read_at TEXT)
+employee_sessions(uid TEXT, session_id TEXT, PRIMARY KEY(uid, session_id))
 ```
 
-- `tasks.data` 保存 `task.json` 的等价 JSON（含 `schemaVersion: 3`，不含 `history`/`results`）。
-- `tasks` 的列用于按状态、类型、负责人、报告人、版本、更新时间索引；`task_history`、`task_comments`、`versions`、`events` 都有对应索引。
-- `task_history` 一行一个历史条目；`_saveState` 只为变更任务写入元数据并重写该任务的历史行。
+索引覆盖任务的状态、类型、岗位负责人、报告人、版本、更新时间；员工启用状态、员工-岗位、员工-记忆、员工记忆历史、直聊会话、收件箱和会话索引；其他表按主键或任务/时间查询建立索引。
+
+### 任务账本
+
+- `tasks.data` 保存 task `schemaVersion: 3` 的等价 JSON（不含 `history` / `results`）。
+- `tasks` 的 `assignee_role` / `reporter_role` 是流程岗位快照；当前员工是 `data.assignee_employee_uid`，提交员工是 `data.reporter_employee_uid`，步骤指派是 `data.step_assignees`（与 `steps` 对齐）。
+- `task_history` 一行一个历史条目；每条同时记录 `role`、`employee_uid`、`employee_name`（历史版本缺失员工字段时，读取/迁移会按角色默认员工补齐）。`_saveState` 只为变更任务写入元数据并重写该任务的历史行。
 - `task_comments` 保存评论 JSON；`ticketGet` / `ticketDetail` 读取同一数据。
 - `versions.data` 保存版本 JSON（`schemaVersion: 2`，`ticket_ids` 引用真实工单）；`versions/Vxxxx/release.md` 仍是文件。
-- `events` 是审计事件流；`role_chat_bound` 等事件仍会触发 `index/role-sessions.json`、`index/memory-organized.json` 的更新。
+- `events` 是审计事件流，事件带 `role` / `employeeUid`（新事件），用于审计和排障，不是状态重放真源。
 
-## 任务账本
+### 员工与岗位
+
+- `employees.name_key` 是去除首尾空格、NFKC 归一化并转小写后的唯一键；改名只更新 `name` / `name_key`，不改变 `uid`。
+- `ledger_meta.next_employee_number` 保证 `E0001` 递增且不复用；新员工由账本事务分配 UID。
+- `employee_roles` 是员工-岗位多对多关系；一名员工可以有多个岗位，一个岗位也可以有多名员工。岗位定义（`config.roles`）只有 `name` / `assignable`。
+- `employee_memory` 是员工长期记忆；`employee_memory_history` 最多保留最近 5 个覆盖前版本。`replace`（PM `memory(action="replace")` 或直聊 `replace_memory`）会先写历史行；`append` / `remember` 不写历史。`organized_at` / `organized_chars` 是最近一次整理回执。
+- `employee_chats` 是员工直聊绑定；`session_id` 全局唯一。主 PM 员工不建立普通 employee_chat，使用 `office.pmSessionId`；`office.pmEmployeeUid` 指定主 PM。
+- `employee_inbox` 是忙碌时用户留给员工的留言；读取后写 `read_at`，当前保留全部消息。
+- `employee_sessions` 记录员工 -> 历史或当前会话 id，供用量统计和归属查询。
+
+## 任务 schema 与修订号
 
 任务 schema 仍为 3；`revision` 必填，正整数。`_saveState` 根据内存快照判断元数据或历史变化，自动递增 revision，然后把变更任务写入 SQLite。保存内容：
 
 - 任务定义：`title / objective / acceptance / context / priority / write_scopes / steps / depends_on / model_overrides / budget / memory_filter / custom_fields`
+- 员工与岗位：`reporter_role / reporter_employee_uid / assignee_role / assignee_employee_uid / step_assignees / co_assignee_roles`
 - 当前流程：`currentIndex / status / active / failures / gate / worktree / integration / integrationFailures / interruptions`
 - 交互记录：`feedback / decisions`
-- 交付信息：`deliveredAt / deliveryPath / createdAt / updatedAt / createdBy`
-- 工单元数据：`type / severity / labels / parent_id / relations / reporter_role / assignee_role / co_assignee_roles / resolution / closed_by / closed_gate / version_id / version_gate`
+- 交付信息：`deliveredAt / deliveryPath / createdAt / updatedAt / createdBy`（`createdBy` 为新员工 UID；旧任务迁移时按旧岗位补默认员工）
+- 工单元数据：`type / severity / labels / parent_id / relations / resolution / closed_by / closed_gate / version_id / version_gate`
 
 不保存到 `tasks.data`：
 
@@ -85,41 +104,35 @@ events(seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, event TEXT,
 - `results`：读取时由 history 重放得到。
 - `integration.output` / `integrationFailures[].output`：在任务 `artifacts/` 文件，任务只记录 `output_path` 和 `output_bytes`。
 
-### 任务修订号与条件更新
+### 修订号与条件更新
 
 - 每个任务从 `revision: 1` 开始；claim、complete、deliver、escalate、resume、worker control、task update 等变更都会递增。
 - `superteam_task_update` 必须带 `expected_revision`；任务开始后 `steps` 锁定；`depends_on` 必须存在且无环。
 - 修订号不匹配返回 `TASK_STALE_REVISION`，调用方必须重新读取。
 - `task_history` 保持只追加语义：读取任务时按 `seq` 还原历史，重放结果。
 
+### 领取与员工身份
+
+- 步骤未指定员工时，同岗位任意启用员工可领取；`step_assignees[index]` 指定后只有该 UID 可领取。`assignee_employee_uid` 记录当前负责员工。
+- PM 领取工作步骤时可选 `employee_uid`；不传时取步骤指定员工，否则取该岗位第一个未开启自主唤醒的启用员工。自主唤醒员工只能由本人直聊席位通过 `superteam_employee_work` 领取。
+- 工单历史写入 `employee_uid` / `employee_name` / `role`；交付历史也记录主 PM 员工。
+- 负责人展示为“岗位 · 员工”，筛选同时支持岗位（`assignee_role` / `reporter_role`）和员工（`assignee_employee_uid` / `reporter_employee_uid`）。
+
 ## 事件日志
 
 事件写入 SQLite `events` 表（`seq` 自增），不再按月写 `events/*.jsonl`。事件仍是审计/排障记录，不是状态重放真源。
 
-- `role_chat_bound` 和记忆整理事件仍会更新 `index/role-sessions.json` / `index/memory-organized.json`。
-- `roleMemoryOrganizedSince()` 优先读索引；索引缺失时回退查询事件。
-- 旧 JSON 事件目录在迁移时归档；`events` 表按需做归档/清理，当前不自动删除。
+- 新事件使用 `employeeUid` 指代员工身份；`role` 只在事件本身需要记录流程岗位时出现。
+- 员工直聊绑定、记忆整理、领取/完成、会议中断等事件写员工 UID。
+- `employee_sessions` 的会话索引由绑定、派发、席位领取/完成写入；无论读取还是迁移，都不再维护旧 `index/role-sessions.json` / `index/memory-organized.json`。
 
-## 索引
+## 会话索引与用量
 
-`index/role-sessions.json` 和 `index/memory-organized.json` 仍是 JSON 文件，用于避免按岗位扫描全量事件/历史。更新时机：
-
-- `bindRoleChat` 写入 `role_chat_bound` 时。
-- 自主岗位席位 `roleClaim` 时。
-- PM 派发 worker 的 `markWorkerDispatched` 时。
-- worker/席位 `complete` 时。
-
-读取只读索引，再补充当前 `chat.json` 绑定；没有索引时从事件和任务历史重建，但不落盘。
+`employeeSessionIndex()` 读取 `employee_sessions`，并补齐当前 `employee_chats` 中的会话。Host 的 `collectEmployeeUsage` 把任务/直聊/席位会话的模型步骤、工具调用和 token 用量归到员工 UID；缺少员工归属的旧 worker 会话仅在能从会话事件推断旧岗位时，映射到该岗位的默认员工。统计不跨员工混算。
 
 ## 记忆版本
 
-`memory.md` 仍是岗位长期记忆的唯一真源。`memory(action="replace")` 和直聊 `replace_memory` 覆盖前，会把旧内容写入：
-
-```text
-roles/<role>/memory-history/<timestamp>-<random>.md
-```
-
-只保留最近 5 个版本。追加（`memory_note` / `remember`）不创建版本。岗位直聊绑定、留言收件箱仍在 `roles/<role>/`；未来一岗多员工会迁到 `employees/<employeeId>/`，见 ITERATION.md §10。
+员工长期记忆的唯一真源是 `employee_memory.content`。`replace` / `replace_memory` 覆盖前把旧内容写入 `employee_memory_history`（同一 UID，按 `seq` 排序）；只保留最近 5 个版本。追加（`memory_note` / `remember`）不创建版本。旧岗位 `memory.md` 与 `memory-history/*.md` 在员工迁移时转成默认员工的初始记忆和历史行。
 
 ## 保留策略
 
@@ -129,24 +142,24 @@ roles/<role>/memory-history/<timestamp>-<random>.md
 | SQLite `task_comments` | 追加保留，当前没有自动归档 |
 | SQLite `versions` | 永久保留 |
 | SQLite `events` | 追加保留，当前没有自动归档 |
+| SQLite `employee_memory_history` | 每个员工最多 5 个覆盖前版本 |
+| 员工直聊 / 收件箱 | 保留，收件箱已读不自动裁剪 |
 | 集成日志 | 永久保留在任务 `artifacts/` |
-| `memory-history/` | 最多 5 个版本 |
 | handoffs | 保留用于审计，当前不自动删除 |
 | deliveries | 保留最终交付报告 |
 | worktrees | 已集成任务在 deliver 成功时自动 `git worktree remove`；分支和 commit 保留 |
-| `inbox.json` | 当前保留全部消息，已读不自动裁剪 |
 
 ## 锁与一致性
 
 - `TeamStore` 仍用 per-root 的进程内 promise 队列串行化；SQLite 写入使用 `BEGIN IMMEDIATE` 事务。
 - SQLite 使用 WAL、`synchronous=NORMAL`、`busy_timeout=5000`，允许读并发和事务写入。
-- 进程内状态缓存按 `ledgerDataVersion` 失效：每次任务写入递增版本，缓存命中时不再重新解析全量任务；操作异常时清除缓存，下一次读取重新从 SQLite 加载。
+- 进程内任务状态缓存按 `ledgerDataVersion` 失效：每次员工或任务写入递增版本；操作异常时清除缓存，下一次从 SQLite 重新加载。
 - 目前依赖单个 DSH Host 进程；跨进程同时写同一项目时的缓存失效/外部锁还未实现。`_writeBoard` 仍在每次保存时全量重写，任务量很大时应改为按需/防抖生成。
 - 当前 `panelSnapshot` / `ticketList` 仍把完整任务状态交给内存查询；查询级分页、虚拟列表和按条件 SQL 查询是下一阶段优化，不是当前存储层已完成的能力。
 
 ## 迁移
 
-运行时只读 SQLite `ledger.sqlite`；旧 `tasks/Txxxx/task.json`、`versions/Vxxxx/version.json` 和 `events/*.jsonl` 不再被读取。旧账本通过一次性脚本导入：
+运行时只读 SQLite `ledger.sqlite`；旧 `tasks/Txxxx/task.json`、`versions/Vxxxx/version.json`、`events/*.jsonl` 和 `roles/` 都不再被读取。当前项目与 `mygame` 使用同一个一次性脚本：
 
 ```bash
 node scripts/migrate-to-sqlite.mjs <project-root> --dry-run
@@ -155,13 +168,11 @@ node scripts/migrate-to-sqlite.mjs <project-root>
 
 迁移会：
 
-1. 如果项目还是 v1 `state.json`，先运行旧 `migrate-storage.mjs` 的 v1→任务目录迁移。
-2. 如果任务仍是 schema 2，先升级到 schema 3（补 `revision`）。
-3. 读取任务元数据、`history.jsonl`、`comments.jsonl`、`versions/*/version.json`、`events/*.jsonl`。
-4. 写入 SQLite 的 `tasks` / `task_history` / `task_comments` / `versions` / `events`。
-5. 把旧 `task.json`、`history.jsonl`、`comments.jsonl`、`version.json` 移到 `.super-team/archive/json-ledger-<timestamp>/`。
-6. 保留任务 `artifacts/`、`versions/Vxxxx/release.md`、交付报告、handoff、worktree、角色记忆和直聊文件。
+1. 如果项目还是 v1 `state.json`，先运行旧 `migrate-storage.mjs` 的 v1→任务目录迁移；schema 2 任务先升级到 schema 3（补 `revision`）。
+2. 读取任务元数据、`history.jsonl`、`comments.jsonl`、`versions/*/version.json`、`events/*.jsonl` 写入 SQLite；旧任务/版本/事件 JSON 元数据归档到 `.super-team/archive/json-ledger-<timestamp>/`。
+3. 为每个旧岗位生成默认员工：新 UID（`E0001` 起），姓名取旧 `codename`（缺失时生成唯一姓名），`roles` 包含旧岗位，职责/模型/唤醒沿用旧岗位配置；同一员工的记忆、记忆历史、直聊、收件箱、会话索引和记忆整理回执导入 SQLite。
+4. 给旧任务补 `reporter_employee_uid`、`assignee_employee_uid`、`createdBy`、`step_assignees`、历史 `employee_uid` / `employee_name` 和 active claim 员工；任务服务端仍然只按岗位步骤流转，默认 `assignee_employee_uid` 来自该步角色默认员工。
+5. 把旧 `roles/`、旧 `index/role-sessions.json`、`index/memory-organized.json` 和旧 `config.json` 副本归档，配置重写为 `schemaVersion: 2`（岗位只保留 `name` / `assignable`）；旧数据保留可审计。
+6. 不删除 worktree、handoffs、deliveries、任务 `artifacts/`、`versions/Vxxxx/release.md`。旧 `roles/` 中的岗位记忆/直聊/收件箱已导入 SQLite 后才归档。
 
-`--dry-run` 只输出计划，不写数据库、不移动文件。当前演示项目已在 2027-01-01 迁移（14 个任务、45 条历史、5 个版本、121 条事件）；`mygame` 还没有迁移，需要时单独运行同一脚本并先备份。
-
-旧脚本 `node scripts/migrate-storage.mjs <project-root> [--dry-run]` 仅保留给 v1/v2 JSON 账本的前置转换和测试使用；新项目/新迁移请使用 `migrate-to-sqlite.mjs`。
+`--dry-run` 只输出计划，不写数据库、不移动文件。`mygame` 的迁移状态见 README 变更记录；员工迁移可用 `scripts/migrate-to-sqlite.mjs` 重复执行，已迁移项目返回 `already_migrated`。旧脚本 `node scripts/migrate-storage.mjs <project-root> [--dry-run]` 仅保留给 v1/v2 JSON 账本的前置转换和测试使用；新项目/新迁移请使用 `migrate-to-sqlite.mjs`。

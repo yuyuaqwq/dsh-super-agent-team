@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { TeamStore } from '../src/team-store.mjs'
 import { apply as applyWorker } from '../worker.js'
-import { collectSessionMetrics, runRoleWakeScan } from '../index.js'
+import { collectSessionMetrics, runEmployeeWakeScan } from '../index.js'
 
 function makeWorkerTools(root) {
   const tools = new Map()
@@ -18,67 +18,67 @@ function makeWorkerTools(root) {
   return tools
 }
 
-test('role codenames are generated uniquely and per-role wake requires its direct chat', async (t) => {
+test('employee names are unique and per-employee wake requires a direct chat', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-autonomy-names-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
 
   const initial = await store.panelSnapshot({})
-  const initialCodenames = initial.roles.map((role) => role.codename)
-  assert.ok(initialCodenames.every(Boolean), 'default roles should receive generated codenames')
-  assert.equal(new Set(initialCodenames).size, initialCodenames.length)
-  assert.equal(initial.roles.find((role) => role.role === 'pm').wake.enabled, false)
-  const givenCodename = ['青禾', '北辰', '小满', '南枝', '知夏', '云杉'].find((name) => !initialCodenames.includes(name))
-  assert.ok(givenCodename, 'the test needs an unused codename')
+  const initialNames = initial.employees.map(employee => employee.name)
+  assert.equal(initial.employees.length, 6)
+  assert.ok(initialNames.every(Boolean))
+  assert.equal(new Set(initialNames).size, initialNames.length)
+  assert.equal(initial.employees.find(employee => employee.uid === 'E0001').is_primary_pm, true)
+  const givenName = ['青禾', '北辰', '小满', '南枝', '知夏', '云杉'].find(name => !initialNames.includes(name))
+  assert.ok(givenName, 'the test needs an unused employee name')
 
-  await store.bindRoleChat({ role: 'tester', sessionId: 'seat-tester' })
-  const saved = await store.configureRole({
+  await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-tester' })
+  const saved = await store.configureEmployee({
     sessionId: 'pm-session',
     action: 'set',
-    role: 'tester',
-    codename: givenCodename,
+    employee_uid: 'E0005',
+    name: givenName,
     wake_enabled: true,
     wake_every_minutes: 15,
   })
-  assert.equal(saved.role_config.codename, givenCodename)
-  assert.equal(saved.role_config.wake.enabled, true)
-  assert.equal(saved.role_config.wake.every_minutes, 15)
-  assert.equal(saved.chat_title_updated, true)
-  const chat = await store.getRoleChat({ role: 'tester' })
-  assert.equal(chat.chat.role_codename, givenCodename)
-  assert.ok(chat.chat.title.startsWith(`${givenCodename}（测试 / 验收） · `))
+  assert.equal(saved.employee.name, givenName)
+  assert.equal(saved.employee.wake.enabled, true)
+  assert.equal(saved.employee.wake.every_minutes, 15)
+  const chat = await store.getEmployeeChat({ employee_uid: 'E0005' })
+  assert.equal(chat.chat.employee_name, givenName)
+  assert.ok(chat.chat.title.startsWith(givenName))
 
   await assert.rejects(
-    () => store.configureRole({ sessionId: 'pm-session', action: 'set', role: 'developer', codename: givenCodename }),
-    (error) => error.code === 'CODENAME_IN_USE',
+    () => store.configureEmployee({ sessionId: 'pm-session', action: 'set', employee_uid: 'E0004', name: givenName }),
+    (error) => error.code === 'EMPLOYEE_NAME_IN_USE',
   )
   const added = await store.configureRole({
     sessionId: 'pm-session',
     action: 'set',
     role: 'writer',
     name: '文案',
-    charter: '负责文案。',
   })
-  assert.ok(added.role_config.codename)
-  assert.notEqual(added.role_config.codename, givenCodename)
-  assert.equal(added.role_config.wake.enabled, false)
+  assert.equal(added.role, 'writer')
+  const writer = (await store.panelSnapshot({})).employees.find(employee => employee.roles.includes('writer'))
+  assert.ok(writer && writer.uid && writer.name)
+  assert.equal(writer.wake.enabled, false)
 
   await assert.rejects(
-    () => store.configureRole({ sessionId: 'pm-session', action: 'set', role: 'developer', wake_enabled: true }),
-    (error) => error.code === 'ROLE_CHAT_REQUIRED',
+    () => store.configureEmployee({ sessionId: 'pm-session', action: 'set', employee_uid: 'E0004', wake_enabled: true }),
+    (error) => error.code === 'EMPLOYEE_CHAT_REQUIRED',
   )
   await assert.rejects(
-    () => store.configureRole({ sessionId: 'pm-session', action: 'set', role: 'pm', wake_enabled: true }),
-    (error) => error.code === 'ROLE_WAKE_PM',
+    () => store.configureEmployee({ sessionId: 'pm-session', action: 'set', employee_uid: 'E0001', wake_enabled: true }),
+    (error) => error.code === 'EMPLOYEE_WAKE_PM',
   )
   await assert.rejects(
-    () => store.configureRole({ sessionId: 'pm-session', action: 'set', role: 'tester', wake_every_minutes: 2 }),
-    (error) => error.code === 'CONFIG_INVALID',
+    () => store.configureEmployee({ sessionId: 'pm-session', action: 'set', employee_uid: 'E0005', wake_every_minutes: 2 }),
+    (error) => error.code === 'INVALID_ARGS',
   )
 })
 
-test('working roles block direct chat creation while messages are stored until the role reads them', async (t) => {
+test('working employees block direct chat creation while messages are stored until the employee reads them', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-autonomy-inbox-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const store = new TeamStore(root)
@@ -91,14 +91,14 @@ test('working roles block direct chat creation while messages are stored until t
     steps: ['developer'],
   })
   const claim = await store.claim({ sessionId: 'pm-session', task_id: 'T0001' })
-  const working = await store.getRoleChat({ role: 'developer' })
+  const working = await store.getEmployeeChat({ employee_uid: 'E0004' })
   assert.equal(working.activity.working, true)
   await assert.rejects(
-    () => store.bindRoleChat({ role: 'developer', sessionId: 'seat-dev' }),
-    (error) => error.code === 'ROLE_CHAT_BUSY',
+    () => store.bindEmployeeChat({ employee_uid: 'E0004', sessionId: 'seat-dev' }),
+    (error) => error.code === 'EMPLOYEE_CHAT_BUSY',
   )
-  await store.addRoleChatMessage({ role: 'developer', content: '收工后核对这个按钮流程。' })
-  assert.equal((await store.getRoleChat({ role: 'developer' })).pending_message_count, 1)
+  await store.addEmployeeChatMessage({ employee_uid: 'E0004', content: '收工后核对这个按钮流程。' })
+  assert.equal((await store.getEmployeeChat({ employee_uid: 'E0004' })).pending_message_count, 1)
 
   await store.complete({
     sessionId: 'pm-session',
@@ -108,13 +108,13 @@ test('working roles block direct chat creation while messages are stored until t
     summary: 'Buttons are fixed.',
     evidence: 'Local tests pass.',
   })
-  const bound = await store.bindRoleChat({ role: 'developer', sessionId: 'seat-dev' })
+  const bound = await store.bindEmployeeChat({ employee_uid: 'E0004', sessionId: 'seat-dev' })
   assert.equal(bound.created, true)
-  const consumed = await store.consumeRoleChatMessages({ role: 'developer', sessionId: 'seat-dev' })
+  const consumed = await store.consumeEmployeeChatMessages({ employee_uid: 'E0004', sessionId: 'seat-dev' })
   assert.equal(consumed.count, 1)
   assert.match(consumed.items[0].content, /按钮流程/)
-  assert.equal((await store.consumeRoleChatMessages({ role: 'developer', sessionId: 'seat-dev' })).count, 0)
-  const idle = await store.getRoleChat({ role: 'developer' })
+  assert.equal((await store.consumeEmployeeChatMessages({ employee_uid: 'E0004', sessionId: 'seat-dev' })).count, 0)
+  const idle = await store.getEmployeeChat({ employee_uid: 'E0004' })
   assert.equal(idle.activity.working, false)
   assert.equal(idle.pending_message_count, 0)
 })
@@ -124,11 +124,11 @@ test('an autonomous role seat claims only its own next step and the PM cannot di
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
-  await store.bindRoleChat({ role: 'tester', sessionId: 'seat-tester' })
-  await store.configureRole({
+  await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-tester' })
+  await store.configureEmployee({
     sessionId: 'pm-session',
     action: 'set',
-    role: 'tester',
+    employee_uid: 'E0005',
     wake_enabled: true,
     wake_every_minutes: 10,
   })
@@ -141,21 +141,21 @@ test('an autonomous role seat claims only its own next step and the PM cannot di
   })
   await assert.rejects(
     () => store.claim({ sessionId: 'pm-session', task_id: 'T0001' }),
-    (error) => error.code === 'AUTONOMOUS_ROLE',
+    (error) => error.code === 'AUTONOMOUS_EMPLOYEE',
   )
-  assert.equal((await store.roleWorkStatus({ role: 'tester' })).actionable, true)
-  const scan = await store.roleWakeScan()
-  assert.equal(scan.roles.length, 1)
-  assert.equal(scan.roles[0].actionable, true)
+  assert.equal((await store.employeeWorkStatus({ employee_uid: 'E0005' })).actionable, true)
+  const scan = await store.employeeWakeScan()
+  assert.equal(scan.employees.length, 1)
+  assert.equal(scan.employees[0].actionable, true)
 
   await assert.rejects(
-    () => store.roleClaim({ role: 'tester', sessionId: 'not-the-seat' }),
-    (error) => error.code === 'NOT_ROLE_CHAT',
+    () => store.employeeClaim({ employee_uid: 'E0005', sessionId: 'not-the-seat' }),
+    (error) => error.code === 'NOT_EMPLOYEE_CHAT',
   )
-  const claim = await store.roleClaim({ role: 'tester', sessionId: 'seat-tester' })
-  assert.equal(claim.claimed_by, 'role-seat')
-  assert.match(claim.instruction, /【自主岗位执行】/)
-  assert.match(claim.instruction, /superteam_role_work\(action="complete"/)
+  const claim = await store.employeeClaim({ employee_uid: 'E0005', sessionId: 'seat-tester' })
+  assert.equal(claim.claimed_by, 'employee-seat')
+  assert.match(claim.instruction, /【员工自主执行】/)
+  assert.match(claim.instruction, /superteam_employee_work\(action="complete"/)
   await assert.rejects(
     () => store.complete({
       sessionId: 'pm-session',
@@ -165,11 +165,11 @@ test('an autonomous role seat claims only its own next step and the PM cannot di
       summary: 'The PM must not complete the seat step.',
       evidence: 'none',
     }),
-    (error) => error.code === 'ROLE_SEAT_ACTIVE',
+    (error) => error.code === 'EMPLOYEE_SEAT_ACTIVE',
   )
   await assert.rejects(
-    () => store.roleComplete({
-      role: 'tester',
+    () => store.employeeComplete({
+      employee_uid: 'E0005',
       sessionId: 'not-the-seat',
       task_id: 'T0001',
       token: claim.token,
@@ -177,10 +177,10 @@ test('an autonomous role seat claims only its own next step and the PM cannot di
       summary: 'Wrong session.',
       evidence: 'none',
     }),
-    (error) => error.code === 'NOT_ROLE_CHAT',
+    (error) => error.code === 'NOT_EMPLOYEE_CHAT',
   )
-  const completed = await store.roleComplete({
-    role: 'tester',
+  const completed = await store.employeeComplete({
+    employee_uid: 'E0005',
     sessionId: 'seat-tester',
     task_id: 'T0001',
     token: claim.token,
@@ -200,11 +200,11 @@ test('worker role-work tool claims and completes only for its bound seat', async
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
-  await store.bindRoleChat({ role: 'tester', sessionId: 'seat-tester' })
-  await store.configureRole({
+  await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-tester' })
+  await store.configureEmployee({
     sessionId: 'pm-session',
     action: 'set',
-    role: 'tester',
+    employee_uid: 'E0005',
     wake_enabled: true,
   })
   await store.taskCreate({
@@ -215,19 +215,19 @@ test('worker role-work tool claims and completes only for its bound seat', async
     steps: ['tester'],
   })
   const tools = makeWorkerTools(root)
-  const work = tools.get('superteam_role_work')
-  const roleChat = tools.get('superteam_role_chat')
+  const work = tools.get('superteam_employee_work')
+  const roleChat = tools.get('superteam_employee_chat')
   assert.ok(work)
-  await store.addRoleChatMessage({ role: 'tester', content: '这会后才处理。' })
+  await store.addEmployeeChatMessage({ employee_uid: 'E0005', content: '这会后才处理。' })
   const exec = { agent: { session: { id: 'seat-tester' } } }
   const unbound = { agent: { session: { id: 'ordinary-worker' } } }
-  await assert.rejects(() => work.execute({ action: 'claim' }, unbound), /NOT_ROLE_CHAT/)
+  await assert.rejects(() => work.execute({ action: 'claim' }, unbound), /NOT_EMPLOYEE_CHAT/)
   const claim = await work.execute({ action: 'claim' }, exec)
   assert.equal(claim.role, 'tester')
   assert.ok(claim.token)
   const autonomousRead = await roleChat.execute({ action: 'read', include_messages: false }, exec)
   assert.equal(autonomousRead.pending_messages.length, 0)
-  assert.equal((await store.getRoleChat({ role: 'tester' })).pending_message_count, 1)
+  assert.equal((await store.getEmployeeChat({ employee_uid: 'E0005' })).pending_message_count, 1)
   const result = await work.execute({
     action: 'complete',
     task_id: claim.task_id,
@@ -240,7 +240,7 @@ test('worker role-work tool claims and completes only for its bound seat', async
   assert.equal(result.status, 'ready_delivery')
   const directRead = await roleChat.execute({ action: 'read' }, exec)
   assert.equal(directRead.unread_message_count, 1)
-  assert.equal((await store.getRoleChat({ role: 'tester' })).pending_message_count, 0)
+  assert.equal((await store.getEmployeeChat({ employee_uid: 'E0005' })).pending_message_count, 0)
 })
 
 test('role wake scan is Host-gated, event-first and silent when no role step is ready', async (t) => {
@@ -248,11 +248,11 @@ test('role wake scan is Host-gated, event-first and silent when no role step is 
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
-  await store.bindRoleChat({ role: 'tester', sessionId: 'seat-tester' })
-  await store.configureRole({
+  await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-tester' })
+  await store.configureEmployee({
     sessionId: 'pm-session',
     action: 'set',
-    role: 'tester',
+    employee_uid: 'E0005',
     wake_enabled: true,
     wake_every_minutes: 15,
   })
@@ -274,7 +274,7 @@ test('role wake scan is Host-gated, event-first and silent when no role step is 
       : undefined,
   }
   const wakeState = new Map()
-  assert.equal((await runRoleWakeScan(ctx, wakeState, 1000)).woke.length, 0, 'no pending step means no model wake')
+  assert.equal((await runEmployeeWakeScan(ctx, wakeState, 1000)).woke.length, 0, 'no pending step means no model wake')
   await store.taskCreate({
     sessionId: 'pm-session',
     title: 'Wake me',
@@ -283,18 +283,18 @@ test('role wake scan is Host-gated, event-first and silent when no role step is 
     steps: ['tester'],
   })
   agent.status = 'idle'
-  const first = await runRoleWakeScan(ctx, wakeState, 2000)
+  const first = await runEmployeeWakeScan(ctx, wakeState, 2000)
   assert.equal(first.woke.length, 1)
-  assert.equal(first.woke[0].role, 'tester')
-  assert.match(agent.followups[0].content[0].text, /【岗位自主唤醒】/)
-  assert.match(agent.followups[0].content[0].text, /superteam_role_work\(action="claim"\)/)
+  assert.equal(first.woke[0].employee_uid, 'E0005')
+  assert.match(agent.followups[0].content[0].text, /【员工自主唤醒】/)
+  assert.match(agent.followups[0].content[0].text, /superteam_employee_work\(action="claim"\)/)
   agent.status = 'idle'
-  const cooldown = await runRoleWakeScan(ctx, wakeState, 3000)
+  const cooldown = await runEmployeeWakeScan(ctx, wakeState, 3000)
   assert.equal(cooldown.woke.length, 0, 'the interval must cool down repeated idle wakes')
   agent.status = 'running'
-  await runRoleWakeScan(ctx, wakeState, 4000)
+  await runEmployeeWakeScan(ctx, wakeState, 4000)
   agent.status = 'idle'
-  const immediate = await runRoleWakeScan(ctx, wakeState, 5000)
+  const immediate = await runEmployeeWakeScan(ctx, wakeState, 5000)
   assert.equal(immediate.woke.length, 1, 'a newly idle seat can be woken immediately')
   assert.equal(agent.followups.length, 2)
 })

@@ -162,7 +162,15 @@ export async function migrateLegacyStorage(rootArg, { dryRun = false } = {}) {
     }
 
     const rebuilt = rebuildTaskResults(task)
-    if (!isDeepStrictEqual(rebuilt, oldResults)) {
+    const resultFields = (results) => Object.fromEntries(Object.entries(results ?? {}).map(([index, result]) => [index, {
+      outcome: result?.outcome,
+      role: result?.role,
+      summary: result?.summary,
+      evidence: result?.evidence,
+      risks: result?.risks,
+      at: result?.at,
+    }]))
+    if (!isDeepStrictEqual(resultFields(rebuilt), resultFields(oldResults))) {
       throw new Error(`task ${task.id}: derived step results do not match the legacy results; refusing to migrate because rework history would change the current result set`)
     }
     task.history = task.history ?? []

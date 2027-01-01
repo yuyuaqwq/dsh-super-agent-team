@@ -107,31 +107,31 @@ test('client guards working role direct chats opened from the sidebar with a not
     order: 10,
     locale: 'superteam.panel',
   })
-  assert.match(source, /getRoleChatForSession/)
-  assert.match(source, /claimant === 'role-seat'/)
-  assert.match(source, /leaveRoleMessage/)
-  assert.match(source, /forceRoleMeeting/)
+  assert.match(source, /getEmployeeChatForSession/)
+  assert.match(source, /claimant === 'employee-seat'/)
+  assert.match(source, /leaveEmployeeMessage/)
+  assert.match(source, /forceEmployeeMeeting/)
   assert.match(source, /roleWorkBlockedText/)
   assert.match(source, /roleWorkBannerPm/)
   assert.match(source, /roleWorkLeaveNotice/)
   assert.match(source, /roleWorkForcedNotice/)
   assert.match(source, /superteam_resume/)
   assert.match(source, /props\.useSession\(s => s\.running\)/)
-  assert.match(source, /useRoleChatWatch\(props\.sessionId, sessionRunning\)/)
+  assert.match(source, /useEmployeeChatWatch\(props\.sessionId, sessionRunning\)/)
   assert.match(source, /\.st-role-work-banner\{/)
   assert.match(source, /\.st-composer-guard\{/)
 })
 
 test('client exposes the multi-role meeting dialog and starts meetings through the Host', () => {
   assert.match(source, /function RoleMeetingDialog\(/)
-  assert.match(source, /call\('startRoleMeeting', \{/)
-  assert.match(source, /sessionId,\s+roles: selected,\s+topic: topic\.trim\(\),\s+confirm: true,\s+interrupt,/)
+  assert.match(source, /call\('startEmployeeMeeting', \{/)
+  assert.match(source, /sessionId,\s+employees: selected,\s+topic: topic\.trim\(\),\s+confirm: true,\s+interrupt,/)
   assert.match(source, /interrupt_confirmed: true/)
   assert.match(source, /setMeetingOpen\(true\)/)
   assert.match(source, /meetingOpen && data\?\.initialized/)
   assert.match(source, /meetingInterruptLabel/)
   assert.match(source, /meetingStartInterrupt/)
-  assert.match(source, /role\.activity\?\.status === 'working'/)
+  assert.match(source, /employee\.activity\?\.status === 'working'/)
   assert.match(source, /\.st-meeting-roles\{/)
   assert.match(source, /\.st-meeting-speech\{/)
   assert.match(source, /meetingPmNotified/)
@@ -150,8 +150,8 @@ test('client offers quick-create team in an uninitialized workspace and opens th
 test('client renders the panel before token usage finishes and merges usage asynchronously', () => {
   assert.match(source, /call\('getPanel', \{ sessionId: requestedSessionId, include_usage: false \}\)/)
   assert.match(source, /async function loadRoleUsage\(requestId, requestedSessionId\)/)
-  assert.match(source, /call\('getRoleUsage', \{ sessionId: requestedSessionId \}\)/)
-  assert.match(source, /applyRoleUsageToPanel/)
+  assert.match(source, /call\('getEmployeeUsage', \{ sessionId: requestedSessionId \}\)/)
+  assert.match(source, /applyEmployeeUsageToPanel/)
   assert.match(source, /result\.usage_pending === true/)
   assert.match(source, /usageLoadingNotice/)
 })
@@ -239,7 +239,7 @@ test('client global home page is read-only and reuses the workspace-scoped RPCs'
   assert.match(source, /function openPrimaryPm\(/)
   assert.match(source, /call\('listTeams', \{\}\)/)
   assert.match(source, /call\('getTeam', \{ workspace_id: workspaceId \}\)/)
-  assert.match(source, /call\('getTeamRoleDetail', \{/)
+  assert.match(source, /call\('getTeamEmployeeDetail', \{/)
   assert.match(source, /workspaceUi\.openSession\(pmSessionId\)/)
   assert.match(source, /homeReadOnlyNote/)
   assert.match(source, /\.st-home\{/)
@@ -314,9 +314,9 @@ test('client template tab exposes preview, guarded apply and custom template edi
 })
 
 test('client exposes direct role chat from project and global role lists', () => {
-  assert.match(source, /async function openRoleChatSession\(/)
-  assert.match(source, /call\('getRoleChat'/)
-  assert.match(source, /call\('bindRoleChat'/)
+  assert.match(source, /async function openEmployeeChatSession\(/)
+  assert.match(source, /call\('getEmployeeChat'/)
+  assert.match(source, /call\('bindEmployeeChat'/)
   assert.match(source, /agentPreset: 'superteam-worker'/)
   // A direct chat must always bind a brand-new session: connectWorkspace reuses a
   // reusable blank, and a bound direct-chat session stays blank, which trips
@@ -325,31 +325,31 @@ test('client exposes direct role chat from project and global role lists', () =>
   assert.match(source, /typeof sessionsUi\.create !== 'function'/)
   assert.match(source, /sessionsUi\.create\(\{\s+workspaceId: targetWorkspace,\s+agentPreset: 'superteam-worker',?\s+\}\)/)
   assert.doesNotMatch(source, /\.connectWorkspace\(/)
-  assert.match(source, /async function openRoleChat\(roleOrId\)/)
+  assert.match(source, /async function openRoleChat\(employeeOrUid\)/)
   assert.match(source, /async function openRoleChatFromHome\(targetRoleId\)/)
-  assert.match(source, /role\.role !== 'pm'/)
+  assert.match(source, /!employee\.is_primary_pm && employee\.enabled !== false/)
   assert.match(source, /t\('roleChat'\)/)
   assert.match(source, /roleChatOpening/)
   assert.match(source, /roleChatOpenFailed/)
   assert.match(source, /roleChatError/)
   assert.match(source, /roleChatBusy/)
   assert.match(source, /if \(lookup\.chat\?\.session_id\)/)
-  assert.match(source, /if \(roleSeatTask\(lookup\)\)/)
-  assert.match(source, /call\('ensureRoleChatStarted'/)
+  assert.match(source, /if \(employeeSeatTask\(lookup\)\)/)
+  assert.match(source, /call\('ensureEmployeeChatStarted'/)
   assert.match(source, /function RoleChatGate\(/)
-  assert.match(source, /call\('leaveRoleMessage'/)
-  assert.match(source, /call\('forceRoleMeeting'/)
+  assert.match(source, /call\('leaveEmployeeMessage'/)
+  assert.match(source, /call\('forceEmployeeMeeting'/)
   assert.match(source, /roleChatBusyTitle/)
   assert.match(source, /roleMessageSend/)
   assert.match(source, /roleForceConfirmButton/)
 })
 
 function loadOpenRoleChatSessionFactory() {
-  const start = source.indexOf('      async function openRoleChatSession(')
+  const start = source.indexOf('      async function openEmployeeChatSession(')
   const end = source.indexOf('\n      function RoleChatGate(', start)
-  assert.ok(start >= 0 && end > start, 'openRoleChatSession source should be discoverable')
+  assert.ok(start >= 0 && end > start, 'openEmployeeChatSession source should be discoverable')
   const fnSource = source.slice(start, end)
-  return new Function('ctx', 'call', 'fallbackText', `${fnSource}\nreturn openRoleChatSession`)
+  return new Function('ctx', 'call', 'fallbackText', `${fnSource}\nreturn openEmployeeChatSession`)
 }
 
 test('role direct chat creates a brand-new session when the role has no binding', async () => {
@@ -370,19 +370,19 @@ test('role direct chat creates a brand-new session when the role has no binding'
     },
   }
   async function call(endpoint, payload) {
-    if (endpoint === 'getRoleChat') {
-      assert.deepEqual(payload, { role: 'tester', workspace_id: 'ws-1' })
-      return { role: 'tester', workspace_id: 'ws-1', chat: null, activity: { working: false } }
+    if (endpoint === 'getEmployeeChat') {
+      assert.deepEqual(payload, { employee_uid: 'E0005', workspace_id: 'ws-1' })
+      return { employee_uid: 'E0005', workspace_id: 'ws-1', chat: null, activity: { working: false } }
     }
-    if (endpoint === 'bindRoleChat') {
+    if (endpoint === 'bindEmployeeChat') {
       assert.equal(payload.sessionId, 'session-fresh')
-      assert.equal(payload.role, 'tester')
-      return { chat: { session_id: 'session-fresh', role: 'tester' }, created: true }
+      assert.equal(payload.employee_uid, 'E0005')
+      return { chat: { session_id: 'session-fresh', employee_uid: 'E0005' }, created: true }
     }
     throw new Error(`unexpected endpoint ${endpoint}`)
   }
   const openRoleChatSession = loadOpenRoleChatSessionFactory()(ctx, call, (key) => key)
-  const outcome = await openRoleChatSession({ role: 'tester', workspaceId: 'ws-1' })
+  const outcome = await openRoleChatSession({ employeeUid: 'E0005', workspaceId: 'ws-1' })
   assert.equal(outcome.status, 'opened')
   assert.equal(outcome.chat.session_id, 'session-fresh')
   assert.deepEqual(created, [{ workspaceId: 'ws-1', agentPreset: 'superteam-worker' }])
@@ -400,26 +400,26 @@ test('role direct chat opens the existing binding without creating another sessi
     },
   }
   async function call(endpoint, payload) {
-    if (endpoint === 'ensureRoleChatStarted') {
+    if (endpoint === 'ensureEmployeeChatStarted') {
       ensureCalls += 1
       assert.deepEqual(payload, {
         sessionId: 'existing-chat',
-        role: 'tester',
+        employee_uid: 'E0005',
         workspace_id: 'ws-1',
       })
       return { started: false, already_started: true }
     }
-    assert.equal(endpoint, 'getRoleChat')
-    assert.deepEqual(payload, { role: 'tester', sessionId: 'pm-session' })
+    assert.equal(endpoint, 'getEmployeeChat')
+    assert.deepEqual(payload, { employee_uid: 'E0005', sessionId: 'pm-session' })
     return {
-      role: 'tester',
+      employee_uid: 'E0005',
       workspace_id: 'ws-1',
-      chat: { session_id: 'existing-chat', role: 'tester' },
+      chat: { session_id: 'existing-chat', employee_uid: 'E0005' },
       activity: { working: false },
     }
   }
   const openRoleChatSession = loadOpenRoleChatSessionFactory()(ctx, call, (key) => key)
-  const outcome = await openRoleChatSession({ role: 'tester', sessionId: 'pm-session' })
+  const outcome = await openRoleChatSession({ employeeUid: 'E0005', sessionId: 'pm-session' })
   assert.equal(outcome.status, 'opened')
   assert.equal(outcome.chat.session_id, 'existing-chat')
   assert.deepEqual(opened, ['existing-chat'])
@@ -441,22 +441,22 @@ test('role direct chat refreshes the session list before opening a repaired blan
     },
   }
   async function call(endpoint) {
-    if (endpoint === 'getRoleChat') {
+    if (endpoint === 'getEmployeeChat') {
       return {
-        role: 'tester',
+        employee_uid: 'E0005',
         workspace_id: 'ws-1',
-        chat: { session_id: 'legacy-chat', role: 'tester' },
+        chat: { session_id: 'legacy-chat', employee_uid: 'E0005' },
         activity: { working: false },
       }
     }
-    if (endpoint === 'ensureRoleChatStarted') {
+    if (endpoint === 'ensureEmployeeChatStarted') {
       steps.push('ensure')
       return { started: true, already_started: false }
     }
     throw new Error(`unexpected endpoint ${endpoint}`)
   }
   const openRoleChatSession = loadOpenRoleChatSessionFactory()(ctx, call, (key) => key)
-  const outcome = await openRoleChatSession({ role: 'tester', sessionId: 'pm-session' })
+  const outcome = await openRoleChatSession({ employeeUid: 'E0005', sessionId: 'pm-session' })
   assert.equal(outcome.status, 'opened')
   assert.deepEqual(steps, ['ensure', 'refresh', 'open:legacy-chat'])
 })
@@ -476,15 +476,15 @@ test('role direct chat opens the repaired worker session when the old preset is 
     },
   }
   async function call(endpoint) {
-    if (endpoint === 'getRoleChat') {
+    if (endpoint === 'getEmployeeChat') {
       return {
-        role: 'planner',
+        employee_uid: 'E0002',
         workspace_id: 'ws-1',
-        chat: { session_id: 'legacy-standard', role: 'planner' },
+        chat: { session_id: 'legacy-standard', employee_uid: 'E0002' },
         activity: { working: false },
       }
     }
-    if (endpoint === 'ensureRoleChatStarted') {
+    if (endpoint === 'ensureEmployeeChatStarted') {
       steps.push('ensure')
       return {
         started: true,
@@ -497,7 +497,7 @@ test('role direct chat opens the repaired worker session when the old preset is 
     throw new Error(`unexpected endpoint ${endpoint}`)
   }
   const openRoleChatSession = loadOpenRoleChatSessionFactory()(ctx, call, (key) => key)
-  const outcome = await openRoleChatSession({ role: 'planner', sessionId: 'pm-session' })
+  const outcome = await openRoleChatSession({ employeeUid: 'E0002', sessionId: 'pm-session' })
   assert.equal(outcome.status, 'opened')
   assert.equal(outcome.chat.session_id, 'fresh-worker')
   assert.equal(outcome.replaced, true)
@@ -520,20 +520,20 @@ test('role direct chat opens an idle seat while a PM worker runs but gates a run
     active_worker: { claimant: 'pm', seat_session_id: null },
   }
   async function call(endpoint) {
-    if (endpoint === 'ensureRoleChatStarted') {
+    if (endpoint === 'ensureEmployeeChatStarted') {
       ensureCalls += 1
       return { started: true }
     }
-    assert.equal(endpoint, 'getRoleChat')
+    assert.equal(endpoint, 'getEmployeeChat')
     return {
-      role: 'tester',
+      employee_uid: 'E0005',
       workspace_id: 'ws-1',
-      chat: { session_id: 'existing-chat', role: 'tester' },
+      chat: { session_id: 'existing-chat', employee_uid: 'E0005' },
       activity: { working: true, current_tasks: [working] },
     }
   }
   const openRoleChatSession = loadOpenRoleChatSessionFactory()(ctx, call, (key) => key)
-  const pmWorker = await openRoleChatSession({ role: 'tester', sessionId: 'pm-session' })
+  const pmWorker = await openRoleChatSession({ employeeUid: 'E0005', sessionId: 'pm-session' })
   assert.equal(pmWorker.status, 'opened')
   assert.equal(pmWorker.chat.session_id, 'existing-chat')
   assert.deepEqual(opened, ['existing-chat'])
@@ -542,38 +542,59 @@ test('role direct chat opens an idle seat while a PM worker runs but gates a run
   working = {
     id: 'T0001',
     title: 'Background work',
-    active_worker: { claimant: 'role-seat', seat_session_id: 'existing-chat' },
+    active_worker: { claimant: 'employee-seat', seat_session_id: 'existing-chat' },
   }
-  const seat = await openRoleChatSession({ role: 'tester', sessionId: 'pm-session' })
+  const seat = await openRoleChatSession({ employeeUid: 'E0005', sessionId: 'pm-session' })
   assert.equal(seat.status, 'working')
-  assert.equal(seat.lookup.activity.current_tasks[0].active_worker.claimant, 'role-seat')
+  assert.equal(seat.lookup.activity.current_tasks[0].active_worker.claimant, 'employee-seat')
   assert.deepEqual(opened, ['existing-chat'])
   assert.equal(ensureCalls, 1)
 })
 
-test('client exposes codename and per-role autonomous wake in the role editor', () => {
-  assert.match(source, /roleCodename/)
-  assert.match(source, /roleCodenameHelp/)
+test('client exposes employee UID, unique name, cross-role assignment, model and wake in the employee editor', () => {
+  assert.match(source, /function renderRoleForm\(\)/)
+  assert.match(source, /const hasPmRole = form\.roles\.includes\('pm'\)/)
+  assert.match(source, /function toggleFormRole\(roleId\)/)
+  assert.match(source, /employeeUidHelp/)
+  assert.match(source, /employeeNameHelp/)
+  assert.match(source, /employeeRolesHelp/)
   assert.match(source, /roleWakeEnabled/)
   assert.match(source, /roleWakeEvery/)
-  assert.match(source, /wake_enabled: isPmRole \? false : Boolean\(form\.wakeEnabled\)/)
+  assert.match(source, /wake_enabled: hasPmRole \? false : Boolean\(form\.wakeEnabled\)/)
   assert.match(source, /wake_every_minutes: Number\(form\.wakeMinutes\)/)
   assert.match(source, /roleWakeEveryInvalid/)
-  assert.match(source, /codename: form\.codename\.trim\(\)/)
+  assert.match(source, /roles: \[\.\.\.form\.roles\]/)
+  assert.match(source, /call\('saveEmployee', payload\)/)
 })
 
-test('client exposes context reset and memory tidy for roles including PM and confirms before resetting', () => {
-  assert.match(source, /data\?\.role_chat\?\.role/)
-  assert.match(source, /async function resetRoleContext\(targetRole = null\)/)
-  assert.match(source, /call\('resetRoleChat', \{ role, sessionId, confirm: true \}\)/)
-  assert.match(source, /call\('resetRoleChat', \{\s+role: targetRoleId,\s+workspace_id: workspaceId,\s+confirm: true,/)
-  assert.match(source, /detailRoleId && detailData\?\.role_chat/)
-  assert.match(source, /roleId && roleDetail\?\.role_chat/)
+test('client keeps compact role capability management with employee blockers surfaced', () => {
+  assert.match(source, /function renderTeam\(\)/)
+  assert.match(source, /key: 'role-management'/)
+  assert.match(source, /t\('roleManageTitle'\)/)
+  assert.match(source, /t\('roleManageHint'\)/)
+  assert.match(source, /function beginNewRole\(\)/)
+  assert.match(source, /function beginEditRole\(role\)/)
+  assert.match(source, /function renderRoleManageForm\(\)/)
+  assert.match(source, /function renderRoleDeleteConfirm\(\)/)
+  assert.match(source, /call\('saveRole', \{/)
+  assert.match(source, /call\('deleteRole', \{ sessionId, role: roleId \}\)/)
+  assert.match(source, /setDeleteConfirmRole\(role\.role\)/)
+  assert.match(source, /role\.role !== 'pm'/)
+  assert.match(source, /setRoleFormError\(err instanceof Error \? err\.message : String\(err\)\)/)
+})
+
+test('client exposes context reset and memory tidy for employees including the primary PM and confirms before resetting', () => {
+  assert.match(source, /data\?\.employee_chat\?\.employee_uid/)
+  assert.match(source, /async function resetRoleContext\(targetEmployeeUid = null\)/)
+  assert.match(source, /call\('resetEmployeeChat', \{ employee_uid: employeeUid, sessionId, confirm: true \}\)/)
+  assert.match(source, /call\('resetEmployeeChat', \{\s+employee_uid: targetRoleId,\s+workspace_id: workspaceId,\s+confirm: true,/)
+  assert.match(source, /detailEmployeeUid && detailData\?\.employee_chat/)
+  assert.match(source, /roleId && roleDetail\?\.employee_chat/)
   assert.match(source, /data\?\.office\?\.is_primary_pm/)
-  assert.match(source, /setRoleResetConfirm\('pm'\)/)
+  assert.match(source, /setRoleResetConfirm\(data\.office\?\.pm_employee_uid \?\? 'pm'\)/)
   assert.match(source, /st-btn--reset/)
   assert.match(source, /roleReset: '重置上下文&整理记忆'/)
-  assert.match(source, /setRoleResetConfirm\(data\.role_chat\.role\)/)
+  assert.match(source, /setRoleResetConfirm\(data\.employee_chat\.employee_uid\)/)
   assert.doesNotMatch(source, /resetRoleConfirm/)
   assert.match(source, /roleResetConfirm/)
   assert.match(source, /pendingResetNoticeRef/)
@@ -589,7 +610,7 @@ test('client shows per-role work time and token usage stats in role rows and emp
   assert.match(source, /function formatCompactCount\(/)
   assert.match(source, /roleStatsCard\(detailData\?\.stats \?\? detailRole\?\.stats, t\)/)
   assert.match(source, /roleStatsCard\(roleDetail\?\.stats \?\? role\?\.stats, t\)/)
-  assert.match(source, /roleStatsLine\(role, t\)/)
+  assert.match(source, /roleStatsLine\(employee, t\)/)
   assert.match(source, /t\('roleTokenTotal'\)/)
   assert.match(source, /t\('roleTokenCacheRead'\)/)
   assert.match(source, /\.st-role-stats\{/)

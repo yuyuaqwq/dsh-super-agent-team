@@ -45,6 +45,17 @@ const reporterRoleParam = {
   description: 'Optional reporter role id (for example planner or tester); defaults to pm when the primary PM creates the ticket.',
 }
 
+const employeeUidParam = {
+  type: 'string',
+  description: 'Employee UID such as E0001. Employees own identity, roles, charter, model, wake, memory and chats; use superteam_status.employees to discover them.',
+}
+
+const stepAssigneesParam = {
+  type: 'array',
+  items: { type: ['string', 'null'] },
+  description: 'Optional employee assignment aligned with steps: one employee UID or null per step. An employee must hold that step role. null means any enabled employee holding the role may claim; an explicit UID restricts the step to that employee.',
+}
+
 const ticketSeverityParam = {
   type: ['string', 'null'],
   enum: ['blocker', 'critical', 'major', 'minor', 'trivial', null],
@@ -246,8 +257,6 @@ function currentRolesFromSnapshot(snapshot) {
     roles[role.role] = {
       name: role.name,
       assignable: role.assignable,
-      charter: role.charter,
-      model: role.model ?? null,
     }
   }
   return roles
@@ -263,7 +272,7 @@ function steeringMessage(text) {
 }
 
 async function cancelActiveTarget(ctx, subagentCtx, info) {
-  if (info.claimant === 'role-seat' && info.seat_session_id) {
+  if (info.claimant === 'employee-seat' && info.seat_session_id) {
     const agents = typeof ctx.get === 'function' ? ctx.get('agents') : undefined
     const seat = agents && typeof agents.get === 'function' ? agents.get(info.seat_session_id) : undefined
     if (seat && typeof seat.cancel === 'function') {
@@ -288,7 +297,7 @@ async function cancelActiveTarget(ctx, subagentCtx, info) {
 function makeWorkerControlTool(ctx, subagentCtx) {
   return makeTool(ctx, {
     name: 'superteam_worker_control',
-    description: 'Inspect or control one currently active work step. Use status to read its role/model/claimant/worktree/start time/lease/revision. Use heartbeat to renew the active lease when a legitimate long-running worker is near expiry. Use steer to send a concise steering message to the live worker or role seat (for example "stop expanding scans and deliver with current evidence") without cancelling it. Use stop to interrupt the worker and move the task to needs_human while preserving its worktree/branch; use retry to interrupt and requeue the same step immediately (counts as a retry). heartbeat, stop and retry require expected_revision from status. Never use these to bypass independent testing/audit or to edit the ledger by hand.',
+    description: 'Inspect or control one currently active work step. Use status to read its employee identity, role, model, claimant, worktree, start time, lease and revision. Use heartbeat to renew the active lease when a legitimate long-running worker is near expiry. Use steer to send a concise steering message to the live worker or employee seat (for example "stop expanding scans and deliver with current evidence") without cancelling it. Use stop to interrupt the worker and move the task to needs_human while preserving its worktree/branch; use retry to interrupt and requeue the same step immediately (counts as a retry). heartbeat, stop and retry require expected_revision from status. Never use these to bypass independent testing/audit or to edit the ledger by hand.',
     parameters: objectSchema({
       action: { type: 'string', enum: ['status', 'heartbeat', 'steer', 'stop', 'retry'], description: 'status = inspect; heartbeat = renew the active lease; steer = send steering; stop = interrupt and needs_human; retry = interrupt and requeue the same step.' },
       task_id: stringParam('Active task id, for example T0002.'),
@@ -310,11 +319,11 @@ function makeWorkerControlTool(ctx, subagentCtx) {
         const info = await store.getActiveWorkerForControl({ sessionId: args.sessionId, task_id: args.task_id })
         const message = typeof args.message === 'string' ? args.message.trim() : ''
         if (!message) throw new TeamError('INVALID_ARGS', 'message is required for action=steer')
-        if (info.claimant === 'role-seat') {
+        if (info.claimant === 'employee-seat') {
           const agents = typeof ctx.get === 'function' ? ctx.get('agents') : undefined
           const seat = agents && typeof agents.get === 'function' ? agents.get(info.seat_session_id) : undefined
           if (!seat || typeof seat.steer !== 'function') {
-            throw new TeamError('WORKER_UNAVAILABLE', `role seat ${info.seat_session_id ?? '-'} is not live or cannot receive steering`)
+          throw new TeamError('WORKER_UNAVAILABLE', `employee seat ${info.seat_session_id ?? '-'} is not live or cannot receive steering`)
           }
           seat.steer(steeringMessage(message))
         } else {
@@ -325,7 +334,7 @@ function makeWorkerControlTool(ctx, subagentCtx) {
           }
           await subagents.sendMessage(agent, info.worker_session_id, [{ type: 'text', text: message }], { signal: exec.signal })
         }
-        return { steered: true, task_id: info.task_id, role: info.role, target: info.claimant === 'role-seat' ? 'seat' : 'worker', message }
+        return { steered: true, task_id: info.task_id, role: info.role, employee_uid: info.employee_uid ?? null, target: info.claimant === 'employee-seat' ? 'seat' : 'worker', message }
       }
       if (args.action === 'stop' || args.action === 'retry') {
         if (!Number.isInteger(args.expected_revision) || args.expected_revision < 1) {
@@ -335,7 +344,7 @@ function makeWorkerControlTool(ctx, subagentCtx) {
         const reason = typeof args.reason === 'string' && args.reason.trim() ? args.reason.trim() : ''
         let result
         if (args.action === 'stop') {
-          result = await store.interruptRoleWork({ sessionId: args.sessionId, role: info.role, reason: reason || 'PM 停止了卡住/超时的 worker，保留现场等待决定', expected_revision: args.expected_revision })
+          result = await store.interruptEmployeeWork({ sessionId: args.sessionId, employee_uid: info.employee_uid, reason: reason || 'PM 停止了卡住/超时的 worker，保留现场等待决定', expected_revision: args.expected_revision })
         } else {
           result = await store.requeueActiveWork({ sessionId: args.sessionId, task_id: args.task_id, reason: reason || 'PM 重试卡住/超时的 worker，保留当前工作区现场', expected_revision: args.expected_revision })
         }
@@ -353,7 +362,7 @@ export function apply(ctx, options = {}) {
   const tools = [
     makeTool(ctx, {
       name: 'superteam_status',
-      description: 'Read the compact Super Agent Team ledger status and bind this session as project PM headquarters on first use. Returns project/office state, role memory stats, ready work/delivery with can_claim, all active claims, parallel readiness/capacity, task worktree/integration state, tasks waiting for a human, and an iteration summary (autonomy state/mode, active version progress and revision, planned queue, grant budget, next_action, last release). PM memory text and recent deliveries are omitted by default. Set include_memory or include_delivered only when that detail is needed. If office.is_primary_pm is false, do not mutate team state. This tool exists only in the Superteam PM preset.',
+      description: 'Read the compact Super Agent Team ledger status and bind this session as project PM headquarters on first use. Returns project/office state, employees (UID, unique name, held roles, charter, model, wake, primary-PM flag), role capability groups, employee memory stats, ready work/delivery with can_claim and eligible employees, all active claims, parallel readiness/capacity, task worktree/integration state, tasks waiting for a human, and an iteration summary. PM memory text and recent deliveries are omitted by default. Set include_memory or include_delivered only when that detail is needed. If office.is_primary_pm is false, do not mutate team state. This tool exists only in the Superteam PM preset.',
       parameters: objectSchema({
         include_memory: { type: 'boolean', description: 'Include a bounded recent excerpt of PM memory. Defaults to false.' },
         include_delivered: { type: 'boolean', description: 'Include recent delivered task summaries. Defaults to false.' },
@@ -517,6 +526,8 @@ export function apply(ctx, options = {}) {
         version_id: stringParam('For action=list: only tasks linked to this version id.'),
         assignee_role: stringParam('For action=list: only tickets where this role id is the primary assignee or a co-assignee.'),
         reporter_role: stringParam('For action=list: only tickets reported by this role id.'),
+        assignee_employee_uid: employeeUidParam,
+        reporter_employee_uid: employeeUidParam,
       }, ['action']),
       run: async (store, args) => {
         if (args.action === 'get') return store.ticketGet(args)
@@ -587,6 +598,9 @@ export function apply(ctx, options = {}) {
         priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'Task priority. Defaults to normal.' },
         type: ticketTypeParam,
         reporter_role: reporterRoleParam,
+        reporter_employee_uid: employeeUidParam,
+        assignee_employee_uid: employeeUidParam,
+        step_assignees: stepAssigneesParam,
         assignee_roles: {
           type: 'array',
           items: { type: 'string' },
@@ -635,7 +649,7 @@ export function apply(ctx, options = {}) {
         memory_filter: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Optional keywords for selecting only matching role-memory lines in this task work packet (max 10, each up to 80 chars). The full role memory remains in the read-only handoff file.',
+          description: 'Optional keywords for selecting only matching employee-memory lines in this task work packet (max 10, each up to 80 chars). The full employee memory remains in the read-only handoff file.',
         },
         goal: stringParam('Optional overall project goal; stores it in the project ledger when provided.'),
       }, ['title', 'objective', 'acceptance']),
@@ -658,6 +672,9 @@ export function apply(ctx, options = {}) {
         priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'New priority.' },
         type: ticketTypeParam,
         reporter_role: reporterRoleParam,
+        reporter_employee_uid: employeeUidParam,
+        assignee_employee_uid: employeeUidParam,
+        step_assignees: stepAssigneesParam,
         assignee_roles: {
           type: 'array',
           items: { type: 'string' },
@@ -713,16 +730,17 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_claim',
-      description: 'Claim the next ready step of a task before dispatching exactly one worker. Requires expected_revision from the task status entry. With the default maxParallelWorkers=1 only one task can be active; when the user enabled parallel mode and the project is a clean git root with an integration command, up to maxParallelWorkers tasks can be active in isolated task worktrees, subject to write-scope locks and serial tester/auditor resources. For a work step the result contains worker_name, token, revision, worktree_path/worktree_branch when isolated, and a complete instruction (work packet) to use as the subagent prompt; keep the token and revision for superteam_complete. For a ready-delivery task it returns a delivery packet, token and revision; do not spawn a worker for that kind. A stale active entry includes its token so the PM can retry or block it after checking the worker.',
+      description: 'Claim the next ready work step of a task before dispatching exactly one worker. Requires expected_revision from the task status entry. The claim resolves one concrete employee: pass employee_uid, or the step employee assignment is used, or the first enabled non-autonomous employee holding that role is chosen. The worker receives that employee identity, charter, model and private memory; an autonomous employee is refused and must claim through its own seat. With the default maxParallelWorkers=1 only one task can be active; parallel mode requires a clean git root and integration command, then creates isolated task worktrees. For a ready-delivery task the primary PM employee delivers; do not spawn a worker for that kind.',
       parameters: objectSchema({
         task_id: stringParam('Task id returned by superteam_status or superteam_task_create.'),
+        employee_uid: employeeUidParam,
         expected_revision: revisionParam(),
       }, ['task_id', 'expected_revision']),
       run: (store, args) => store.claim(args),
     }),
     makeTool(ctx, {
       name: 'superteam_complete',
-      description: 'Record the result of the currently claimed work step. Requires the claim token and expected_revision returned by claim. outcome=done advances the flow; changes sends review feedback back to the most recent developer step (or the previous step); retry retries the same step; blocked turns the step into a user decision. On the final done step of an isolated task, the Host commits the task worktree, merges it serially into the main line, runs the configured integration regression command, and only then makes the task ready for delivery; if another serial tester/auditor step is active, complete returns RESOURCE_LOCKED and must be retried after it finishes without discarding the worker result. An integration failure returns status pending (automatic rework on the same branch) or needs_human for conflicts/environment failures. Use the worker final response fields OUTCOME, SUMMARY, EVIDENCE, RISKS, and pass MEMORY as memory_note so it is stored in that role private memory. Call superteam_status afterwards when queue details or new ready work are needed.',
+      description: 'Record the result of the currently claimed work step. Requires the claim token and expected_revision returned by claim. outcome=done advances the flow; changes sends review feedback back to the most recent developer step (or the previous step); retry retries the same step; blocked turns the step into a user decision. On the final done step of an isolated task, the Host commits the task worktree, merges it serially into the main line, runs the configured integration regression command, and only then makes the task ready for delivery; if another serial tester/auditor step is active, complete returns RESOURCE_LOCKED and must be retried after it finishes without discarding the worker result. An integration failure returns status pending (automatic rework on the same branch) or needs_human for conflicts/environment failures. The history entry records both the employee UID and the role. Pass MEMORY as memory_note to append to the claiming employee\'s private memory. Call superteam_status afterwards when queue details or new ready work are needed.',
       parameters: objectSchema({
         task_id: stringParam('Task id.'),
         token: stringParam('Claim token returned by superteam_claim.'),
@@ -730,7 +748,7 @@ export function apply(ctx, options = {}) {
         summary: stringParam('Worker summary, or why the step could not complete.'),
         evidence: stringParam('Real files, commands, test results, or review findings.'),
         risks: stringParam('Remaining risks or follow-ups.'),
-        memory_note: stringParam('At most 1-2 durable non-sensitive lessons to append to this role private memory. Omit or pass "none" if nothing is worth remembering.'),
+        memory_note: stringParam('At most 1-2 durable non-sensitive lessons to append to the claiming employee\'s private memory. Omit or pass "none" if nothing is worth remembering.'),
         expected_revision: revisionParam(),
       }, ['task_id', 'token', 'outcome', 'summary', 'expected_revision']),
       run: (store, args) => store.complete(args),
@@ -770,16 +788,16 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_memory',
-      description: 'Read, search, or edit one role private long-term memory. Use role="pm" for user preferences and project conventions. read returns a bounded recent excerpt by default; set full=true only when the complete file is required. search returns matching lines using local keyword matching. append adds a timestamped note; replace rewrites the role memory body for compaction. Only store durable, non-sensitive facts. Never store credentials, secrets, or hidden reasoning.',
+      description: 'Read, search, or edit one employee\'s private long-term memory. employee_uid identifies the employee; omit it to target the primary PM employee (for user preferences and project conventions). read returns a bounded recent excerpt by default; set full=true only when the complete memory is required. search returns matching lines using local keyword matching. append adds a timestamped note; replace rewrites the employee memory body for compaction. Memory belongs to the employee, not the role; an employee may hold multiple roles. Only store durable, non-sensitive facts. Never store credentials, secrets, or hidden reasoning.',
       parameters: objectSchema({
-        role: stringParam('Role id, for example pm, planner, developer, tester, or auditor.'),
+        employee_uid: employeeUidParam,
         action: { type: 'string', enum: ['read', 'search', 'append', 'replace'], description: 'Operation to perform.' },
         query: stringParam('Required for search. One or more keywords to find in existing memory lines.'),
         max_chars: { type: 'integer', minimum: 1, maximum: 12000, description: 'Maximum content characters. For search, the limit applies to matching-line text and excludes query and result metadata. Defaults to a bounded excerpt.' },
         max_results: { type: 'integer', minimum: 1, maximum: 20, description: 'Maximum matching lines for search. Defaults to 5.' },
         full: { type: 'boolean', description: 'For read only. Return the full memory file when true.' },
         content: stringParam('Required for append and replace. For replace this is the new body after the generated header; for append this is one durable note.'),
-      }, ['role', 'action']),
+      }, ['action']),
       run: (store, args) => store.memory(args),
     }),
     makeTool(ctx, {
@@ -796,24 +814,35 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_role_config',
-      description: 'Inspect or change project roles, optional employee codenames, per-role model routes and per-role autonomous wake. Use action="list" to see roles, charters, codenames, models and wake settings. Use action="set" or "delete" when the user asks to add, change or remove a role/person. Deletion keeps memory and history, removes the role from default steps, and rejects the PM, the last assignable role or roles referenced by unfinished tasks. Role ids are lowercase letters/digits/_/-. A role model is { provider, model, reasoning_effort? } using a configured DSH route; omit model to keep the existing route, or set clear_model=true to inherit. codename is an optional project-unique display name; omitted/blank codenames are generated randomly and never replace the stable role id or function name. wake_enabled + wake_every_minutes only enable when the user explicitly asks that role to work autonomously and its direct chat has been opened once; the PM role cannot use it. New roles do not change default steps automatically.',
+      description: 'Inspect or change project role capabilities only. Roles are grouping/capability labels such as developer or tester, not employees; they hold no charter, model, wake, memory, chat or inbox. Use action="list" to see roles and their employees; use set/delete to manage capability labels. Deletion is rejected while any employee or unfinished task still references the role, and the PM role is protected. Employee identity and private data are managed separately with superteam_employees.',
       parameters: objectSchema({
         action: { type: 'string', enum: ['list', 'set', 'delete'], description: 'list = inspect roles; set = create or update a role; delete = remove a role configuration while retaining its files.' },
         role: stringParam('For action=set or delete: role id, lowercase letters/digits/_/- (for example balance, writer, planner).'),
         name: stringParam('For action=set: display name, for example "数值 / 平衡".'),
-        charter: stringParam('For action=set: the role responsibilities and boundaries used in work packets.'),
         assignable: { type: 'boolean', description: 'For action=set: whether tasks may assign steps to this role. Defaults to true for new roles; the pm role must remain non-assignable.' },
+      }, ['action']),
+      run: (store, args) => store.configureRole(args),
+    }),
+    makeTool(ctx, {
+      name: 'superteam_employees',
+      description: 'Manage employees, the main identity layer. Every employee has a permanent UID (E0001 style, never reused), a unique name (trimmed, case-insensitive across the project), one or more roles (cross-role is allowed), a charter, optional model, wake settings, enabled state, private memory/chat/inbox. action="list" returns employees with UIDs, roles, model, wake, enabled and primary-PM flag. action="set" creates an employee when employee_uid is omitted, or updates the specified employee. action="set_primary_pm" chooses which enabled employee holding the pm role owns the headquarters; PM employees use the project tick/watch and cannot enable per-employee wake. Use only when the user asks to add, rename, assign roles to, change model/charter/wake for, enable/disable, or choose the primary PM employee. Names are unique; changing a name never changes the UID.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['list', 'set', 'set_primary_pm'], description: 'list = inspect employees; set = create/update an employee; set_primary_pm = choose the employee that owns the primary PM seat.' },
+        employee_uid: employeeUidParam,
+        name: stringParam('For action=set: unique employee name, for example "北辰". Required on create; omitted on update keeps the current name.'),
+        roles: { type: 'array', items: { type: 'string' }, description: 'For action=set: one or more role ids the employee holds, for example ["developer","tester"]. Employee may hold multiple roles. Required on create.' },
+        charter: stringParam('For action=set: this employee\'s responsibilities and boundaries used in work packets.'),
         model: objectSchema({
           provider: stringParam('DSH LLM provider route id, for example commandcode.'),
           model: stringParam('Exact model id on that provider route.'),
           reasoning_effort: stringParam('Optional provider-supported reasoning effort id.'),
         }, ['provider', 'model']),
-        clear_model: { type: 'boolean', description: 'For action=set: true clears the role model so workers inherit the PM model.' },
-        codename: { type: 'string', description: 'For action=set: optional project-unique employee codename, for example 青禾. Leave omitted to keep an existing codename; a new role with no codename gets a random unique one. It never changes role id or function name.' },
-        wake_enabled: { type: 'boolean', description: 'For action=set: enable (true) or disable (false) this role seat autonomous wake. Only when the user explicitly requests autonomous work for this role; requires an existing direct chat binding and is rejected for the PM role.' },
-        wake_every_minutes: { type: 'number', description: 'For action=set with wake: cool-down/fallback check interval in minutes (5-1440, default 30). Wakes are event-first: the Host only wakes an idle seat when a step assigned to this exact role is ready.' },
+        clear_model: { type: 'boolean', description: 'For action=set: clear this employee\'s model so workers inherit the PM/default model.' },
+        wake_enabled: { type: 'boolean', description: 'For action=set: enable autonomous wake for this employee. Requires an existing employee direct chat and is rejected for any employee holding the pm role.' },
+        wake_every_minutes: { type: 'number', description: 'For action=set with wake: interval in minutes (5-1440, default 30).' },
+        enabled: { type: 'boolean', description: 'For action=set: enable or disable the employee. The primary PM must remain enabled; choose another primary PM first.' },
       }, ['action']),
-      run: (store, args) => store.configureRole(args),
+      run: (store, args) => store.configureEmployee(args),
     }),
     makeTool(ctx, {
       name: 'superteam_team_settings',

@@ -158,6 +158,17 @@ function makeMeetingSubagents({ limit = 8, running = 0 } = {}) {
   return { activations, disposed, service }
 }
 
+async function setTesterModel(host) {
+  const saved = await host.call('saveEmployee', {
+    sessionId: 'session-pm-a',
+    employee_uid: 'E0005',
+    charter: '独立验证。',
+    model: { provider: 'doubao-local', model: 'kimi-k3.2-flash', reasoning_effort: 'high' },
+  })
+  assert.equal(saved.ok, true, JSON.stringify(saved.error ?? null))
+  return saved
+}
+
 test('Host getPanel is read-only for an uninitialized workspace', async (t) => {
   const host = await makeHost(t)
 
@@ -182,14 +193,20 @@ test('Host bind and saveRole update the panel and project title', async (t) => {
     sessionId: 'session-pm-a',
     role: 'planner',
     name: '主策划',
-    charter: '制定方案并明确风险。',
     assignable: true,
-    model: { provider: 'commandcode', model: 'moonshotai/Kimi-K3.2-Flash' },
-    clear_model: false,
   })
   assert.equal(saved.ok, true)
   assert.equal(saved.value.panel.roles.find((role) => role.role === 'planner').name, '主策划')
-  assert.equal(saved.value.panel.roles.find((role) => role.role === 'planner').model.model, 'moonshotai/Kimi-K3.2-Flash')
+  assert.equal('model' in saved.value.panel.roles.find((role) => role.role === 'planner'), false)
+  const savedEmployee = await host.call('saveEmployee', {
+    sessionId: 'session-pm-a',
+    employee_uid: 'E0002',
+    name: '主策划',
+    charter: '制定方案并明确风险。',
+    model: { provider: 'commandcode', model: 'moonshotai/Kimi-K3.2-Flash' },
+  })
+  assert.equal(savedEmployee.ok, true)
+  assert.equal(savedEmployee.value.panel.employees.find((employee) => employee.uid === 'E0002').model.model, 'moonshotai/Kimi-K3.2-Flash')
 })
 
 test('Host createTeam creates and binds a fresh superteam session from a normal workspace session', async (t) => {
@@ -227,7 +244,6 @@ test('Host write routes reject secondary sessions and the wrong preset', async (
     sessionId: 'session-pm-b',
     role: 'planner',
     name: 'Planner',
-    charter: 'Plan work.',
     assignable: true,
   })
   assert.equal(denied.ok, false)
@@ -323,26 +339,26 @@ test('Host setTick controls one schedule for the primary PM session', async (t) 
   assert.equal(schedules.size, 0)
 })
 
-test('Host getRoleDetail is read-only before initialization and from secondary or other-preset sessions', async (t) => {
+test('Host getEmployeeDetail is read-only before initialization and from secondary or other-preset sessions', async (t) => {
   const host = await makeHost(t, { preset: 'default' })
-  const empty = await host.call('getRoleDetail', { sessionId: 'reader', role: 'planner' })
+  const empty = await host.call('getEmployeeDetail', { sessionId: 'reader', employee_uid: 'E0002' })
   assert.equal(empty.ok, true)
   assert.equal(empty.value.initialized, false)
   await assert.rejects(() => fs.access(path.join(host.root, '.super-team')))
   await host.store.status({ sessionId: 'session-pm-a' })
   const officeFile = path.join(host.root, '.super-team', 'office.json')
   const before = await fs.readFile(officeFile, 'utf8')
-  const detail = await host.call('getRoleDetail', { sessionId: 'secondary', role: 'planner', records_limit: 1, memory_limit: 20 })
+  const detail = await host.call('getEmployeeDetail', { sessionId: 'secondary', employee_uid: 'E0002', records_limit: 1, memory_limit: 20 })
   assert.equal(detail.ok, true)
-  assert.equal(detail.value.role.role, 'planner')
+  assert.ok(detail.value.employee.roles.includes('planner'))
   assert.equal(detail.value.records.limit, 1)
   assert.equal(detail.value.memory.content.length, 20)
   assert.equal(detail.value.memory.has_more, true)
   assert.equal(await fs.readFile(officeFile, 'utf8'), before)
   assert.deepEqual(host.renamed, [])
-  const unknown = await host.call('getRoleDetail', { sessionId: 'secondary', role: 'missing' })
-  assert.equal(unknown.error.code, 'superteam/unknown-role')
-  const invalid = await host.call('getRoleDetail', { sessionId: 'secondary', role: 'planner', memory_offset: -1 })
+  const unknown = await host.call('getEmployeeDetail', { sessionId: 'secondary', employee_uid: 'missing' })
+  assert.equal(unknown.error.code, 'superteam/unknown-employee')
+  const invalid = await host.call('getEmployeeDetail', { sessionId: 'secondary', employee_uid: 'E0002', memory_offset: -1 })
   assert.equal(invalid.error.code, 'superteam/invalid-args')
 })
 
@@ -726,12 +742,15 @@ test('Host deleteRole applies existing preset and PM permissions and returns the
   assert.equal(secondary.error.code, 'superteam/not-primary-pm')
   const pm = await host.call('deleteRole', { sessionId: 'session-pm-a', role: 'pm' })
   assert.equal(pm.error.code, 'superteam/role-protected')
+  const moved = await host.call('saveEmployee', { sessionId: 'session-pm-a', employee_uid: 'E0002', roles: ['balance'] })
+  assert.equal(moved.ok, true)
   const deleted = await host.call('deleteRole', { sessionId: 'session-pm-a', role: 'planner' })
   assert.equal(deleted.ok, true)
   assert.deepEqual(deleted.value.deleted, { action: 'delete', role: 'planner', default_steps: ['developer', 'tester', 'auditor'] })
   assert.equal(deleted.value.panel.roles.some(role => role.role === 'planner'), false)
   assert.equal(deleted.value.panel.can_write, true)
-  await fs.access(path.join(host.root, '.super-team', 'roles', 'planner', 'memory.md'))
+  const kept = await host.call('getEmployeeDetail', { sessionId: 'session-pm-a', employee_uid: 'E0002' })
+  assert.ok(kept.value.memory.content.length > 0)
 
   const otherPreset = await makeHost(t, { preset: 'default' })
   const denied = await otherPreset.call('deleteRole', { sessionId: 'session-other', role: 'planner' })
@@ -747,7 +766,7 @@ test('Host role endpoints preserve busy-role protection and omit active claim to
   const denied = await host.call('deleteRole', { sessionId: 'session-pm-a', role: 'developer' })
   assert.equal(denied.error.code, 'superteam/role-in-use')
   assert.match(denied.error.message, /T0001/)
-  const detail = await host.call('getRoleDetail', { sessionId: 'secondary', role: 'developer' })
+  const detail = await host.call('getEmployeeDetail', { sessionId: 'secondary', employee_uid: 'E0004' })
   assert.equal(detail.ok, true)
   assert.equal(detail.value.activity.current_tasks[0].active_worker.name, claim.worker_name)
   assert.equal(JSON.stringify(detail).includes(claim.token), false)
@@ -824,15 +843,15 @@ test('Host global team reads stay workspace-scoped and read-only regardless of a
   assert.equal(team.value.summary.total, 1)
   assert.equal(team.value.tasks[0].title, 'Global read check')
 
-  const detail = await host.call('getTeamRoleDetail', {
+  const detail = await host.call('getTeamEmployeeDetail', {
     workspace_id: 'ws-a',
     sessionId: 'session-pm-a',
-    role: 'developer',
+    employee_uid: 'E0004',
     records_limit: 1,
     memory_limit: 20,
   })
   assert.equal(detail.ok, true)
-  assert.equal(detail.value.role.role, 'developer')
+  assert.ok(detail.value.employee.roles.includes('developer'))
   assert.equal(detail.value.records.limit, 1)
   assert.equal(detail.value.memory.content.length, 20)
   assert.equal(detail.value.memory.has_more, true)
@@ -893,8 +912,13 @@ test('Host template RPCs list built-ins, save from a project, edit and delete cu
     action: 'set',
     role: 'planner',
     name: '策划 / 架构',
-    charter: '策划职责。',
     assignable: true,
+  })
+  await host.store.configureEmployee({
+    sessionId: 'session-pm-a',
+    action: 'set',
+    employee_uid: 'E0002',
+    charter: '策划职责。',
     model: { provider: 'commandcode', model: 'sample-planner-model', reasoning_effort: 'high' },
   })
   const saved = await host.call('saveTemplate', {
@@ -1053,60 +1077,60 @@ test('Host role-chat routes bind a worker session, inject role-only context and 
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
   workspace.sessionIds.push('session-pm-a', 'role-chat-session')
 
-  const before = await host.call('getRoleChat', { sessionId: 'session-pm-a', role: 'tester' })
+  const before = await host.call('getEmployeeChat', { sessionId: 'session-pm-a', employee_uid: 'E0005' })
   assert.equal(before.ok, true)
   assert.equal(before.value.chat, null)
   assert.equal(before.value.workspace_id, 'ws-a')
 
-  const bound = await host.call('bindRoleChat', { sessionId: 'role-chat-session', role: 'tester' })
+  const bound = await host.call('bindEmployeeChat', { sessionId: 'role-chat-session', employee_uid: 'E0005' })
   assert.equal(bound.ok, true)
   assert.equal(bound.value.created, true)
-  assert.equal(bound.value.chat.role, 'tester')
+  assert.equal(bound.value.chat.employee_uid, 'E0005')
   assert.equal(bound.value.chat.session_id, 'role-chat-session')
-  assert.match(bound.value.chat.title, /（测试 \/ 验收） · /)
+  assert.match(bound.value.chat.title, /测试 \/ 验收/)
   assert.equal(bound.value.title.applied, true)
   assert.equal(host.renamed.length, 1)
   assert.equal(host.renamed[0].title, bound.value.chat.title)
   assert.equal(host.injected.length, 1)
   assert.equal(host.injected[0].sessionId, 'role-chat-session')
   const injectedText = host.injected[0].message.content[0].text
-  assert.match(injectedText, /【岗位直聊绑定】/)
+  assert.match(injectedText, /【员工直聊绑定】/)
   assert.match(injectedText, /测试 \/ 验收/)
-  assert.match(injectedText, /superteam_role_chat\(action="read"\)/)
+  assert.match(injectedText, /superteam_employee_chat\(action="read"\)/)
   assert.match(injectedText, /不要声称已经打断、接管或取消了它/)
   assert.match(injectedText, /只能留言/)
   assert.equal(bound.value.kickoff?.started, true)
   assert.equal(host.followups.length, 1)
   assert.equal(host.followups[0].sessionId, 'role-chat-session')
-  assert.match(host.followups[0].message.content[0].text, /【岗位直聊开始】/)
-  const detailAfterBind = await host.call('getRoleDetail', { sessionId: 'session-pm-a', role: 'tester', memory_limit: 60000 })
-  assert.equal(detailAfterBind.value.role_chat?.role, 'tester')
+  assert.match(host.followups[0].message.content[0].text, /【员工直聊开始】/)
+  const detailAfterBind = await host.call('getEmployeeDetail', { sessionId: 'session-pm-a', employee_uid: 'E0005', memory_limit: 60000 })
+  assert.equal(detailAfterBind.value.employee_chat?.employee_uid, 'E0005')
 
-  const after = await host.call('getRoleChat', { workspace_id: 'ws-a', role: 'tester' })
+  const after = await host.call('getEmployeeChat', { workspace_id: 'ws-a', employee_uid: 'E0005' })
   assert.equal(after.ok, true)
   assert.equal(after.value.chat.session_id, 'role-chat-session')
   assert.equal(after.value.workspace_id, 'ws-a')
 
-  const guarded = await host.call('getRoleChatForSession', { sessionId: 'role-chat-session' })
+  const guarded = await host.call('getEmployeeChatForSession', { sessionId: 'role-chat-session' })
   assert.equal(guarded.ok, true)
-  assert.equal(guarded.value.chat.role, 'tester')
+  assert.equal(guarded.value.chat.employee_uid, 'E0005')
   assert.equal(guarded.value.chat.session_id, 'role-chat-session')
   assert.equal(guarded.value.workspace_id, 'ws-a')
-  const notRoleChat = await host.call('getRoleChatForSession', { sessionId: 'session-pm-a' })
+  const notRoleChat = await host.call('getEmployeeChatForSession', { sessionId: 'session-pm-a' })
   assert.equal(notRoleChat.ok, true)
   assert.equal(notRoleChat.value.chat, null)
   assert.equal(notRoleChat.value.activity, null)
 
-  const wrongPreset = await host.call('bindRoleChat', { sessionId: 'session-pm-a', role: 'developer' })
+  const wrongPreset = await host.call('bindEmployeeChat', { sessionId: 'session-pm-a', employee_uid: 'E0004' })
   assert.equal(wrongPreset.ok, false)
   assert.equal(wrongPreset.error.code, 'superteam/wrong-preset')
-  const pmRole = await host.call('bindRoleChat', { sessionId: 'role-chat-session', role: 'pm' })
+  const pmRole = await host.call('bindEmployeeChat', { sessionId: 'role-chat-session', employee_uid: 'E0001' })
   assert.equal(pmRole.ok, false)
-  assert.equal(pmRole.error.code, 'superteam/role-chat-pm')
-  await fs.access(path.join(host.root, '.super-team', 'roles', 'tester', 'chat.json'))
+  assert.equal(pmRole.error.code, 'superteam/employee-chat-pm')
+  assert.equal((await host.store.ledger.readEmployeeChat('E0005')).sessionId, 'role-chat-session')
 })
 
-test('Host ensureRoleChatStarted repairs a legacy blank direct chat once', async (t) => {
+test('Host ensureEmployeeChatStarted repairs a legacy blank direct chat once', async (t) => {
   const events = { 'legacy-chat': [] }
   const host = await makeHost(t, {
     presetForSession: (session) => session.id === 'legacy-chat' ? 'superteam-worker' : 'superteam',
@@ -1115,49 +1139,41 @@ test('Host ensureRoleChatStarted repairs a legacy blank direct chat once', async
   await host.store.status({ sessionId: 'session-pm-a' })
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
   workspace.sessionIds.push('session-pm-a', 'legacy-chat')
-  await host.store.bindRoleChat({ role: 'tester', sessionId: 'legacy-chat' })
+  await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'legacy-chat' })
   assert.equal(host.followups.length, 0)
 
-  const started = await host.call('ensureRoleChatStarted', { sessionId: 'legacy-chat' })
+  const started = await host.call('ensureEmployeeChatStarted', { sessionId: 'legacy-chat' })
   assert.equal(started.ok, true, JSON.stringify(started.error ?? null))
   assert.equal(started.value.started, true)
   assert.equal(started.value.already_started, false)
   assert.equal(host.injected.length, 1)
-  assert.match(host.injected[0].message.content[0].text, /【岗位直聊绑定】/)
+  assert.match(host.injected[0].message.content[0].text, /【员工直聊绑定】/)
   assert.equal(host.followups.length, 1)
   assert.equal(host.followups[0].sessionId, 'legacy-chat')
-  assert.match(host.followups[0].message.content[0].text, /【岗位直聊开始】/)
+  assert.match(host.followups[0].message.content[0].text, /【员工直聊开始】/)
 
   events['legacy-chat'] = [{ type: 'user/message', data: { source: { kind: 'user' } } }]
-  const again = await host.call('ensureRoleChatStarted', { sessionId: 'legacy-chat' })
+  const again = await host.call('ensureEmployeeChatStarted', { sessionId: 'legacy-chat' })
   assert.equal(again.ok, true)
   assert.equal(again.value.already_started, true)
   assert.equal(host.followups.length, 1)
 
-  const pm = await host.call('ensureRoleChatStarted', { sessionId: 'session-pm-a' })
+  const pm = await host.call('ensureEmployeeChatStarted', { sessionId: 'session-pm-a' })
   assert.equal(pm.ok, true)
   assert.equal(pm.value.skipped, true)
-  assert.equal(pm.value.reason, 'not-role-chat')
+  assert.equal(pm.value.reason, 'not-employee-chat')
 })
 
-test('Host bindRoleChat applies the configured role model to the new direct-chat session', async (t) => {
+test('Host bindEmployeeChat applies the configured role model to the new direct-chat session', async (t) => {
   const host = await makeHost(t, {
     presetForSession: (session) => session.id === 'chat-role' ? 'superteam-worker' : 'superteam',
   })
   await host.store.status({ sessionId: 'session-pm-a' })
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
   workspace.sessionIds.push('session-pm-a', 'chat-role')
-  const saved = await host.call('saveRole', {
-    sessionId: 'session-pm-a',
-    role: 'tester',
-    name: '测试 / 验收',
-    charter: '独立验证。',
-    assignable: true,
-    model: { provider: 'doubao-local', model: 'kimi-k3.2-flash', reasoning_effort: 'high' },
-  })
-  assert.equal(saved.ok, true)
+  await setTesterModel(host)
 
-  const bound = await host.call('bindRoleChat', { sessionId: 'chat-role', role: 'tester' })
+  const bound = await host.call('bindEmployeeChat', { sessionId: 'chat-role', employee_uid: 'E0005' })
   assert.equal(bound.ok, true, JSON.stringify(bound.error ?? null))
   assert.equal(bound.value.model.applied, true)
   assert.deepEqual(bound.value.model.selection, {
@@ -1172,7 +1188,7 @@ test('Host bindRoleChat applies the configured role model to the new direct-chat
   })
 })
 
-test('Host ensureRoleChatStarted applies the role model to an existing worker direct chat', async (t) => {
+test('Host ensureEmployeeChatStarted applies the role model to an existing worker direct chat', async (t) => {
   const events = { 'existing-worker': [{ type: 'user/message', data: { source: { kind: 'user' } } }] }
   const host = await makeHost(t, {
     presetForSession: (session) => session.id === 'existing-worker' ? 'superteam-worker' : 'superteam',
@@ -1180,17 +1196,10 @@ test('Host ensureRoleChatStarted applies the role model to an existing worker di
   })
   await host.store.status({ sessionId: 'session-pm-a' })
   host.addWorkspace('ws-a', host.root, 'Team A').sessionIds.push('session-pm-a', 'existing-worker')
-  await host.store.bindRoleChat({ role: 'tester', sessionId: 'existing-worker' })
-  await host.call('saveRole', {
-    sessionId: 'session-pm-a',
-    role: 'tester',
-    name: '测试 / 验收',
-    charter: '独立验证。',
-    assignable: true,
-    model: { provider: 'doubao-local', model: 'kimi-k3.2-flash', reasoning_effort: 'high' },
-  })
+  await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'existing-worker' })
+  await setTesterModel(host)
 
-  const ensured = await host.call('ensureRoleChatStarted', { sessionId: 'existing-worker' })
+  const ensured = await host.call('ensureEmployeeChatStarted', { sessionId: 'existing-worker' })
   assert.equal(ensured.ok, true, JSON.stringify(ensured.error ?? null))
   assert.equal(ensured.value.already_started, true)
   assert.equal(ensured.value.started, false)
@@ -1202,7 +1211,7 @@ test('Host ensureRoleChatStarted applies the role model to an existing worker di
   })
 })
 
-test('Host ensureRoleChatStarted repairs a direct chat created under the wrong preset', async (t) => {
+test('Host ensureEmployeeChatStarted repairs a direct chat created under the wrong preset', async (t) => {
   const host = await makeHost(t, {
     presetForSession: (session) => {
       if (session.id === 'legacy-standard') return 'standard'
@@ -1213,26 +1222,19 @@ test('Host ensureRoleChatStarted repairs a direct chat created under the wrong p
   await host.store.status({ sessionId: 'session-pm-a' })
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
   workspace.sessionIds.push('session-pm-a', 'legacy-standard')
-  await host.store.bindRoleChat({ role: 'tester', sessionId: 'legacy-standard' })
-  await host.call('saveRole', {
-    sessionId: 'session-pm-a',
-    role: 'tester',
-    name: '测试 / 验收',
-    charter: '独立验证。',
-    assignable: true,
-    model: { provider: 'doubao-local', model: 'kimi-k3.2-flash', reasoning_effort: 'high' },
-  })
+  await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'legacy-standard' })
+  await setTesterModel(host)
 
-  const result = await host.call('ensureRoleChatStarted', { sessionId: 'legacy-standard' })
+  const result = await host.call('ensureEmployeeChatStarted', { sessionId: 'legacy-standard' })
   assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
   assert.equal(result.value.replaced, true)
   assert.equal(result.value.started, true)
   assert.equal(result.value.previous_session_id, 'legacy-standard')
   assert.equal(result.value.session_id, 'session-new-1')
   assert.equal(result.value.model.applied, true)
-  assert.equal((await host.store.getRoleChat({ role: 'tester' })).chat.session_id, 'session-new-1')
+  assert.equal((await host.store.getEmployeeChat({ employee_uid: 'E0005' })).chat.session_id, 'session-new-1')
   assert.equal(host.followups.at(-1).sessionId, 'session-new-1')
-  assert.match(host.followups.at(-1).message.content[0].text, /【岗位直聊开始】/)
+  assert.match(host.followups.at(-1).message.content[0].text, /【员工直聊开始】/)
   assert.deepEqual(host.archived, ['legacy-standard'])
   assert.deepEqual(host.selectedModels.find(item => item.sessionId === 'session-new-1')?.selection, {
     provider: 'doubao-local',
@@ -1241,7 +1243,7 @@ test('Host ensureRoleChatStarted repairs a direct chat created under the wrong p
   })
 })
 
-test('Host ensureRoleChatStarted rebuilds a role chat whose bound session was archived', async (t) => {
+test('Host ensureEmployeeChatStarted rebuilds a role chat whose bound session was archived', async (t) => {
   const host = await makeHost(t, {
     presetForSession: (session) => session.id === 'archived-chat' ? 'superteam-worker' : 'superteam',
     liveSessions: ['session-pm-a'],
@@ -1249,20 +1251,13 @@ test('Host ensureRoleChatStarted rebuilds a role chat whose bound session was ar
   await host.store.status({ sessionId: 'session-pm-a' })
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
   workspace.sessionIds.push('session-pm-a', 'archived-chat')
-  await host.store.bindRoleChat({ role: 'tester', sessionId: 'archived-chat' })
-  await host.call('saveRole', {
-    sessionId: 'session-pm-a',
-    role: 'tester',
-    name: '测试 / 验收',
-    charter: '独立验证。',
-    assignable: true,
-    model: { provider: 'doubao-local', model: 'kimi-k3.2-flash', reasoning_effort: 'high' },
-  })
+  await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'archived-chat' })
+  await setTesterModel(host)
   host.markArchived('archived-chat')
 
-  const result = await host.call('ensureRoleChatStarted', {
+  const result = await host.call('ensureEmployeeChatStarted', {
     sessionId: 'archived-chat',
-    role: 'tester',
+    employee_uid: 'E0005',
     workspace_id: 'ws-a',
   })
   assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
@@ -1272,7 +1267,7 @@ test('Host ensureRoleChatStarted rebuilds a role chat whose bound session was ar
   assert.equal(result.value.session_id, 'session-new-1')
   assert.equal(result.value.archived, true)
   assert.equal(result.value.model.applied, true)
-  assert.equal((await host.store.getRoleChat({ role: 'tester' })).chat.session_id, 'session-new-1')
+  assert.equal((await host.store.getEmployeeChat({ employee_uid: 'E0005' })).chat.session_id, 'session-new-1')
   assert.equal(host.followups.at(-1).sessionId, 'session-new-1')
   assert.deepEqual(host.archived, [])
   assert.deepEqual(host.selectedModels.find(item => item.sessionId === 'session-new-1')?.selection, {
@@ -1282,7 +1277,7 @@ test('Host ensureRoleChatStarted rebuilds a role chat whose bound session was ar
   })
 })
 
-test('Host startRoleMeeting convenes role representatives, records their statements and asks the PM to summarize', async (t) => {
+test('Host startEmployeeMeeting convenes role representatives, records their statements and asks the PM to summarize', async (t) => {
   const meeting = makeMeetingSubagents()
   const host = await makeHost(t, { subagents: meeting.service })
   await host.store.status({ sessionId: 'session-pm-a' })
@@ -1290,14 +1285,14 @@ test('Host startRoleMeeting convenes role representatives, records their stateme
   workspace.sessionIds.push('session-pm-a')
   await host.store.memory({
     sessionId: 'session-pm-a',
-    role: 'planner',
+    employee_uid: 'E0002',
     action: 'replace',
     content: '策划私有记忆：优先保证战斗可读性。',
   })
 
-  const result = await host.call('startRoleMeeting', {
+  const result = await host.call('startEmployeeMeeting', {
     sessionId: 'session-pm-a',
-    roles: ['planner', 'tester'],
+    employees: ['E0002', 'E0005'],
     topic: '第一阶段下一步优先做什么？',
     confirm: true,
   })
@@ -1319,8 +1314,8 @@ test('Host startRoleMeeting convenes role representatives, records their stateme
   assert.equal(host.followups.length, 1)
   assert.equal(host.followups[0].sessionId, 'session-pm-a')
   assert.match(host.followups[0].message.content[0].text, /【会议纪要整理】/)
-  assert.match(host.followups[0].message.content[0].text, /planner/)
-  assert.match(host.followups[0].message.content[0].text, /tester/)
+  assert.match(host.followups[0].message.content[0].text, /E0002/)
+  assert.match(host.followups[0].message.content[0].text, /E0005/)
   assert.ok(result.value.record_path.startsWith('.super-team/meetings/'))
   const record = await fs.readFile(path.join(host.root, result.value.record_path), 'utf8')
   assert.match(record, /第一阶段下一步优先做什么/)
@@ -1328,7 +1323,7 @@ test('Host startRoleMeeting convenes role representatives, records their stateme
   assert.equal((await host.store.panelSnapshot({})).tasks.length, 0)
 })
 
-test('Host startRoleMeeting interrupts only selected working roles after separate confirmation', async (t) => {
+test('Host startEmployeeMeeting interrupts only selected working roles after separate confirmation', async (t) => {
   const meeting = makeMeetingSubagents()
   const host = await makeHost(t, { subagents: meeting.service })
   await host.store.status({ sessionId: 'session-pm-a' })
@@ -1343,9 +1338,9 @@ test('Host startRoleMeeting interrupts only selected working roles after separat
   })
   await host.store.claim({ sessionId: 'session-pm-a', task_id: 'T0001' })
 
-  const unconfirmed = await host.call('startRoleMeeting', {
+  const unconfirmed = await host.call('startEmployeeMeeting', {
     sessionId: 'session-pm-a',
-    roles: ['planner', 'tester'],
+    employees: ['E0002', 'E0005'],
     topic: '讨论一下',
     confirm: true,
     interrupt: true,
@@ -1355,9 +1350,9 @@ test('Host startRoleMeeting interrupts only selected working roles after separat
   assert.equal(meeting.activations.length, 0)
   assert.equal((await host.store.panelSnapshot({})).tasks[0].status, 'active')
 
-  const result = await host.call('startRoleMeeting', {
+  const result = await host.call('startEmployeeMeeting', {
     sessionId: 'session-pm-a',
-    roles: ['planner', 'tester'],
+    employees: ['E0002', 'E0005'],
     topic: '讨论一下',
     confirm: true,
     interrupt: true,
@@ -1365,21 +1360,22 @@ test('Host startRoleMeeting interrupts only selected working roles after separat
   })
   assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
   assert.equal(result.value.interrupted.length, 1)
-  assert.equal(result.value.interrupted[0].role, 'planner')
+  assert.equal(result.value.interrupted[0].employee_uid, 'E0002')
   assert.equal(result.value.interrupted[0].task_id, 'T0001')
-  assert.deepEqual(result.value.interrupt_skipped, ['tester'])
+  assert.equal(result.value.interrupt_skipped.length, 1)
+  assert.match(result.value.interrupt_skipped[0], /E0005/)
   assert.equal((await host.store.panelSnapshot({})).tasks[0].status, 'needs_human')
   assert.equal(meeting.activations.length, 2)
 })
 
-test('Host startRoleMeeting reports capacity limits and keeps partial results when one participant fails', async (t) => {
+test('Host startEmployeeMeeting reports capacity limits and keeps partial results when one participant fails', async (t) => {
   const limited = makeMeetingSubagents({ limit: 1, running: 0 })
   const limitedHost = await makeHost(t, { subagents: limited.service })
   await limitedHost.store.status({ sessionId: 'session-pm-a' })
   limitedHost.addWorkspace('ws-a', limitedHost.root, 'Team A').sessionIds.push('session-pm-a')
-  const blocked = await limitedHost.call('startRoleMeeting', {
+  const blocked = await limitedHost.call('startEmployeeMeeting', {
     sessionId: 'session-pm-a',
-    roles: ['planner', 'tester'],
+    employees: ['E0002', 'E0005'],
     topic: '容量测试',
     confirm: true,
   })
@@ -1390,7 +1386,7 @@ test('Host startRoleMeeting reports capacity limits and keeps partial results wh
   const partialService = {
     capacityOf: () => ({ running: 0, limit: 8 }),
     startActivation: async (spec) => {
-      if (spec.name.includes('tester')) throw new Error('model route unavailable')
+      if (spec.name.includes('e0005')) throw new Error('model route unavailable')
       return {
         childId: 'meeting-child-partial',
         name: spec.name,
@@ -1402,16 +1398,16 @@ test('Host startRoleMeeting reports capacity limits and keeps partial results wh
   const host = await makeHost(t, { subagents: partialService })
   await host.store.status({ sessionId: 'session-pm-a' })
   host.addWorkspace('ws-a', host.root, 'Team A').sessionIds.push('session-pm-a')
-  const result = await host.call('startRoleMeeting', {
+  const result = await host.call('startEmployeeMeeting', {
     sessionId: 'session-pm-a',
-    roles: ['planner', 'tester'],
+    employees: ['E0002', 'E0005'],
     topic: '部分失败测试',
     confirm: true,
   })
   assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
   assert.equal(result.value.participants.length, 2)
-  assert.equal(result.value.participants.find(item => item.role === 'planner').ok, true)
-  const failed = result.value.participants.find(item => item.role === 'tester')
+  assert.equal(result.value.participants.find(item => item.employee_uid === 'E0002').ok, true)
+  const failed = result.value.participants.find(item => item.employee_uid === 'E0005')
   assert.equal(failed.ok, false)
   assert.match(failed.diagnostic, /model route unavailable/)
   assert.equal(host.followups.length, 1)
@@ -1474,7 +1470,7 @@ test('Host role stats aggregate work time and DSH session token usage per role',
   await host.store.status({ sessionId: 'session-pm-a' })
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
   workspace.sessionIds.push('session-pm-a', 'role-chat-session')
-  await host.store.bindRoleChat({ role: 'tester', sessionId: 'role-chat-session' })
+  await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'role-chat-session' })
 
   const created = await host.store.taskCreate({
     sessionId: 'session-pm-a',
@@ -1501,7 +1497,7 @@ test('Host role stats aggregate work time and DSH session token usage per role',
   assert.equal(historyEntry.workerSessionId, 'worker-legacy-1')
   assert.equal(historyEntry.claimant, 'pm')
 
-  const detail = await host.call('getRoleDetail', { sessionId: 'session-pm-a', role: 'tester', memory_limit: 60000 })
+  const detail = await host.call('getEmployeeDetail', { sessionId: 'session-pm-a', employee_uid: 'E0005', memory_limit: 60000 })
   assert.equal(detail.ok, true)
   assert.equal(detail.value.stats.work.attempts, 1)
   assert.equal(detail.value.stats.work.done, 1)
@@ -1518,25 +1514,25 @@ test('Host role stats aggregate work time and DSH session token usage per role',
   })
 
   const panel = await host.call('getPanel', { sessionId: 'session-pm-a' })
-  const tester = panel.value.roles.find((role) => role.role === 'tester')
-  const developer = panel.value.roles.find((role) => role.role === 'developer')
+  const tester = panel.value.employees.find((employee) => employee.uid === 'E0005')
+  const developer = panel.value.employees.find((employee) => employee.uid === 'E0004')
   assert.equal(tester.stats.work.attempts, 1)
   assert.equal(tester.stats.usage.total_tokens, 217)
   assert.equal(tester.stats.usage_available, true)
   assert.equal(developer.stats.usage.total_tokens, 260)
   assert.equal(developer.stats.usage.sessions, 1)
   assert.equal(developer.stats.usage.tool_calls, 1)
-  assert.equal(panel.value.roles.find((role) => role.role === 'pm').stats.usage.total_tokens, 0)
+  assert.equal(panel.value.employees.find((employee) => employee.uid === 'E0001').stats.usage.total_tokens, 0)
 
   const lazyPanel = await host.call('getPanel', { sessionId: 'session-pm-a', include_usage: false })
   assert.equal(lazyPanel.ok, true)
   assert.equal(lazyPanel.value.usage_pending, true)
-  assert.equal(lazyPanel.value.roles.find((role) => role.role === 'tester').stats.usage, undefined)
-  const usage = await host.call('getRoleUsage', { sessionId: 'session-pm-a' })
+  assert.equal(lazyPanel.value.employees.find((employee) => employee.uid === 'E0005').stats.usage, undefined)
+  const usage = await host.call('getEmployeeUsage', { sessionId: 'session-pm-a' })
   assert.equal(usage.ok, true)
   assert.equal(usage.value.available, true)
-  assert.equal(usage.value.by_role.tester.total_tokens, 217)
-  assert.equal(usage.value.by_role.developer.total_tokens, 260)
+  assert.equal(usage.value.by_employee.E0005.total_tokens, 217)
+  assert.equal(usage.value.by_employee.E0004.total_tokens, 260)
 })
 
 test('Host role usage prefers cached DSH projections and PM subagent attribution over full log reads', async (t) => {
@@ -1596,10 +1592,10 @@ test('Host role usage prefers cached DSH projections and PM subagent attribution
     { header: { id: 'worker-fast-1', cwd: repoRoot, agentPreset: 'superteam-worker' } },
   )
 
-  const usage = await host.call('getRoleUsage', { sessionId: 'session-pm-a' })
+  const usage = await host.call('getEmployeeUsage', { sessionId: 'session-pm-a' })
   assert.equal(usage.ok, true, JSON.stringify(usage.error ?? null))
   assert.equal(usage.value.available, true)
-  assert.deepEqual(usage.value.by_role.developer, {
+  assert.deepEqual(usage.value.by_employee.E0004, {
     sessions: 1,
     model_steps: 2,
     tool_calls: 2,
@@ -1612,42 +1608,42 @@ test('Host role usage prefers cached DSH projections and PM subagent attribution
   assert.equal(readSessionCalls, 0)
 })
 
-test('Host resetRoleChat tidies memory, binds a fresh session and archives the old one', async (t) => {
+test('Host resetEmployeeChat tidies memory, binds a fresh session and archives the old one', async (t) => {
   const host = await makeHost(t, {
     presetForSession: (session) => session.id === 'old-chat' ? 'superteam-worker' : 'superteam',
   })
   await host.store.status({ sessionId: 'session-pm-a' })
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
   workspace.sessionIds.push('session-pm-a', 'old-chat')
-  await host.store.memory({ sessionId: 'session-pm-a', role: 'tester', action: 'replace', content: '旧的长期记忆' })
-  await host.store.bindRoleChat({ role: 'tester', sessionId: 'old-chat' })
+  await host.store.memory({ sessionId: 'session-pm-a', employee_uid: 'E0005', action: 'replace', content: '旧的长期记忆' })
+  await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'old-chat' })
 
   host.setOnFollowup(async (sessionId, message) => {
     const text = message.content[0].text
-    if (text.startsWith('【岗位直聊开始】')) {
-      assert.match(text, /【岗位直聊开始】/)
+    if (text.startsWith('【员工直聊开始】')) {
+      assert.match(text, /【员工直聊开始】/)
       return
     }
     assert.match(text, /【记忆整理】/)
     assert.match(text, /full_memory=true/)
     assert.match(text, /replace_memory/)
-    assert.match(text, /不要调用 superteam_role_work/)
-    await host.store.replaceRoleChatMemory({
-      role: 'tester',
+    assert.match(text, /不要调用 superteam_employee_work/)
+    await host.store.replaceEmployeeChatMemory({
+      employee_uid: 'E0005',
       sessionId,
       content: '整理后的长期记忆\n- 只保留仍然有效的教训',
     })
   })
 
-  const unconfirmed = await host.call('resetRoleChat', { sessionId: 'old-chat' })
+  const unconfirmed = await host.call('resetEmployeeChat', { sessionId: 'old-chat' })
   assert.equal(unconfirmed.ok, false)
   assert.equal(unconfirmed.error.code, 'superteam/confirmation-required')
   assert.equal(host.followups.length, 0)
 
-  const result = await host.call('resetRoleChat', { sessionId: 'old-chat', confirm: true })
+  const result = await host.call('resetEmployeeChat', { sessionId: 'old-chat', confirm: true })
   assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
   assert.equal(result.value.previous_session_id, 'old-chat')
-  assert.equal(result.value.chat.role, 'tester')
+  assert.equal(result.value.chat.employee_uid, 'E0005')
   assert.notEqual(result.value.chat.session_id, 'old-chat')
   assert.equal(result.value.memory_updated, true)
   assert.equal(result.value.archived, true)
@@ -1657,88 +1653,88 @@ test('Host resetRoleChat tidies memory, binds a fresh session and archives the o
   assert.match(host.followups[0].message.content[0].text, /【记忆整理】/)
   const newSessionId = result.value.chat.session_id
   assert.equal(host.followups[1].sessionId, newSessionId)
-  assert.match(host.followups[1].message.content[0].text, /【岗位直聊开始】/)
+  assert.match(host.followups[1].message.content[0].text, /【员工直聊开始】/)
   assert.deepEqual(host.archived, ['old-chat'])
   assert.deepEqual(host.createdSessions.map((entry) => entry.request), [
     { workspaceId: 'ws-a', agentPreset: 'superteam-worker' },
   ])
-  assert.equal((await host.store.getRoleChatBySession({ sessionId: 'old-chat' })), null)
-  assert.equal((await host.store.getRoleChatBySession({ sessionId: newSessionId })).role, 'tester')
-  const detail = await host.store.roleDetail({ role: 'tester', memory_limit: 60000 })
+  assert.equal((await host.store.getEmployeeChatBySession({ sessionId: 'old-chat' })), null)
+  assert.equal((await host.store.getEmployeeChatBySession({ sessionId: newSessionId })).employee_uid, 'E0005')
+  const detail = await host.store.employeeDetail({ employee_uid: 'E0005', memory_limit: 60000 })
   assert.match(detail.memory.content, /整理后的长期记忆/)
   assert.doesNotMatch(detail.memory.content, /旧的长期记忆/)
   assert.ok(host.injected.some((item) => item.sessionId === newSessionId
-    && /【岗位直聊绑定】/.test(item.message.content[0].text)))
+    && /【员工直聊绑定】/.test(item.message.content[0].text)))
   assert.ok(host.renamed.some((item) => item.session.id === newSessionId))
 })
 
-test('Host resetRoleChat can target a bound role from another session and starts the new chat', async (t) => {
+test('Host resetEmployeeChat can target a bound role from another session and starts the new chat', async (t) => {
   const host = await makeHost(t, {
     presetForSession: (session) => session.id === 'old-chat' ? 'superteam-worker' : 'superteam',
   })
   await host.store.status({ sessionId: 'session-pm-a' })
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
   workspace.sessionIds.push('session-pm-a', 'old-chat')
-  await host.store.bindRoleChat({ role: 'tester', sessionId: 'old-chat' })
+  await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'old-chat' })
   host.setOnFollowup(async (sessionId, message) => {
     const text = message.content[0].text
     if (text.startsWith('【记忆整理】')) {
-      await host.store.replaceRoleChatMemory({ role: 'tester', sessionId, content: '整理后的记忆' })
+      await host.store.replaceEmployeeChatMemory({ employee_uid: 'E0005', sessionId, content: '整理后的记忆' })
     }
   })
 
-  const result = await host.call('resetRoleChat', { sessionId: 'session-pm-a', role: 'tester', confirm: true })
+  const result = await host.call('resetEmployeeChat', { sessionId: 'session-pm-a', employee_uid: 'E0005', confirm: true })
   assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
   assert.equal(result.value.previous_session_id, 'old-chat')
-  assert.equal(result.value.chat.role, 'tester')
+  assert.equal(result.value.chat.employee_uid, 'E0005')
   assert.notEqual(result.value.chat.session_id, 'old-chat')
   assert.equal(result.value.kickoff?.started, true)
   assert.equal(host.followups.length, 2)
   assert.equal(host.followups[0].sessionId, 'old-chat')
   assert.equal(host.followups[1].sessionId, result.value.chat.session_id)
-  assert.match(host.followups[1].message.content[0].text, /【岗位直聊开始】/)
+  assert.match(host.followups[1].message.content[0].text, /【员工直聊开始】/)
   assert.deepEqual(host.archived, ['old-chat'])
 })
 
-test('Host resetRoleChat keeps the old session when the employee did not write back memory', async (t) => {
+test('Host resetEmployeeChat keeps the old session when the employee did not write back memory', async (t) => {
   const host = await makeHost(t, {
     presetForSession: (session) => session.id === 'old-chat' ? 'superteam-worker' : 'superteam',
   })
   await host.store.status({ sessionId: 'session-pm-a' })
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
   workspace.sessionIds.push('session-pm-a', 'old-chat')
-  await host.store.bindRoleChat({ role: 'tester', sessionId: 'old-chat' })
+  await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'old-chat' })
 
-  const result = await host.call('resetRoleChat', { sessionId: 'old-chat', confirm: true })
+  const result = await host.call('resetEmployeeChat', { sessionId: 'old-chat', confirm: true })
   assert.equal(result.ok, false)
   assert.equal(result.error.code, 'superteam/role-memory-not-tidied')
   assert.equal(host.followups.length, 1)
   assert.deepEqual(host.archived, [])
   assert.equal(host.createdSessions.length, 0)
-  assert.equal((await host.store.getRoleChat({ role: 'tester' })).chat.session_id, 'old-chat')
+  assert.equal((await host.store.getEmployeeChat({ employee_uid: 'E0005' })).chat.session_id, 'old-chat')
 })
 
-test('Host resetRoleChat resets the PM headquarters after tidying PM memory', async (t) => {
+test('Host resetEmployeeChat resets the PM headquarters after tidying PM memory', async (t) => {
   const host = await makeHost(t)
   await host.store.status({ sessionId: 'session-pm-a' })
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
   workspace.sessionIds.push('session-pm-a')
-  await host.store.memory({ sessionId: 'session-pm-a', role: 'pm', action: 'replace', content: '旧的 PM 长期记忆' })
-  const beforeDetail = await host.store.roleDetail({ role: 'pm', memory_limit: 60000 })
-  assert.equal(beforeDetail.role_chat?.session_id, 'session-pm-a')
+  await host.store.memory({ sessionId: 'session-pm-a', employee_uid: 'E0001', action: 'replace', content: '旧的 PM 长期记忆' })
+  const beforeDetail = await host.store.employeeDetail({ employee_uid: 'E0001', memory_limit: 60000 })
+  assert.equal(beforeDetail.employee_chat?.session_id, 'session-pm-a')
 
   host.setOnFollowup(async (sessionId, message) => {
     const text = message.content[0].text
     if (text.startsWith('【记忆整理】')) {
-      assert.match(text, /superteam_memory\(action="read", role="pm", full=true\)/)
-      assert.match(text, /superteam_memory\(action="replace", role="pm"/)
-      await host.store.memory({ sessionId, role: 'pm', action: 'replace', content: '整理后的 PM 长期记忆' })
+      assert.match(text, /superteam_memory\(action="read", full=true\)/)
+      assert.match(text, /superteam_memory\(action="replace", content=/)
+      await host.store.memory({ sessionId, employee_uid: 'E0001', action: 'replace', content: '整理后的 PM 长期记忆' })
     }
   })
 
-  const result = await host.call('resetRoleChat', { role: 'pm', sessionId: 'session-pm-a', confirm: true })
+  const result = await host.call('resetEmployeeChat', { employee_uid: 'E0001', sessionId: 'session-pm-a', confirm: true })
   assert.equal(result.ok, true, JSON.stringify(result.error ?? null))
-  assert.equal(result.value.chat.role, 'pm')
+  assert.equal(result.value.chat.employee_uid, 'E0001')
   assert.notEqual(result.value.chat.session_id, 'session-pm-a')
   assert.equal(result.value.previous_session_id, 'session-pm-a')
   assert.equal(result.value.adopted?.adopted, true)
@@ -1755,14 +1751,14 @@ test('Host resetRoleChat resets the PM headquarters after tidying PM memory', as
   assert.match(host.followups[1].message.content[0].text, /【PM 指挥台新会话】/)
   const snapshot = await host.store.panelSnapshot({})
   assert.equal(snapshot.office.pm_session_id, newSessionId)
-  const afterDetail = await host.store.roleDetail({ role: 'pm', memory_limit: 60000 })
+  const afterDetail = await host.store.employeeDetail({ employee_uid: 'E0001', memory_limit: 60000 })
   assert.match(afterDetail.memory.content, /整理后的 PM 长期记忆/)
   assert.doesNotMatch(afterDetail.memory.content, /旧的 PM 长期记忆/)
-  assert.equal(afterDetail.role_chat?.session_id, newSessionId)
+  assert.equal(afterDetail.employee_chat?.session_id, newSessionId)
   assert.ok(host.renamed.some((item) => item.session.id === newSessionId && /PM · /.test(item.title)))
 })
 
-test('Host PM resetRoleChat refuses while the project has active or delivering work', async (t) => {
+test('Host PM resetEmployeeChat refuses while the project has active or delivering work', async (t) => {
   const host = await makeHost(t)
   await host.store.status({ sessionId: 'session-pm-a' })
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
@@ -1776,7 +1772,7 @@ test('Host PM resetRoleChat refuses while the project has active or delivering w
   })
   await host.store.claim({ sessionId: 'session-pm-a', task_id: created.task_id })
 
-  const result = await host.call('resetRoleChat', { role: 'pm', sessionId: 'session-pm-a', confirm: true })
+  const result = await host.call('resetEmployeeChat', { employee_uid: 'E0001', sessionId: 'session-pm-a', confirm: true })
   assert.equal(result.ok, false)
   assert.equal(result.error.code, 'superteam/active-task')
   assert.equal(host.followups.length, 0)
@@ -1799,14 +1795,14 @@ test('Host blocks direct chat while a role is working and keeps messages for its
   })
   const claim = await host.store.claim({ sessionId: 'session-pm-a', task_id: 'T0001' })
 
-  const busy = await host.call('getRoleChat', { workspace_id: 'ws-a', role: 'developer' })
+  const busy = await host.call('getEmployeeChat', { workspace_id: 'ws-a', employee_uid: 'E0004' })
   assert.equal(busy.ok, true)
   assert.equal(busy.value.activity.working, true)
-  const blockedBind = await host.call('bindRoleChat', { sessionId: 'chat-role', role: 'developer' })
+  const blockedBind = await host.call('bindEmployeeChat', { sessionId: 'chat-role', employee_uid: 'E0004' })
   assert.equal(blockedBind.ok, false)
-  assert.equal(blockedBind.error.code, 'superteam/role-chat-busy')
+  assert.equal(blockedBind.error.code, 'superteam/employee-chat-busy')
 
-  const left = await host.call('leaveRoleMessage', { workspace_id: 'ws-a', role: 'developer', content: '收工后看看这个按钮流程。' })
+  const left = await host.call('leaveEmployeeMessage', { workspace_id: 'ws-a', employee_uid: 'E0004', content: '收工后看看这个按钮流程。' })
   assert.equal(left.ok, true)
   assert.equal(left.value.pending_message_count, 1)
 
@@ -1818,45 +1814,43 @@ test('Host blocks direct chat while a role is working and keeps messages for its
     summary: 'Implemented.',
     evidence: 'Local test passed.',
   })
-  const bound = await host.call('bindRoleChat', { sessionId: 'chat-role', role: 'developer' })
+  const bound = await host.call('bindEmployeeChat', { sessionId: 'chat-role', employee_uid: 'E0004' })
   assert.equal(bound.ok, true)
-  const unread = await host.store.consumeRoleChatMessages({ role: 'developer', sessionId: 'chat-role' })
+  const unread = await host.store.consumeEmployeeChatMessages({ employee_uid: 'E0004', sessionId: 'chat-role' })
   assert.equal(unread.count, 1)
   assert.match(unread.items[0].content, /按钮流程/)
-  const free = await host.call('getRoleChat', { workspace_id: 'ws-a', role: 'developer' })
+  const free = await host.call('getEmployeeChat', { workspace_id: 'ws-a', employee_uid: 'E0004' })
   assert.equal(free.value.activity.working, false)
   assert.equal(free.value.pending_message_count, 0)
 })
 
-test('Host role codename/wake settings and forced meeting interrupt an autonomous seat step', async (t) => {
+test('Host employee name/wake settings and forced meeting interrupt an autonomous seat step', async (t) => {
   const host = await makeHost(t, {
     presetForSession: (session) => session.id === 'seat-tester' ? 'superteam-worker' : 'superteam',
   })
   await host.store.status({ sessionId: 'session-pm-a' })
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
   workspace.sessionIds.push('session-pm-a', 'seat-tester')
-  await host.store.bindRoleChat({ role: 'tester', sessionId: 'seat-tester' })
-  const initialCodenames = (await host.store.panelSnapshot({})).roles.map((role) => role.codename)
-  const chosenCodename = ['青禾', '北辰', '小满', '南枝', '知夏', '云杉'].find((name) => !initialCodenames.includes(name))
-  assert.ok(chosenCodename)
+  await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-tester' })
+  const initialNames = (await host.store.panelSnapshot({})).employees.map((employee) => employee.name)
+  const chosenName = ['青禾', '北辰', '小满', '南枝', '知夏', '云杉'].find((name) => !initialNames.includes(name))
+  assert.ok(chosenName)
 
-  const saved = await host.call('saveRole', {
+  await setTesterModel(host)
+  const saved = await host.call('saveEmployee', {
     sessionId: 'session-pm-a',
-    role: 'tester',
-    name: '测试 / 验收',
-    codename: chosenCodename,
-    charter: '独立验证验收标准并给出真实证据。',
-    assignable: true,
+    employee_uid: 'E0005',
+    name: chosenName,
     wake_enabled: true,
     wake_every_minutes: 15,
   })
-  assert.equal(saved.ok, true)
-  const savedRole = saved.value.panel.roles.find((role) => role.role === 'tester')
-  assert.equal(savedRole.codename, chosenCodename)
-  assert.equal(savedRole.wake.enabled, true)
-  assert.equal(savedRole.wake.every_minutes, 15)
-  const chat = await host.call('getRoleChat', { workspace_id: 'ws-a', role: 'tester' })
-  assert.ok(chat.value.chat.title.startsWith(`${chosenCodename}（测试 / 验收） · `))
+  assert.equal(saved.ok, true, JSON.stringify(saved.error ?? null))
+  const savedEmployee = saved.value.panel.employees.find((employee) => employee.uid === 'E0005')
+  assert.equal(savedEmployee.name, chosenName)
+  assert.equal(savedEmployee.wake.enabled, true)
+  assert.equal(savedEmployee.wake.every_minutes, 15)
+  const chat = await host.call('getEmployeeChat', { workspace_id: 'ws-a', employee_uid: 'E0005' })
+  assert.ok(chat.value.chat.title.startsWith(chosenName))
 
   await host.store.taskCreate({
     sessionId: 'session-pm-a',
@@ -1865,26 +1859,26 @@ test('Host role codename/wake settings and forced meeting interrupt an autonomou
     acceptance: 'Evidence is real.',
     steps: ['tester'],
   })
-  await assert.rejects(() => host.store.claim({ sessionId: 'session-pm-a', task_id: 'T0001' }), (error) => error.code === 'AUTONOMOUS_ROLE')
-  const seatClaim = await host.store.roleClaim({ role: 'tester', sessionId: 'seat-tester' })
+  await assert.rejects(() => host.store.claim({ sessionId: 'session-pm-a', task_id: 'T0001' }), (error) => error.code === 'AUTONOMOUS_EMPLOYEE')
+  const seatClaim = await host.store.employeeClaim({ employee_uid: 'E0005', sessionId: 'seat-tester' })
   assert.equal(seatClaim.kind, 'work')
-  assert.match(seatClaim.instruction, /superteam_role_work\(action="complete"/)
-  const busy = await host.call('getRoleChat', { workspace_id: 'ws-a', role: 'tester' })
+  assert.match(seatClaim.instruction, /superteam_employee_work\(action="complete"/)
+  const busy = await host.call('getEmployeeChat', { workspace_id: 'ws-a', employee_uid: 'E0005' })
   assert.equal(busy.value.activity.working, true)
-  assert.equal(busy.value.activity.current_tasks[0].active_worker.claimant, 'role-seat')
-  const guarded = await host.call('getRoleChatForSession', { sessionId: 'seat-tester' })
+  assert.equal(busy.value.activity.current_tasks[0].active_worker.claimant, 'employee-seat')
+  const guarded = await host.call('getEmployeeChatForSession', { sessionId: 'seat-tester' })
   assert.equal(guarded.ok, true)
-  assert.equal(guarded.value.chat.role, 'tester')
+  assert.equal(guarded.value.chat.employee_uid, 'E0005')
   assert.equal(guarded.value.workspace_id, 'ws-a')
   assert.equal(guarded.value.activity.working, true)
-  assert.equal(guarded.value.activity.current_tasks[0].active_worker.claimant, 'role-seat')
+  assert.equal(guarded.value.activity.current_tasks[0].active_worker.claimant, 'employee-seat')
 
-  const left = await host.call('leaveRoleMessage', { workspace_id: 'ws-a', role: 'tester', content: '会议前先把这个验收点核对完。' })
+  const left = await host.call('leaveEmployeeMessage', { workspace_id: 'ws-a', employee_uid: 'E0005', content: '会议前先把这个验收点核对完。' })
   assert.equal(left.ok, true)
-  const unconfirmed = await host.call('forceRoleMeeting', { workspace_id: 'ws-a', role: 'tester', confirm: false })
+  const unconfirmed = await host.call('forceEmployeeMeeting', { workspace_id: 'ws-a', employee_uid: 'E0005', confirm: false })
   assert.equal(unconfirmed.ok, false)
   assert.equal(unconfirmed.error.code, 'superteam/confirmation-required')
-  const forced = await host.call('forceRoleMeeting', { workspace_id: 'ws-a', role: 'tester', confirm: true })
+  const forced = await host.call('forceEmployeeMeeting', { workspace_id: 'ws-a', employee_uid: 'E0005', confirm: true })
   assert.equal(forced.ok, true)
   assert.equal(forced.value.interrupted, true)
   assert.equal(forced.value.cancellation.method, 'seat-cancel')
@@ -1893,17 +1887,17 @@ test('Host role codename/wake settings and forced meeting interrupt an autonomou
 
   const state = await host.store.panelSnapshot({})
   assert.equal(state.tasks[0].status, 'needs_human')
-  const after = await host.call('getRoleChat', { workspace_id: 'ws-a', role: 'tester' })
+  const after = await host.call('getEmployeeChat', { workspace_id: 'ws-a', employee_uid: 'E0005' })
   assert.equal(after.value.activity.working, false)
-  await assert.rejects(() => host.store.roleComplete({
-    role: 'tester',
+  await assert.rejects(() => host.store.employeeComplete({
+    employee_uid: 'E0005',
     sessionId: 'seat-tester',
     task_id: 'T0001',
     token: seatClaim.token,
     outcome: 'done',
     summary: 'Late completion must fail.',
     evidence: 'none',
-  }), (error) => error.code === 'NOT_ROLE_SEAT_CLAIM')
+  }), (error) => error.code === 'NOT_EMPLOYEE_SEAT_CLAIM')
   const resumed = await host.store.resume({ sessionId: 'session-pm-a', task_id: 'T0001', answer: '继续重试这一步。' })
   assert.equal(resumed.status, 'pending')
 })
@@ -1917,7 +1911,7 @@ test('Host forced meeting interrupts a PM-dispatched worker through the subagent
   await host.store.status({ sessionId: 'session-pm-a' })
   const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
   workspace.sessionIds.push('session-pm-a', 'chat-dev')
-  await host.store.bindRoleChat({ role: 'developer', sessionId: 'chat-dev' })
+  await host.store.bindEmployeeChat({ employee_uid: 'E0004', sessionId: 'chat-dev' })
   await host.store.taskCreate({
     sessionId: 'session-pm-a',
     title: 'Interrupt dispatch',
@@ -1931,7 +1925,7 @@ test('Host forced meeting interrupts a PM-dispatched worker through the subagent
     workerName: claim.worker_name,
     workerSessionId: 'child-worker-1',
   })
-  const forced = await host.call('forceRoleMeeting', { workspace_id: 'ws-a', role: 'developer', confirm: true })
+  const forced = await host.call('forceEmployeeMeeting', { workspace_id: 'ws-a', employee_uid: 'E0004', confirm: true })
   assert.equal(forced.ok, true)
   assert.equal(forced.value.cancellation.method, 'subagent-interrupt')
   assert.deepEqual(interrupted, ['child-worker-1'])

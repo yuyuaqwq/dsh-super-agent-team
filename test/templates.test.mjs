@@ -174,13 +174,10 @@ test('template application plan replaces a task-free roster and only merges an e
   assert.deepEqual(merged.roles_kept, ['tester'])
   assert.equal(merged.roles_removed.length, 0)
   assert.equal(merged.next_roles.planner.name, '新规划')
-  assert.deepEqual(merged.next_roles.planner.model, { provider: 'mine', model: 'planner-route' })
   assert.equal(merged.next_roles.developer.assignable, true, 'a role referenced by an undelivered task must remain assignable')
-  assert.deepEqual(merged.next_roles.developer.model, { provider: 'mine', model: 'dev-route' })
-  assert.deepEqual(merged.next_roles.writer.model, { provider: 'template', model: 'writer-template' })
   assert.deepEqual(merged.assignment_warnings, [{ role: 'developer', task_ids: ['T0001'] }])
-  assert.ok(merged.roles_updated.some((entry) => entry.role === 'planner' && entry.fields.includes('name') && entry.fields.includes('charter') && !entry.fields.includes('model')))
-  assert.ok(merged.roles_updated.some((entry) => entry.role === 'developer' && entry.fields.includes('charter')))
+  assert.ok(merged.roles_updated.some((entry) => entry.role === 'planner' && entry.fields.includes('name') && !entry.fields.includes('charter') && !entry.fields.includes('model')))
+  assert.equal(merged.roles_updated.some((entry) => entry.role === 'developer'), false)
   assert.deepEqual(merged.next_default_steps, ['planner', 'writer'])
   assert.deepEqual(tasks[0].steps, ['developer'])
 })
@@ -211,7 +208,7 @@ test('template model preferences resolve only against the live DSH model catalog
   assert.equal(template.roles.writer.model.model, 'sample-model', 'the original template must not be mutated')
 })
 
-test('store applies a built-in template to a fresh project, keeps old memory files and replaces the roster', async (t) => {
+test('store applies a built-in template to a fresh project, keeps employee memory and replaces the roster', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-template-store-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const store = new TeamStore(root)
@@ -223,8 +220,10 @@ test('store applies a built-in template to a fresh project, keeps old memory fil
   assert.deepEqual(snapshot.roles.map((role) => role.role), ['pm', 'art-director', 'concept-artist', 'production-artist', 'art-reviewer'])
   assert.deepEqual(snapshot.default_steps, ['concept-artist', 'production-artist', 'art-reviewer'])
   assert.deepEqual(snapshot.tasks, [])
-  await fs.access(path.join(root, '.super-team', 'roles', 'concept-artist', 'memory.md'))
-  await fs.access(path.join(root, '.super-team', 'roles', 'planner', 'memory.md'))
+  assert.ok(snapshot.employees.some((employee) => employee.roles.includes('concept-artist')))
+  const formerPlanner = await store.employeeDetail({ employee_uid: 'E0002' })
+  assert.equal(formerPlanner.memory.chars > 0, true)
+  await assert.rejects(() => fs.access(path.join(root, '.super-team', 'roles')))
   assert.deepEqual(result.roles_removed.sort(), ['auditor', 'balance', 'developer', 'planner', 'tester'])
   const events = await readEvents(root)
   assert.ok(events.some((event) => event.event === 'team_template_applied' && event.templateId === 'art-team'))
@@ -240,8 +239,13 @@ test('store merges into an existing project without changing task steps or exist
     action: 'set',
     role: 'planner',
     name: '旧规划',
-    charter: '旧职责',
     assignable: true,
+  })
+  await store.configureEmployee({
+    sessionId: 'pm-a',
+    action: 'set',
+    employee_uid: 'E0002',
+    charter: '旧职责',
     model: { provider: 'commandcode', model: 'mine-route' },
   })
   const created = await store.taskCreate({
@@ -266,12 +270,14 @@ test('store merges into an existing project without changing task steps or exist
   const snapshot = await store.panelSnapshot({ sessionId: 'pm-a' })
   assert.equal(result.mode, 'merge')
   assert.equal(snapshot.roles.find((role) => role.role === 'planner').name, '新规划')
-  assert.deepEqual(snapshot.roles.find((role) => role.role === 'planner').model, { provider: 'commandcode', model: 'mine-route' })
+  assert.deepEqual(snapshot.employees.find((employee) => employee.uid === 'E0002').model, { provider: 'commandcode', model: 'mine-route' })
   assert.ok(snapshot.roles.some((role) => role.role === 'writer'))
   assert.ok(snapshot.roles.some((role) => role.role === 'artist') === false)
   assert.deepEqual(snapshot.default_steps, ['planner', 'developer'])
   assert.deepEqual(snapshot.tasks.find((task) => task.id === created.task_id).steps, ['developer', 'tester'])
-  await fs.access(path.join(root, '.super-team', 'roles', 'writer', 'memory.md'))
+  const writer = snapshot.employees.find((employee) => employee.roles.includes('writer'))
+  assert.ok(writer)
+  assert.ok((await store.employeeDetail({ employee_uid: writer.uid })).memory.content.length > 0)
 })
 
 test('store keeps an assignable role when an undelivered task still references it', async (t) => {
@@ -300,7 +306,6 @@ test('store keeps an assignable role when an undelivered task still references i
   const snapshot = await store.panelSnapshot({ sessionId: 'pm-a' })
   assert.deepEqual(result.assignment_warnings, [{ role: 'developer', task_ids: [task.task_id] }])
   assert.equal(snapshot.roles.find((role) => role.role === 'developer').assignable, true)
-  assert.equal(snapshot.roles.find((role) => role.role === 'developer').charter, '不再执行。')
   assert.deepEqual(snapshot.default_steps, ['planner'])
 })
 

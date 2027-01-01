@@ -106,9 +106,9 @@ test('ticket assignee follows the workflow while reporter stays fixed and role i
   let panel = await store.panelSnapshot({ sessionId: 'pm-session' })
   assert.equal(panel.tasks[0].assignee_role, 'developer')
   assert.equal(panel.tasks[0].reporter_role, 'tester')
-  const developerDetail = await store.roleDetail({ role: 'developer' })
+  const developerDetail = await store.employeeDetail({ employee_uid: 'E0004' })
   assert.ok(developerDetail.activity.assigned_tickets.some(ticket => ticket.id === ticketId))
-  const testerDetail = await store.roleDetail({ role: 'tester' })
+  const testerDetail = await store.employeeDetail({ employee_uid: 'E0005' })
   assert.ok(testerDetail.activity.reported_tickets.some(ticket => ticket.id === ticketId))
   assert.equal((await store.ticketList({ assignee_role: 'developer' })).total, 1)
   assert.equal((await store.ticketList({ assignee_role: 'tester' })).total, 0)
@@ -126,12 +126,12 @@ test('ticket assignee follows the workflow while reporter stays fixed and role i
   assert.equal(panel.tasks[0].status, 'pending')
   assert.equal(panel.tasks[0].assignee_role, 'tester')
   assert.equal(panel.tasks[0].reporter_role, 'tester')
-  const testerAfter = await store.roleDetail({ role: 'tester' })
+  const testerAfter = await store.employeeDetail({ employee_uid: 'E0005' })
   assert.ok(testerAfter.activity.assigned_tickets.some(ticket => ticket.id === ticketId))
 
-  await store.bindRoleChat({ role: 'tester', sessionId: 'chat-tester' })
+  await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'chat-tester' })
   const tools = makeWorkerTools(store.root)
-  const read = await tools.get('superteam_role_chat').execute({ action: 'read', include_messages: false }, {
+  const read = await tools.get('superteam_employee_chat').execute({ action: 'read', include_messages: false }, {
     agent: { session: { id: 'chat-tester' } },
   })
   assert.ok(read.activity.assigned_tickets.some(ticket => ticket.id === ticketId))
@@ -139,8 +139,8 @@ test('ticket assignee follows the workflow while reporter stays fixed and role i
 
 test('worker role ticket submit forces reporter to the bound role and uses type workflow', async (t) => {
   const { store } = await makeStore(t)
-  await store.bindRoleChat({ role: 'tester', sessionId: 'chat-tester' })
-  await store.bindRoleChat({ role: 'planner', sessionId: 'chat-planner' })
+  await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'chat-tester' })
+  await store.bindEmployeeChat({ employee_uid: 'E0002', sessionId: 'chat-planner' })
   const tools = makeWorkerTools(store.root)
   const submit = tools.get('superteam_ticket_submit')
   assert.ok(submit)
@@ -175,7 +175,7 @@ test('worker role ticket submit forces reporter to the bound role and uses type 
       objective: 'Not bound.',
       acceptance: 'Rejected.',
     }, { agent: { session: { id: 'chat-other' } } }),
-    /not bound as a direct role chat/i,
+    /not bound as a direct employee chat/i,
   )
 })
 
@@ -199,7 +199,7 @@ test('tickets can attach multiple co-assignees without changing workflow ownersh
   assert.equal((await store.ticketList({ assignee_role: 'tester' })).total, 1)
   assert.equal((await store.ticketList({ assignee_role: 'auditor' })).total, 1)
   assert.equal((await store.ticketList({ assignee_role: 'planner' })).total, 0)
-  const testerDetail = await store.roleDetail({ role: 'tester' })
+  const testerDetail = await store.employeeDetail({ employee_uid: 'E0005' })
   assert.ok(testerDetail.activity.assigned_tickets.some(ticket => ticket.id === created.task_id))
   assert.ok(!testerDetail.activity.reported_tickets.some(ticket => ticket.id === created.task_id))
 

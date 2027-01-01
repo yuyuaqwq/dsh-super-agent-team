@@ -42,7 +42,7 @@ import {
 export { TeamError } from './team-errors.mjs'
 
 export const TEAM_DIR = '.super-team'
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 export const STATE_SCHEMA_VERSION = 2
 export const TASK_SCHEMA_VERSION = 3
 export const ITERATION_SCHEMA_VERSION = 1
@@ -202,30 +202,30 @@ function assertStringArray(value, field, { required = false, maxItems = MAX_STEP
   return value.map(item => item.trim())
 }
 
-function normalizeRoleCodename(raw, roleId) {
-  if (raw === undefined || raw === null) return null
+function normalizeEmployeeName(raw, context = 'employee') {
+  if (raw === undefined || raw === null) return ''
   if (typeof raw !== 'string') {
-    throw new TeamError('CONFIG_INVALID', `role ${roleId} codename must be a string when present`)
+    throw new TeamError('INVALID_ARGS', `${context} name must be a string`)
   }
-  const codename = raw.trim()
-  if (!codename) return null
-  if (codename.length > MAX_CODENAME_CHARS) {
-    throw new TeamError('CONFIG_INVALID', `role ${roleId} codename is longer than ${MAX_CODENAME_CHARS} characters`)
+  const name = raw.trim()
+  if (!name) throw new TeamError('INVALID_ARGS', `${context} name must not be empty`)
+  if (name.length > MAX_CODENAME_CHARS) {
+    throw new TeamError('INVALID_ARGS', `${context} name is longer than ${MAX_CODENAME_CHARS} characters`)
   }
-  return codename
+  return name
 }
 
-function normalizeRoleWake(raw, roleId) {
+function normalizeEmployeeWake(raw, context = 'employee') {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
   if (raw !== undefined && raw !== null && (typeof raw !== 'object' || Array.isArray(raw))) {
-    throw new TeamError('CONFIG_INVALID', `role ${roleId} wake must be an object like { "enabled": true, "every_minutes": 30 }`)
+    throw new TeamError('INVALID_ARGS', `${context} wake must be an object like { "enabled": true, "every_minutes": 30 }`)
   }
   if (source.enabled !== undefined && typeof source.enabled !== 'boolean') {
-    throw new TeamError('CONFIG_INVALID', `role ${roleId} wake.enabled must be a boolean`)
+    throw new TeamError('INVALID_ARGS', `${context} wake.enabled must be a boolean`)
   }
   const every = source.every_minutes ?? source.everyMinutes
   if (every !== undefined && (!Number.isInteger(every) || every < MIN_ROLE_WAKE_MINUTES || every > MAX_ROLE_WAKE_MINUTES)) {
-    throw new TeamError('CONFIG_INVALID', `role ${roleId} wake.every_minutes must be an integer between ${MIN_ROLE_WAKE_MINUTES} and ${MAX_ROLE_WAKE_MINUTES}`)
+    throw new TeamError('INVALID_ARGS', `${context} wake.every_minutes must be an integer between ${MIN_ROLE_WAKE_MINUTES} and ${MAX_ROLE_WAKE_MINUTES}`)
   }
   return {
     enabled: source.enabled === true,
@@ -233,23 +233,24 @@ function normalizeRoleWake(raw, roleId) {
   }
 }
 
-function generateRoleCodename(used = new Set()) {
+export function generateEmployeeName(used = new Set()) {
   const available = CODENAME_POOL.filter((name) => !used.has(name))
   if (available.length > 0) return available[randomInt(available.length)]
   for (let suffix = 2; suffix < 1000; suffix += 1) {
     const candidates = CODENAME_POOL.map((name) => `${name}${suffix}`).filter((name) => !used.has(name))
     if (candidates.length > 0) return candidates[randomInt(candidates.length)]
   }
-  throw new TeamError('CODENAME_POOL_EXHAUSTED', 'no unique role codename is available')
+  throw new TeamError('CODENAME_POOL_EXHAUSTED', 'no unique employee name is available')
 }
 
-function codenamesInUse(roles = {}, excludeRoleId = null) {
-  const used = new Set()
-  for (const [roleId, role] of Object.entries(roles)) {
-    if (roleId === excludeRoleId) continue
-    if (typeof role?.codename === 'string' && role.codename.trim()) used.add(role.codename.trim())
-  }
-  return used
+function employeeNameKey(name) {
+  return String(name ?? '').trim().normalize('NFKC').toLowerCase()
+}
+
+function employeeNamesInUse(employees = [], excludeUid = null) {
+  return new Set(employees
+    .filter(employee => employee.uid !== excludeUid)
+    .map(employee => employeeNameKey(employee.name)))
 }
 
 function normalizeWriteScope(scope) {
@@ -617,12 +618,8 @@ function validateTaskRelations(relations, taskId, tasks) {
 function makeDefaultConfig(projectName, { codenames = true } = {}) {
   const createdAt = nowIso()
   const roles = structuredClone(DEFAULT_ROLE_DEFS)
-  const usedCodenames = new Set()
   for (const role of Object.values(roles)) {
-    role.model = null
-    role.wake = { enabled: false, every_minutes: DEFAULT_ROLE_WAKE_MINUTES }
-    role.codename = codenames ? generateRoleCodename(usedCodenames) : null
-    if (role.codename) usedCodenames.add(role.codename)
+    delete role.charter
   }
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -653,20 +650,20 @@ function makeDefaultState() {
   return { schemaVersion: STATE_SCHEMA_VERSION, nextTaskNumber: 1, tasks: [], updatedAt: nowIso() }
 }
 
-function normalizeRoleModel(rawModel, roleId) {
+function normalizeRoleModel(rawModel, context = 'model') {
   if (rawModel === undefined || rawModel === null) return null
   if (typeof rawModel === 'string' && (rawModel.trim() === '' || rawModel.trim().toLowerCase() === 'inherit')) return null
   if (typeof rawModel !== 'object' || Array.isArray(rawModel)) {
-    throw new TeamError('CONFIG_INVALID', `role ${roleId} model must be null or an object like { "provider": "...", "model": "..." }`)
+    throw new TeamError('INVALID_ARGS', `${context} must be null or an object like { "provider": "...", "model": "..." }`)
   }
   const provider = typeof rawModel.provider === 'string' ? rawModel.provider.trim() : ''
   const model = typeof rawModel.model === 'string' ? rawModel.model.trim() : ''
   if (!provider || !model) {
-    throw new TeamError('CONFIG_INVALID', `role ${roleId} model must include non-empty provider and model`)
+    throw new TeamError('INVALID_ARGS', `${context} must include non-empty provider and model`)
   }
   const rawEffort = rawModel.reasoning_effort ?? rawModel.reasoningEffort
   if (rawEffort !== undefined && rawEffort !== null && typeof rawEffort !== 'string') {
-    throw new TeamError('CONFIG_INVALID', `role ${roleId} model reasoning_effort must be a string when present`)
+    throw new TeamError('INVALID_ARGS', `${context} reasoning_effort must be a string when present`)
   }
   const reasoningEffort = typeof rawEffort === 'string' ? rawEffort.trim() : ''
   return {
@@ -681,7 +678,10 @@ function normalizeConfig(raw, projectName) {
     throw new TeamError('CONFIG_INVALID', '.super-team/config.json must contain a JSON object')
   }
   if (raw.schemaVersion !== SCHEMA_VERSION) {
-    throw new TeamError('CONFIG_INVALID', `.super-team/config.json has unsupported schemaVersion ${JSON.stringify(raw.schemaVersion)}`)
+    throw new TeamError(
+      'EMPLOYEE_MIGRATION_REQUIRED',
+      `.super-team/config.json is schemaVersion ${JSON.stringify(raw.schemaVersion)}; this version stores employee identities, roles, memory, chats and inbox in SQLite. Run node scripts/migrate-to-sqlite.mjs <project-root> first.`,
+    )
   }
   if (!raw.roles || typeof raw.roles !== 'object' || Array.isArray(raw.roles)) {
     throw new TeamError('CONFIG_INVALID', '.super-team/config.json must define roles')
@@ -694,17 +694,9 @@ function normalizeConfig(raw, projectName) {
     }
     if (!def || typeof def !== 'object') throw new TeamError('CONFIG_INVALID', `role ${roleId} must be an object`)
     const name = typeof def.name === 'string' && def.name.trim() ? def.name.trim() : roleId
-    const charter = typeof def.charter === 'string' && def.charter.trim()
-      ? def.charter.trim()
-      : '执行分配给该岗位的工作。'
-    if (charter.length > 8000) throw new TeamError('CONFIG_INVALID', `role ${roleId} charter is too long`)
     roles[roleId] = {
       name,
       assignable: def.assignable === undefined ? roleId !== 'pm' : Boolean(def.assignable),
-      charter,
-      model: normalizeRoleModel(def.model, roleId),
-      codename: normalizeRoleCodename(def.codename, roleId),
-      wake: normalizeRoleWake(def.wake, roleId),
     }
   }
   if (Object.keys(roles).length === 0) throw new TeamError('CONFIG_INVALID', '.super-team/config.json must define at least one role')
@@ -927,8 +919,9 @@ function searchMemoryLines(content, query, maxResults, maxChars) {
   return { matches: matches.length, results, truncated }
 }
 
-function memoryHeader(roleId, role) {
-  return `# Role memory — ${role.name} (${roleId})\n\nPrivate long-term memory for this role. Keep notes concise, factual, non-sensitive, and reusable. Do not store credentials, private user data, or raw model reasoning.\n\n`
+export function employeeMemoryHeader(employee) {
+  const roles = Array.isArray(employee.roles) && employee.roles.length > 0 ? employee.roles.join(', ') : 'none'
+  return `# Employee memory — ${employee.name} (${employee.uid})\n\nPrivate long-term memory for this employee. Roles: ${roles}. Keep notes concise, factual, non-sensitive, and reusable. Do not store credentials, private user data, or raw model reasoning.\n\n`
 }
 
 function sanitizeWorkerName(roleId, taskId, attempt) {
@@ -942,7 +935,7 @@ function roleDisplay(roleId, role) {
   return `${role.name}（${roleId}）`
 }
 
-function taskHandoff(config, task, memoryText = '') {
+function taskHandoff(config, task, memoryText = '', employee = null) {
   const sections = [
     '# Complete task handoff',
     `Task: ${task.id} — ${task.title}`,
@@ -969,7 +962,7 @@ function taskHandoff(config, task, memoryText = '') {
     const result = taskResult(task, index)
     if (result?.outcome !== 'done') continue
     const roleId = task.steps[index]
-    sections.push('', `### Step ${index + 1} · ${roleDisplay(roleId, config.roles[roleId])}`,
+    sections.push('', `### Step ${index + 1} · ${roleDisplay(roleId, config.roles[roleId])}${result.employeeUid ? ` · ${result.employeeName || result.employeeUid} (${result.employeeUid})` : ''}`,
       `Summary: ${result.summary}`,
       `Evidence: ${result.evidence || 'none'}`,
       `Risks: ${result.risks || 'none'}`)
@@ -982,11 +975,18 @@ function taskHandoff(config, task, memoryText = '') {
       `Evidence: ${entry.evidence || 'none'}`,
       `Risks: ${entry.risks || 'none'}`)
   }
-  sections.push('', '## Private long-term memory for this role', memoryText || '无。')
+  if (employee) {
+    sections.push('', '## Employee',
+      `- UID: ${employee.uid}`,
+      `- Name: ${employee.name}`,
+      `- Roles: ${employee.roles.join(', ')}`,
+      `- Charter: ${employee.charter}`)
+  }
+  sections.push('', '## Private long-term memory for this employee', memoryText || '无。')
   return sections.join('\n')
 }
 
-function workPacket(config, task, root, memoryText, handoffPath) {
+function workPacket(config, task, root, memoryText, handoffPath, employee = null) {
   const roleId = task.steps[task.currentIndex]
   const role = config.roles[roleId]
   const feedback = task.feedback.slice(-3).reverse()
@@ -1038,6 +1038,7 @@ function workPacket(config, task, root, memoryText, handoffPath) {
     '',
     `- Task: ${task.id} — ${task.title}`,
     `- Role: ${roleDisplay(roleId, role)}`,
+    ...(employee ? [`- Employee: ${employee.name} (${employee.uid})`, `- Employee roles: ${employee.roles.join(', ')}`] : []),
     `- Step: ${task.currentIndex + 1}/${task.steps.length}`,
     `- Attempt: ${task.failures + 1}`,
     `- Priority: ${task.priority}`,
@@ -1062,8 +1063,8 @@ function workPacket(config, task, root, memoryText, handoffPath) {
     '## Write scope (locked while this task is active)',
     writeScopes,
     '',
-    '## Role charter',
-    role.charter,
+    '## Employee charter',
+    employee?.charter ?? '',
     '',
     ...budgetLines,
     '## Complete supporting context',
@@ -1088,7 +1089,7 @@ function workPacket(config, task, root, memoryText, handoffPath) {
     'The PM parses these labels. Use the labels exactly, each on its own line, and do not hide failed checks.',
   ].join('\n')
   const sections = [
-    { heading: '## Private long-term memory for this role', content: memory.text, maxChars: config.settings.memoryExcerptChars },
+    { heading: '## Private long-term memory for this employee', content: memory.text, maxChars: config.settings.memoryExcerptChars },
     { heading: '## Decisions already made by the user', content: decisionText, maxChars: 900 },
     { heading: '## Feedback from earlier steps (newest first)', content: feedbackText, maxChars: 1200 },
     { heading: '## Results from earlier steps', content: previousResultsText, maxChars: 1800 },
@@ -1125,7 +1126,7 @@ function deliveryPacket(config, task, handoffPath) {
     const role = config.roles[roleId]
     const result = task.results?.[String(i)]
     if (!result || result.outcome !== 'done') continue
-    details.push('', `### ${roleDisplay(roleId, role)}`, `Summary: ${boundedText(result.summary, 900).text}`)
+    details.push('', `### ${roleDisplay(roleId, role)}${result.employeeName ? ` · ${result.employeeName}` : ''}`, `Summary: ${boundedText(result.summary, 900).text}`)
     if (result.evidence) details.push(`Evidence: ${boundedText(result.evidence, 900).text}`)
     if (result.risks) details.push(`Risks: ${boundedText(result.risks, 400).text}`)
   }
@@ -1200,6 +1201,8 @@ export function rebuildTaskResults(task) {
       results[String(index)] = {
         outcome: 'done',
         role: entry.role,
+        employeeUid: entry.employee_uid ?? entry.employeeUid ?? null,
+        employeeName: entry.employee_name ?? entry.employeeName ?? null,
         summary: entry.summary,
         evidence: entry.evidence,
         risks: entry.risks,
@@ -1385,6 +1388,18 @@ export class TeamStore {
     task.assignee_role = typeof task.assignee_role === 'string' && task.assignee_role.trim()
       ? task.assignee_role.trim()
       : (task.steps?.[task.currentIndex] ?? task.steps?.[0] ?? null)
+    task.reporter_employee_uid = typeof task.reporter_employee_uid === 'string' && task.reporter_employee_uid.trim()
+      ? task.reporter_employee_uid.trim()
+      : null
+    const stepCount = Array.isArray(task.steps) ? task.steps.length : 0
+    const rawStepAssignees = Array.isArray(task.step_assignees) ? task.step_assignees : []
+    task.step_assignees = Array.from({ length: stepCount }, (_, index) => {
+      const value = rawStepAssignees[index]
+      return typeof value === 'string' && value.trim() ? value.trim() : null
+    })
+    task.assignee_employee_uid = typeof task.assignee_employee_uid === 'string' && task.assignee_employee_uid.trim()
+      ? task.assignee_employee_uid.trim()
+      : (task.step_assignees[task.currentIndex] ?? null)
     task.co_assignee_roles = Array.isArray(task.co_assignee_roles)
       ? [...new Set(task.co_assignee_roles
           .filter(roleId => typeof roleId === 'string' && roleId.trim())
@@ -1446,18 +1461,157 @@ export class TeamStore {
     return state
   }
 
-  _memoryFile(roleId) {
-    return path.join(this.rolesDir, roleId, 'memory.md')
+  _employee(config, employees, uid) {
+    const employee = employees.find(item => item.uid === uid)
+    if (!employee) throw new TeamError('UNKNOWN_EMPLOYEE', `unknown employee ${JSON.stringify(uid)}; available employees: ${employees.map(item => `${item.uid} ${item.name}`).join(', ')}`)
+    for (const roleId of employee.roles) {
+      if (!config.roles[roleId]) {
+        throw new TeamError('EMPLOYEE_INVALID', `employee ${employee.uid} ${employee.name} references unknown role ${JSON.stringify(roleId)}`)
+      }
+    }
+    return employee
+  }
+
+  _resolveEmployeeTarget(config, employees, office, rawUid, field = 'employee_uid') {
+    if (rawUid === undefined || rawUid === null || rawUid === '') {
+      const primary = this._primaryPmUid(employees, office)
+      if (!primary) throw new TeamError('EMPLOYEE_REQUIRED', `${field} is required when this project has no primary PM employee`)
+      return this._employee(config, employees, primary)
+    }
+    const uid = assertString(rawUid, field, { max: 32 })
+    return this._employee(config, employees, uid)
+  }
+
+  _employeeForRole(config, employees, uid, roleId, { requireEnabled = true, field = 'employee_uid' } = {}) {
+    const employee = this._employee(config, employees, uid)
+    if (!employee.roles.includes(roleId)) {
+      throw new TeamError('EMPLOYEE_ROLE_MISMATCH', `${field} ${uid} (${employee.name}) does not hold role ${roleId}`)
+    }
+    if (requireEnabled && !employee.enabled) {
+      throw new TeamError('EMPLOYEE_DISABLED', `employee ${uid} (${employee.name}) is disabled`)
+    }
+    return employee
+  }
+
+  _normalizeStepAssignees(config, employees, raw, steps, existing = null) {
+    const count = Array.isArray(steps) ? steps.length : 0
+    if (raw === undefined) {
+      return Array.from({ length: count }, (_, index) => {
+        const value = Array.isArray(existing) ? existing[index] : null
+        return typeof value === 'string' && value.trim() ? value.trim() : null
+      })
+    }
+    if (raw === null) return Array.from({ length: count }, () => null)
+    if (!Array.isArray(raw)) {
+      throw new TeamError('INVALID_ARGS', 'step_assignees must be an array aligned with steps, with an employee UID or null for each step')
+    }
+    if (raw.length !== count) {
+      throw new TeamError('INVALID_ARGS', `step_assignees must contain exactly ${count} entries, one per step`)
+    }
+    return raw.map((value, index) => {
+      if (value === null || value === undefined || value === '') return null
+      if (typeof value !== 'string' || !value.trim()) {
+        throw new TeamError('INVALID_ARGS', `step_assignees[${index}] must be an employee UID or null`)
+      }
+      const uid = value.trim()
+      this._employeeForRole(config, employees, uid, steps[index], { field: `step_assignees[${index}]` })
+      return uid
+    })
+  }
+
+  _primaryPmUid(employees, office) {
+    if (typeof office?.pmEmployeeUid === 'string' && employees.some(employee => employee.uid === office.pmEmployeeUid && employee.roles.includes('pm'))) {
+      return office.pmEmployeeUid
+    }
+    return employees.find(employee => employee.enabled && employee.roles.includes('pm'))?.uid ?? null
+  }
+
+  _employeeRoleNames(employee, config) {
+    return employee.roles.map(roleId => config.roles[roleId]?.name ?? roleId)
+  }
+
+  _employeeDisplayName(employee, config) {
+    const roleNames = this._employeeRoleNames(employee, config)
+    return [roleNames.join(' / '), employee.name].filter(Boolean).join(' · ')
+  }
+
+  _publicEmployee(employee, config, office = null) {
+    return {
+      uid: employee.uid,
+      name: employee.name,
+      roles: [...employee.roles],
+      role_names: this._employeeRoleNames(employee, config),
+      charter: employee.charter,
+      model: employee.model ? { ...employee.model } : null,
+      wake: { ...employee.wake },
+      enabled: employee.enabled,
+      is_primary_pm: Boolean(employee.roles.includes('pm') && employee.uid === this._primaryPmUid([employee], office)),
+      created_at: employee.createdAt,
+      updated_at: employee.updatedAt,
+    }
+  }
+
+  _memoryHeader(employee) {
+    return employeeMemoryHeader(employee)
+  }
+
+  async _readEmployeeMemory(uid) {
+    return (await this.ledger.readEmployeeMemory(uid))?.content ?? ''
+  }
+
+  async _appendEmployeeMemory(uid, content, taskId) {
+    const text = String(content ?? '').trim()
+    if (!text || NO_VALUE_RE.test(text)) return false
+    if (text.length > MAX_MEMORY_NOTE_CHARS) {
+      throw new TeamError('MEMORY_NOTE_TOO_LONG', `memory note is ${text.length} chars; keep it under ${MAX_MEMORY_NOTE_CHARS} chars`)
+    }
+    const flat = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).join('\n  ')
+    const stamp = nowIso()
+    const line = `- [${stamp}]${taskId ? ` [${taskId}]` : ''} ${flat}\n`
+    await this.ledger.appendEmployeeMemory(uid, line)
+    return true
+  }
+
+  async _ensureEmployeesUnsafe(config, { roleIds = null, onlyIfEmpty = false, seeds = {} } = {}) {
+    const employees = await this.ledger.readAllEmployees()
+    if (onlyIfEmpty && employees.length > 0) return { employees, created: false }
+    const used = employeeNamesInUse(employees)
+    let created = false
+    const targetRoleIds = roleIds ? roleIds.filter(roleId => config.roles[roleId]) : Object.keys(config.roles)
+    for (const roleId of targetRoleIds) {
+      const role = config.roles[roleId]
+      if (employees.some(employee => employee.roles.includes(roleId))) continue
+      const seed = seeds[roleId] && typeof seeds[roleId] === 'object' ? seeds[roleId] : {}
+      const name = generateEmployeeName(used)
+      used.add(employeeNameKey(name))
+      const employee = await this.ledger.createEmployee({
+        name,
+        roles: [roleId],
+        charter: typeof seed.charter === 'string' && seed.charter.trim()
+          ? seed.charter.trim()
+          : (DEFAULT_ROLE_DEFS[roleId]?.charter ?? `承担「${role.name}」岗位职责，对交付结果负责。`),
+        model: seed.model ?? null,
+        wake: { enabled: false, every_minutes: DEFAULT_ROLE_WAKE_MINUTES },
+        enabled: true,
+      }, {
+        memoryContent: (uid) => this._memoryHeader({ uid, name, roles: [roleId] }),
+      })
+      employees.push(employee)
+      created = true
+    }
+    return { employees, created }
   }
 
   async _prepareWorkPacket(config, task) {
     const roleId = task.steps[task.currentIndex]
-    const memoryText = await this._readMemory(roleId)
+    const employee = await this.ledger.readEmployee(task.active?.employeeUid)
+    if (!employee) throw new TeamError('EMPLOYEE_NOT_FOUND', `task ${task.id} is not assigned to an existing employee`)
+    const memoryText = await this._readEmployeeMemory(employee.uid)
     const memoryForPacket = filterMemoryForTask(memoryText, task.memory_filter)
     const stem = `${task.active.workerName}-s${task.currentIndex + 1}-${randomUUID()}`
     const handoffPath = path.join(this.dir, 'handoffs', task.id, `${stem}.context.md`)
     const promptPath = path.join(this.dir, 'handoffs', task.id, `${stem}.prompt.md`)
-    let instruction = workPacket(config, task, this.root, memoryForPacket, handoffPath)
+    let instruction = workPacket(config, task, this.root, memoryForPacket, handoffPath, employee)
     if (task.worktree) {
       instruction += [
         '',
@@ -1470,7 +1624,7 @@ export class TeamStore {
         '测试、构建和证据都必须在你的 worktree 当前目录下真实执行；证据里写清文件路径、命令和结果，不要引用主工作区的旧结果冒充本次验证。',
       ].join('\n')
     }
-    await this._writeFileAtomic(handoffPath, taskHandoff(config, task, memoryText))
+    await this._writeFileAtomic(handoffPath, taskHandoff(config, task, memoryText, employee))
     await this._writeFileAtomic(promptPath, instruction)
     task.active.promptPath = path.relative(this.root, promptPath)
     task.active.handoffPath = path.relative(this.root, handoffPath)
@@ -1484,66 +1638,12 @@ export class TeamStore {
     return config.roles[roleId]
   }
 
-  _modelForStep(config, task, index) {
+  _modelForStep(config, task, index, employee = null) {
     const roleId = task.steps[index]
     return task.model_overrides?.[`step:${index}`]
       ?? task.model_overrides?.[roleId]
-      ?? config.roles[roleId]?.model
+      ?? employee?.model
       ?? null
-  }
-
-  async _ensureRoles(config) {
-    for (const [roleId, role] of Object.entries(config.roles)) {
-      const dir = path.join(this.rolesDir, roleId)
-      await fs.mkdir(dir, { recursive: true })
-      const file = this._memoryFile(roleId)
-      try {
-        await fs.access(file)
-      } catch (error) {
-        if (error?.code !== 'ENOENT') throw error
-        await this._writeFileAtomic(file, memoryHeader(roleId, role))
-      }
-    }
-  }
-
-  async _readMemory(roleId) {
-    try {
-      return await fs.readFile(this._memoryFile(roleId), 'utf8')
-    } catch (error) {
-      if (error?.code === 'ENOENT') return ''
-      throw error
-    }
-  }
-
-  async _appendMemory(roleId, content, taskId) {
-    const text = String(content ?? '').trim()
-    if (!text || NO_VALUE_RE.test(text)) return false
-    if (text.length > MAX_MEMORY_NOTE_CHARS) {
-      throw new TeamError('MEMORY_NOTE_TOO_LONG', `memory note is ${text.length} chars; keep it under ${MAX_MEMORY_NOTE_CHARS} chars`)
-    }
-    const flat = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).join('\n  ')
-    const stamp = nowIso()
-    const line = `- [${stamp}]${taskId ? ` [${taskId}]` : ''} ${flat}\n`
-    await fs.appendFile(this._memoryFile(roleId), line, 'utf8')
-    return true
-  }
-
-  _memoryHeader(roleId, role) {
-    return memoryHeader(roleId, role)
-  }
-
-  async _backupMemoryUnsafe(roleId, previous, next) {
-    if (!previous || previous === next) return null
-    const dir = path.join(this.rolesDir, roleId, 'memory-history')
-    await fs.mkdir(dir, { recursive: true })
-    const file = path.join(dir, `${fileStamp(nowIso())}-${randomUUID().slice(0, 8)}.md`)
-    await this._writeFileAtomic(file, previous)
-    const names = (await fs.readdir(dir)).filter(name => name.endsWith('.md')).sort()
-    while (names.length > MEMORY_HISTORY_LIMIT) {
-      const name = names.shift()
-      await fs.rm(path.join(dir, name), { force: true })
-    }
-    return path.relative(this.root, file).split(path.sep).join('/')
   }
 
   async _initUnsafe() {
@@ -1582,7 +1682,7 @@ export class TeamStore {
         },
       })
     }
-    await this._ensureRoles(config)
+    await this._ensureEmployeesUnsafe(config, { onlyIfEmpty: true })
     if (!(await fileExists(this.tasksDir))) {
       wroteAny = true
       await fs.mkdir(this.tasksDir, { recursive: true })
@@ -1590,21 +1690,18 @@ export class TeamStore {
     const state = await this._readStateUnsafe()
     validateState(state)
     if (!state.updatedAt) state.updatedAt = nowIso()
-    if (!(await fileExists(this.roleSessionsFile))) {
-      const index = await this._rebuildRoleSessionIndexUnsafe()
-      await this._writeJson(this.roleSessionsFile, index)
-    }
     if (wroteAny) {
       await this._writeBoard(config, state)
     }
     return { config, state }
   }
 
-  _makeOffice(config, sessionId) {
+  _makeOffice(config, sessionId, employees = []) {
     const at = nowIso()
     return {
       schemaVersion: 1,
       pmSessionId: typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : null,
+      pmEmployeeUid: this._primaryPmUid(employees, null),
       title: `PM · ${String(config.project.name).slice(0, 70)}`,
       createdAt: at,
       updatedAt: at,
@@ -1627,10 +1724,14 @@ export class TeamStore {
 
   async _ensureOfficeUnsafe(config, sessionId) {
     const normalizedSessionId = typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : undefined
+    const employees = await this.ledger.readAllEmployees()
+    if (employees.length === 0) await this._ensureEmployeesUnsafe(config)
+    const syncedEmployees = employees.length === 0 ? await this.ledger.readAllEmployees() : employees
+    const primaryPmUid = this._primaryPmUid(syncedEmployees, null)
     let office = await this._readOfficeUnsafe()
     let newlyBound = false
     if (office === null) {
-      office = this._makeOffice(config, normalizedSessionId)
+      office = this._makeOffice(config, normalizedSessionId, syncedEmployees)
       await this._writeJson(this.officeFile, office)
       newlyBound = Boolean(normalizedSessionId)
     } else if (!office.pmSessionId && normalizedSessionId) {
@@ -1640,6 +1741,12 @@ export class TeamStore {
       office.lastSeenAt = at
       await this._writeJson(this.officeFile, office)
       newlyBound = true
+    }
+    if (primaryPmUid && (typeof office.pmEmployeeUid !== 'string'
+      || !syncedEmployees.some(employee => employee.uid === office.pmEmployeeUid && employee.roles.includes('pm')))) {
+      office.pmEmployeeUid = primaryPmUid
+      office.updatedAt = nowIso()
+      await this._writeJson(this.officeFile, office)
     }
     return { office, newlyBound }
   }
@@ -1663,67 +1770,9 @@ export class TeamStore {
   async _appendEvent(event) {
     const entry = { at: nowIso(), ...event }
     await this.ledger.appendEvent(entry)
-    if (entry.event === 'role_chat_bound' && typeof entry.role === 'string' && typeof entry.sessionId === 'string') {
-      await this._rememberRoleSessionUnsafe(entry.role, entry.sessionId)
+    if (entry.event === 'employee_chat_bound' && typeof entry.employeeUid === 'string' && typeof entry.sessionId === 'string') {
+      await this.ledger.rememberEmployeeSession(entry.employeeUid, entry.sessionId)
     }
-    if ((entry.event === 'role_memory_organized' || entry.event === 'role_chat_memory_organized')
-      && typeof entry.role === 'string') {
-      await this._rememberMemoryOrganizedUnsafe(entry.role, entry.at, entry.chars)
-    }
-  }
-
-  async _readRoleSessionsUnsafe() {
-    const raw = await this._readJson(this.roleSessionsFile, () => null)
-    if (raw === null) return { schemaVersion: 1, roles: {}, updatedAt: null }
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.schemaVersion !== 1
-      || !raw.roles || typeof raw.roles !== 'object' || Array.isArray(raw.roles)) {
-      throw new TeamError('INDEX_INVALID', '.super-team/index/role-sessions.json is malformed')
-    }
-    const roles = {}
-    for (const [roleId, sessionIds] of Object.entries(raw.roles)) {
-      if (!Array.isArray(sessionIds)) {
-        throw new TeamError('INDEX_INVALID', `.super-team/index/role-sessions.json role ${roleId} must contain an array`)
-      }
-      roles[roleId] = [...new Set(sessionIds.filter(id => typeof id === 'string' && id.trim()).map(id => id.trim()))]
-    }
-    return { schemaVersion: 1, roles, updatedAt: raw.updatedAt ?? null }
-  }
-
-  async _rememberRoleSessionUnsafe(roleId, sessionId) {
-    if (typeof roleId !== 'string' || !roleId || roleId === 'pm') return false
-    if (typeof sessionId !== 'string' || !sessionId.trim()) return false
-    const index = await this._readRoleSessionsUnsafe()
-    const list = index.roles[roleId] ?? (index.roles[roleId] = [])
-    const id = sessionId.trim()
-    if (list.includes(id)) return false
-    list.push(id)
-    index.updatedAt = nowIso()
-    await this._writeJson(this.roleSessionsFile, index)
-    return true
-  }
-
-  async _readMemoryOrganizedUnsafe() {
-    const raw = await this._readJson(this.memoryOrganizedFile, () => null)
-    if (raw === null) return { schemaVersion: 1, roles: {}, updatedAt: null }
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.schemaVersion !== 1
-      || !raw.roles || typeof raw.roles !== 'object' || Array.isArray(raw.roles)) {
-      throw new TeamError('INDEX_INVALID', '.super-team/index/memory-organized.json is malformed')
-    }
-    return { schemaVersion: 1, roles: { ...raw.roles }, updatedAt: raw.updatedAt ?? null }
-  }
-
-  async _rememberMemoryOrganizedUnsafe(roleId, at, chars) {
-    if (typeof roleId !== 'string' || !roleId) return false
-    const index = await this._readMemoryOrganizedUnsafe()
-    const previous = index.roles[roleId]
-    if (previous && String(previous.at ?? '') > String(at ?? '')) return false
-    index.roles[roleId] = {
-      at: String(at ?? nowIso()),
-      ...(Number.isInteger(chars) ? { chars } : {}),
-    }
-    index.updatedAt = nowIso()
-    await this._writeJson(this.memoryOrganizedFile, index)
-    return true
   }
 
   async _saveState(config, state) {
@@ -1797,9 +1846,15 @@ export class TeamStore {
     for (const task of delivered) {
       lines.push(`- ${task.id} — ${task.title} — ${task.deliveredAt ?? ''} — \`${task.deliveryPath ?? ''}\``)
     }
-    lines.push('', '## 角色与记忆位置')
+    const employees = await this.ledger.readAllEmployees()
+    lines.push('', '## 岗位与员工')
     for (const [roleId, role] of Object.entries(config.roles)) {
-      lines.push(`- ${roleId} (${role.name}): \`.super-team/roles/${roleId}/memory.md\``)
+      const holders = employees.filter(employee => employee.roles.includes(roleId))
+      lines.push(`- ${roleId} (${role.name}): ${holders.length > 0 ? holders.map(employee => `${employee.name} (${employee.uid})`).join('、') : '暂无员工'}`)
+    }
+    lines.push('', '## 员工与记忆')
+    for (const employee of employees) {
+      lines.push(`- ${employee.uid} ${employee.name}（${employee.roles.join(', ')}）: 私有记忆在 \`.super-team/ledger.sqlite\` 的 employee_memory`)
     }
     lines.push('')
     await this._writeFileAtomic(this.boardFile, lines.join('\n'))
@@ -1823,6 +1878,8 @@ export class TeamStore {
       const { config, state } = await this._initUnsafe()
       const sessionId = typeof args.sessionId === 'string' && args.sessionId.trim() ? args.sessionId.trim() : undefined
       const { office, newlyBound } = await this._ensureOfficeUnsafe(config, sessionId)
+      const employees = await this.ledger.readAllEmployees()
+      const primaryPmUid = this._primaryPmUid(employees, office)
       const isPrimaryPm = !sessionId || !office.pmSessionId || office.pmSessionId === sessionId
       if (sessionId && isPrimaryPm) {
         const at = nowIso()
@@ -1855,6 +1912,10 @@ export class TeamStore {
       const active = state.tasks.filter(task => ['active', 'delivering'].includes(task.status)).map(task => {
         const kind = task.active?.kind ?? (task.status === 'delivering' ? 'delivery' : 'work')
         const roleId = kind === 'delivery' ? 'pm' : task.steps[task.active?.index ?? task.currentIndex]
+        const employeeUid = kind === 'delivery'
+          ? task.active?.employeeUid ?? primaryPmUid
+          : task.active?.employeeUid ?? null
+        const employee = employeeUid ? employees.find(item => item.uid === employeeUid) : null
         const stale = task.active?.startedAt
           ? Date.now() - Date.parse(task.active.startedAt) > config.settings.staleAfterMinutes * 60000
           : false
@@ -1871,6 +1932,8 @@ export class TeamStore {
           closed_by: task.closed_by ?? null,
           kind,
           role: roleId,
+          employee_uid: employeeUid,
+          employee_name: employee?.name ?? task.active?.employeeName ?? null,
           step_index: task.currentIndex,
           token: task.active?.token ?? '',
           worker_name: task.active?.workerName ?? '',
@@ -1898,8 +1961,13 @@ export class TeamStore {
       })))) {
         const roleId = task.steps[task.currentIndex]
         const role = config.roles[roleId]
+        const assignedEmployeeUid = task.step_assignees?.[task.currentIndex] ?? null
+        const eligibleEmployees = employees.filter(employee => employee.enabled
+          && employee.roles.includes(roleId)
+          && (!assignedEmployeeUid || employee.uid === assignedEmployeeUid))
+        const dispatchable = eligibleEmployees.filter(employee => !employee.wake?.enabled)
         let canClaim = hasCapacity
-          && !role?.wake?.enabled
+          && dispatchable.length > 0
           && this._dependenciesSatisfied(task, state)
           && this._roleActiveCount(state, roleId) < this._roleQuota(config, roleId)
           && this._versionPendingTaskAllowed(task, state, iterationContext.iteration, iterationContext.versions)
@@ -1924,6 +1992,8 @@ export class TeamStore {
           kind: 'work',
           role: roleId,
           role_name: role?.name ?? roleId,
+          step_assignee_employee_uid: assignedEmployeeUid,
+          eligible_employee_uids: eligibleEmployees.map(employee => employee.uid),
           step_index: task.currentIndex,
           step_number: task.currentIndex + 1,
           step_total: task.steps.length,
@@ -1954,8 +2024,10 @@ export class TeamStore {
           closed_by: task.closed_by ?? null,
           kind: 'delivery',
           role: 'pm',
+          employee_uid: primaryPmUid,
+          employee_name: employees.find(employee => employee.uid === primaryPmUid)?.name ?? null,
           priority: task.priority,
-          can_claim: !anotherDelivery,
+          can_claim: !anotherDelivery && Boolean(employees.find(employee => employee.uid === primaryPmUid && employee.enabled)),
         })
       }
       const needsHuman = state.tasks.filter(task => task.status === 'needs_human').map(task => ({
@@ -1982,19 +2054,20 @@ export class TeamStore {
         : undefined
       const memory = []
       let pmMemoryText = ''
-      for (const [roleId, role] of Object.entries(config.roles)) {
-        const text = await this._readMemory(roleId)
-        if (roleId === 'pm') pmMemoryText = text
+      for (const employee of employees) {
+        const text = await this._readEmployeeMemory(employee.uid)
+        if (employee.uid === primaryPmUid) pmMemoryText = text
         memory.push({
-          role: roleId,
-          name: role.name,
-          codename: role.codename ?? null,
-          assignable: role.assignable,
+          employee_uid: employee.uid,
+          employee_name: employee.name,
+          roles: [...employee.roles],
+          role_names: this._employeeRoleNames(employee, config),
+          enabled: employee.enabled,
           chars: countChars(text),
           needs_compaction: countChars(text) > config.settings.memoryWarnChars,
         })
       }
-      const pmMemoryStats = memory.find(item => item.role === 'pm')
+      const pmMemoryStats = memory.find(item => item.employee_uid === primaryPmUid)
       const includeMemory = args.include_memory === true
       const pmMemory = includeMemory
         ? tailText(pmMemoryText, config.settings.pmMemoryExcerptChars)
@@ -2009,6 +2082,7 @@ export class TeamStore {
         office: {
           title: office.title,
           pm_session_id: office.pmSessionId,
+          pm_employee_uid: primaryPmUid,
           is_primary_pm: isPrimaryPm,
           newly_bound: newlyBound,
           last_seen_at: office.lastSeenAt,
@@ -2020,12 +2094,15 @@ export class TeamStore {
         roles: Object.entries(config.roles).map(([role, def]) => ({
           role,
           name: def.name,
-          codename: def.codename ?? null,
           assignable: def.assignable,
-          model: def.model ?? null,
-          autonomous: Boolean(def.wake?.enabled),
-          wake: { ...def.wake },
+          employees: employees.filter(employee => employee.roles.includes(role)).map(employee => ({
+            employee_uid: employee.uid,
+            employee_name: employee.name,
+            enabled: employee.enabled,
+            is_primary_pm: employee.uid === primaryPmUid,
+          })),
         })),
+        employees: employees.map(employee => this._publicEmployee(employee, config, office)),
         ready: ready.sort((a, b) => {
           const kindRank = (t) => t.kind === 'delivery' ? 0 : 1
           const diffKind = kindRank(a) - kindRank(b)
@@ -2043,7 +2120,7 @@ export class TeamStore {
         },
         needs_human: needsHuman,
         ...(recentlyDelivered ? { recently_delivered: recentlyDelivered } : {}),
-        role_memory: memory,
+        employee_memory: memory,
         pm_memory_chars: pmMemoryStats?.chars ?? 0,
         pm_memory_needs_compaction: pmMemoryStats?.needs_compaction ?? false,
         ...(pmMemory ? { pm_memory: pmMemory.text, pm_memory_truncated: pmMemory.truncated } : {}),
@@ -2064,7 +2141,7 @@ export class TeamStore {
   async taskCreate(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
-      await this._requirePrimaryUnsafe(config, args)
+      const office = await this._requirePrimaryUnsafe(config, args)
       const title = assertString(args.title, 'title', { max: 300 })
       const objective = assertString(args.objective, 'objective', { max: 12000 })
       const acceptance = assertString(args.acceptance, 'acceptance', { max: 12000 })
@@ -2101,6 +2178,16 @@ export class TeamStore {
         const role = this._role(config, roleId)
         if (!role.assignable) throw new TeamError('INVALID_ARGS', `role ${roleId} cannot be assigned task steps`)
       }
+      const employees = await this.ledger.readAllEmployees()
+      const stepAssignees = this._normalizeStepAssignees(config, employees, args.step_assignees, steps)
+      if (args.assignee_employee_uid !== undefined && args.assignee_employee_uid !== null && args.assignee_employee_uid !== '') {
+        const uid = assertString(args.assignee_employee_uid, 'assignee_employee_uid', { max: 32 })
+        this._employeeForRole(config, employees, uid, steps[0], { field: 'assignee_employee_uid' })
+        if (stepAssignees[0] && stepAssignees[0] !== uid) {
+          throw new TeamError('INVALID_ARGS', 'assignee_employee_uid disagrees with step_assignees[0]')
+        }
+        stepAssignees[0] = uid
+      }
       const modelOverrides = normalizeTaskModelOverrides(args.model_overrides, steps, config)
       const coAssigneeRoles = normalizeCoAssigneeRoles(args.assignee_roles, config, steps[0])
       const budget = normalizeTaskBudget(args.budget)
@@ -2108,10 +2195,29 @@ export class TeamStore {
       for (const keyword of memoryFilter) {
         if (keyword.length > 80) throw new TeamError('INVALID_ARGS', 'memory_filter entries must be at most 80 characters')
       }
-      const reporterRole = args.reporter_role === undefined || args.reporter_role === null || args.reporter_role === ''
-        ? 'pm'
+      const primaryPmUid = this._primaryPmUid(employees, office)
+      const requestedReporterRole = args.reporter_role === undefined || args.reporter_role === null || args.reporter_role === ''
+        ? null
         : assertString(args.reporter_role, 'reporter_role', { max: 32 })
+      let reporterEmployee
+      let reporterRole
+      if (args.reporter_employee_uid !== undefined && args.reporter_employee_uid !== null && args.reporter_employee_uid !== '') {
+        reporterEmployee = this._employee(config, employees, assertString(args.reporter_employee_uid, 'reporter_employee_uid', { max: 32 }))
+        reporterRole = requestedReporterRole ?? (reporterEmployee.roles.find(roleId => config.roles[roleId]?.assignable) ?? reporterEmployee.roles[0])
+      } else if (requestedReporterRole && requestedReporterRole !== 'pm') {
+        if (!config.roles[requestedReporterRole]) throw new TeamError('INVALID_ARGS', `reporter_role ${JSON.stringify(requestedReporterRole)} is not a role in this team`)
+        reporterEmployee = employees.find(employee => employee.enabled && employee.roles.includes(requestedReporterRole))
+        if (!reporterEmployee) throw new TeamError('NO_EMPLOYEE_FOR_ROLE', `no enabled employee holds reporter_role ${requestedReporterRole}`)
+        reporterRole = requestedReporterRole
+      } else {
+        reporterEmployee = employees.find(employee => employee.uid === primaryPmUid)
+        if (!reporterEmployee) throw new TeamError('EMPLOYEE_REQUIRED', 'this project has no PM employee to report the task')
+        reporterRole = requestedReporterRole ?? 'pm'
+      }
       if (!config.roles[reporterRole]) throw new TeamError('INVALID_ARGS', `reporter_role ${JSON.stringify(reporterRole)} is not a role in this team`)
+      if (!reporterEmployee.roles.includes(reporterRole)) {
+        throw new TeamError('EMPLOYEE_ROLE_MISMATCH', `reporter_employee_uid ${reporterEmployee.uid} (${reporterEmployee.name}) does not hold role ${reporterRole}`)
+      }
       const id = `T${String(state.nextTaskNumber).padStart(4, '0')}`
       const at = nowIso()
       state.nextTaskNumber += 1
@@ -2141,13 +2247,17 @@ export class TeamStore {
         gate: null,
         createdAt: at,
         updatedAt: at,
-        createdBy: 'pm',
+        createdBy: reporterEmployee.uid,
+        createdByEmployeeUid: reporterEmployee.uid,
         deliveredAt: null,
         deliveryPath: null,
         version_id: null,
         version_gate: false,
         reporter_role: reporterRole,
+        reporter_employee_uid: reporterEmployee.uid,
         assignee_role: steps[0],
+        assignee_employee_uid: stepAssignees[0] ?? null,
+        step_assignees: stepAssignees,
         co_assignee_roles: coAssigneeRoles,
         type,
         severity,
@@ -2162,7 +2272,7 @@ export class TeamStore {
       state.tasks.push(task)
       await this._writeJson(this.configFile, config)
       await this._saveState(config, state)
-      await this._appendEvent({ event: 'task_created', taskId: id, role: 'pm', steps, priority, type, labels, title, reporterRole })
+      await this._appendEvent({ event: 'task_created', taskId: id, role: reporterRole, employeeUid: reporterEmployee.uid, steps, priority, type, labels, title, reporterRole })
       return {
         task_id: id,
         revision: task.revision,
@@ -2171,7 +2281,10 @@ export class TeamStore {
         steps,
         current_role: steps[0],
         assignee_role: steps[0],
+        assignee_employee_uid: stepAssignees[0] ?? null,
+        step_assignees: stepAssignees,
         reporter_role: reporterRole,
+        reporter_employee_uid: reporterEmployee.uid,
         assignee_roles: [steps[0], ...coAssigneeRoles],
         co_assignee_roles: [...coAssigneeRoles],
         priority,
@@ -2191,18 +2304,16 @@ export class TeamStore {
     })
   }
 
-  async roleTicketCreate(args = {}) {
+  async employeeTicketCreate(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      const role = this._role(config, roleId)
-      if (roleId === 'pm' || !role.assignable) {
-        throw new TeamError('ROLE_NOT_ASSIGNABLE', `role ${roleId} cannot submit tickets from a role seat`)
-      }
+      const employees = await this.ledger.readAllEmployees()
+      const employee = this._employee(config, employees, assertString(args.employee_uid, 'employee_uid', { max: 32 }))
+      if (!employee.enabled) throw new TeamError('EMPLOYEE_DISABLED', `employee ${employee.uid} ${employee.name} is disabled`)
       const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
-      const chat = await this._readRoleChatUnsafe(roleId)
+      const chat = await this.ledger.readEmployeeChat(employee.uid)
       if (!chat || chat.sessionId !== sessionId) {
-        throw new TeamError('NOT_ROLE_CHAT', `this session is not the direct chat for role ${roleId}`)
+        throw new TeamError('NOT_EMPLOYEE_CHAT', `this session is not the direct chat for employee ${employee.uid}`)
       }
       const type = normalizeTaskType(args.type, config.ticket_types)
       const typeDefinition = config.ticket_types.find(item => item.key === type) ?? null
@@ -2212,6 +2323,12 @@ export class TeamStore {
         if (!config.roles[stepRole]?.assignable) {
           throw new TeamError('INVALID_ARGS', `ticket type ${type} references unavailable role ${stepRole}`)
         }
+      }
+      const reporterRole = args.reporter_role === undefined || args.reporter_role === null || args.reporter_role === ''
+        ? (employee.roles.find(roleId => config.roles[roleId]?.assignable) ?? employee.roles[0])
+        : assertString(args.reporter_role, 'reporter_role', { max: 32 })
+      if (!config.roles[reporterRole] || !employee.roles.includes(reporterRole)) {
+        throw new TeamError('EMPLOYEE_ROLE_MISMATCH', `employee ${employee.uid} ${employee.name} does not hold role ${reporterRole}`)
       }
       const title = assertString(args.title, 'title', { max: 300 })
       const objective = assertString(args.objective, 'objective', { max: 12000 })
@@ -2250,13 +2367,17 @@ export class TeamStore {
         gate: null,
         createdAt: at,
         updatedAt: at,
-        createdBy: roleId,
+        createdBy: employee.uid,
+        createdByEmployeeUid: employee.uid,
         deliveredAt: null,
         deliveryPath: null,
         version_id: null,
         version_gate: false,
-        reporter_role: roleId,
+        reporter_role: reporterRole,
+        reporter_employee_uid: employee.uid,
         assignee_role: steps[0],
+        assignee_employee_uid: null,
+        step_assignees: steps.map(() => null),
         co_assignee_roles: [],
         type,
         severity,
@@ -2270,7 +2391,7 @@ export class TeamStore {
       }
       state.tasks.push(task)
       await this._saveState(config, state)
-      await this._appendEvent({ event: 'task_created', taskId: id, role: roleId, steps, priority, type, labels, title, reporterRole: roleId })
+      await this._appendEvent({ event: 'task_created', taskId: id, role: reporterRole, employeeUid: employee.uid, steps, priority, type, labels, title, reporterRole })
       return {
         task_id: id,
         revision: task.revision,
@@ -2279,13 +2400,16 @@ export class TeamStore {
         steps,
         current_role: steps[0],
         assignee_role: steps[0],
+        assignee_employee_uid: null,
+        step_assignees: [...task.step_assignees],
         assignee_roles: [steps[0]],
-        reporter_role: roleId,
+        reporter_role: reporterRole,
+        reporter_employee_uid: employee.uid,
         priority,
         type,
         severity,
         labels,
-        hint: 'Ticket submitted by this role seat. A ticket is not claimed by submitting it; the PM/team loop will dispatch it according to its type workflow.',
+        hint: 'Ticket submitted by this employee seat. A ticket is not claimed by submitting it; the PM/team loop will dispatch it according to its type workflow.',
       }
     })
   }
@@ -2293,7 +2417,8 @@ export class TeamStore {
   async taskUpdate(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
-      await this._requirePrimaryUnsafe(config, args)
+      const office = await this._requirePrimaryUnsafe(config, args)
+      const employees = await this.ledger.readAllEmployees()
       const taskId = assertString(args.task_id, 'task_id')
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
@@ -2342,7 +2467,29 @@ export class TeamStore {
       if (args.reporter_role !== undefined) {
         const value = assertString(args.reporter_role, 'reporter_role', { max: 32 })
         if (!config.roles[value]) throw new TeamError('INVALID_ARGS', `reporter_role ${JSON.stringify(value)} is not a role in this team`)
+        if (args.reporter_employee_uid === undefined) {
+          const holder = employees.find(employee => employee.enabled && employee.roles.includes(value))
+          if (!holder) throw new TeamError('NO_EMPLOYEE_FOR_ROLE', `no enabled employee holds reporter_role ${value}`)
+          if (holder.uid !== (task.reporter_employee_uid ?? null)) {
+            next.reporter_employee_uid = holder.uid
+            fields.push('reporter_employee_uid')
+          }
+        }
         if (value !== (task.reporter_role ?? 'pm')) { next.reporter_role = value; fields.push('reporter_role') }
+      }
+      if (args.reporter_employee_uid !== undefined) {
+        if (args.reporter_employee_uid === null || args.reporter_employee_uid === '') {
+          next.reporter_employee_uid = null
+          if (task.reporter_employee_uid) fields.push('reporter_employee_uid')
+        } else {
+          const value = assertString(args.reporter_employee_uid, 'reporter_employee_uid', { max: 32 })
+          const employee = this._employee(config, employees, value)
+          const role = next.reporter_role ?? task.reporter_role ?? 'pm'
+          if (!employee.roles.includes(role)) {
+            throw new TeamError('EMPLOYEE_ROLE_MISMATCH', `reporter_employee_uid ${value} (${employee.name}) does not hold role ${role}`)
+          }
+          if (value !== (task.reporter_employee_uid ?? null)) { next.reporter_employee_uid = value; fields.push('reporter_employee_uid') }
+        }
       }
       if (args.severity !== undefined) {
         const value = normalizeTaskSeverity(args.severity)
@@ -2428,6 +2575,42 @@ export class TeamStore {
           }
         }
       }
+      {
+        const finalSteps = next.steps ?? task.steps
+        let assignees = null
+        if (args.step_assignees !== undefined) {
+          assignees = this._normalizeStepAssignees(config, employees, args.step_assignees, finalSteps)
+        } else if (next.steps !== undefined) {
+          assignees = finalSteps.map(() => null)
+        } else if (task.step_assignees?.some(Boolean)) {
+          assignees = this._normalizeStepAssignees(config, employees, task.step_assignees, finalSteps)
+        }
+        if (args.assignee_employee_uid !== undefined) {
+          if (!assignees) assignees = this._normalizeStepAssignees(config, employees, task.step_assignees, finalSteps)
+          if (args.assignee_employee_uid === null || args.assignee_employee_uid === '') {
+            assignees[task.currentIndex] = null
+          } else {
+            const uid = assertString(args.assignee_employee_uid, 'assignee_employee_uid', { max: 32 })
+            this._employeeForRole(config, employees, uid, finalSteps[task.currentIndex], { field: 'assignee_employee_uid' })
+            if (args.step_assignees !== undefined && assignees[task.currentIndex] && assignees[task.currentIndex] !== uid) {
+              throw new TeamError('INVALID_ARGS', 'assignee_employee_uid disagrees with step_assignees for the current step')
+            }
+            assignees[task.currentIndex] = uid
+          }
+        }
+        if (assignees) {
+          const trimmed = finalSteps.map((_, index) => assignees[index] ?? null)
+          if (JSON.stringify(trimmed) !== JSON.stringify(task.step_assignees ?? [])) {
+            next.step_assignees = trimmed
+            fields.push('step_assignees')
+          }
+          const currentUid = trimmed[task.currentIndex] ?? null
+          if (currentUid !== (task.assignee_employee_uid ?? null)) {
+            next.assignee_employee_uid = currentUid
+            fields.push('assignee_employee_uid')
+          }
+        }
+      }
       if (args.assignee_roles !== undefined) {
         const finalSteps = next.steps ?? task.steps
         const primary = next.assignee_role ?? task.assignee_role ?? finalSteps[task.currentIndex] ?? finalSteps[0] ?? null
@@ -2463,6 +2646,7 @@ export class TeamStore {
         event: 'task_updated',
         taskId: task.id,
         role: 'pm',
+        employeeUid: office.pmEmployeeUid ?? null,
         fields,
         revision: task.revision,
       })
@@ -2476,7 +2660,10 @@ export class TeamStore {
         priority: task.priority,
         type: task.type,
         reporter_role: task.reporter_role ?? 'pm',
+        reporter_employee_uid: task.reporter_employee_uid ?? null,
         assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
+        assignee_employee_uid: task.assignee_employee_uid ?? null,
+        step_assignees: [...(task.step_assignees ?? [])],
         assignee_roles: ticketAssigneeRoles(task),
         co_assignee_roles: [...(task.co_assignee_roles ?? [])],
         severity: task.severity,
@@ -2498,7 +2685,7 @@ export class TeamStore {
   async claim(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
-      await this._requirePrimaryUnsafe(config, args)
+      const office = await this._requirePrimaryUnsafe(config, args)
       const taskId = assertString(args.task_id, 'task_id')
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
@@ -2519,8 +2706,26 @@ export class TeamStore {
         const roleId = task.steps[task.currentIndex]
         const role = this._role(config, roleId)
         if (!role.assignable) throw new TeamError('ROLE_NOT_ASSIGNABLE', `role ${roleId} cannot execute task steps`)
-        if (role.wake?.enabled) {
-          throw new TeamError('AUTONOMOUS_ROLE', `role ${roleId} is an autonomous role; it claims its own steps through the bound role seat. Let the seat wake and work this step; do not dispatch a temporary worker for it.`)
+        const employees = await this.ledger.readAllEmployees()
+        const assignedUid = task.step_assignees?.[task.currentIndex] ?? null
+        let employee = null
+        if (args.employee_uid !== undefined && args.employee_uid !== null && args.employee_uid !== '') {
+          const uid = assertString(args.employee_uid, 'employee_uid', { max: 32 })
+          employee = this._employeeForRole(config, employees, uid, roleId)
+          if (assignedUid && assignedUid !== uid) {
+            throw new TeamError('EMPLOYEE_ASSIGNMENT_MISMATCH', `step ${task.currentIndex + 1} of ${task.id} is assigned to employee ${assignedUid}; ${uid} cannot claim it`)
+          }
+        } else if (assignedUid) {
+          employee = this._employeeForRole(config, employees, assignedUid, roleId)
+        } else {
+          const eligible = employees.filter(item => item.enabled && item.roles.includes(roleId))
+          if (eligible.length === 0) {
+            throw new TeamError('NO_EMPLOYEE_FOR_ROLE', `no enabled employee holds role ${roleId}; add an employee with that role before claiming ${task.id}`)
+          }
+          employee = eligible.find(item => !item.wake?.enabled) ?? eligible[0]
+        }
+        if (employee.wake?.enabled) {
+          throw new TeamError('AUTONOMOUS_EMPLOYEE', `employee ${employee.uid} (${employee.name}) has autonomous wake enabled; its bound employee seat must claim this step through superteam_employee_work instead of the PM dispatching a temporary worker`)
         }
         if (!this._dependenciesSatisfied(task, state)) {
           const pendingDependencies = (task.depends_on ?? [])
@@ -2555,13 +2760,15 @@ export class TeamStore {
         }
         const attempt = task.failures + 1
         const workerName = sanitizeWorkerName(roleId, task.id, attempt)
-        const resolvedModel = this._modelForStep(config, task, task.currentIndex)
+        const resolvedModel = this._modelForStep(config, task, task.currentIndex, employee)
         const leaseExpiresAt = new Date(Date.parse(at) + config.settings.lockLeaseMinutes * 60000).toISOString()
         task.active = {
           kind: 'work',
           token,
           index: task.currentIndex,
           role: roleId,
+          employeeUid: employee.uid,
+          employeeName: employee.name,
           attempt,
           workerName,
           startedAt: at,
@@ -2575,15 +2782,18 @@ export class TeamStore {
         }
         task.status = 'active'
         task.assignee_role = roleId
+        task.assignee_employee_uid = employee.uid
         task.updatedAt = at
         const instruction = await this._prepareWorkPacket(config, task)
         await this._saveState(config, state)
-        await this._appendEvent({ event: 'claimed', taskId: task.id, role: roleId, stepIndex: task.currentIndex, attempt, workerName })
+        await this._appendEvent({ event: 'claimed', taskId: task.id, role: roleId, employeeUid: employee.uid, stepIndex: task.currentIndex, attempt, workerName })
         return {
           kind: 'work',
           task_id: task.id,
           revision: task.revision,
           role: roleId,
+          employee_uid: employee.uid,
+          employee_name: employee.name,
           step_index: task.currentIndex,
           step_number: task.currentIndex + 1,
           step_total: task.steps.length,
@@ -2608,18 +2818,25 @@ export class TeamStore {
         if (anotherDelivery) {
           throw new TeamError('ANOTHER_DELIVERY', `task ${anotherDelivery.id} is already being delivered; finish its report first`)
         }
-        task.active = { kind: 'delivery', token, startedAt: at, workerName: '', claimant: 'pm' }
+        const employees = await this.ledger.readAllEmployees()
+        const pmEmployee = employees.find(employee => employee.uid === this._primaryPmUid(employees, office))
+        if (!pmEmployee || !pmEmployee.enabled) {
+          throw new TeamError('EMPLOYEE_REQUIRED', `task ${task.id} cannot be delivered without an enabled primary PM employee`)
+        }
+        task.active = { kind: 'delivery', token, startedAt: at, workerName: '', claimant: 'pm', employeeUid: pmEmployee.uid, employeeName: pmEmployee.name }
         task.status = 'delivering'
         task.updatedAt = at
         const handoffPath = path.join(this.dir, 'handoffs', task.id, 'delivery.context.md')
         await this._writeFileAtomic(handoffPath, taskHandoff(config, task))
         await this._saveState(config, state)
-        await this._appendEvent({ event: 'delivery_claimed', taskId: task.id, role: 'pm' })
+        await this._appendEvent({ event: 'delivery_claimed', taskId: task.id, role: 'pm', employeeUid: pmEmployee.uid })
         return {
           kind: 'delivery',
           task_id: task.id,
           revision: task.revision,
           role: 'pm',
+          employee_uid: pmEmployee.uid,
+          employee_name: pmEmployee.name,
           token,
           handoff_path: path.relative(this.root, handoffPath),
           instruction: deliveryPacket(config, task, handoffPath),
@@ -2701,28 +2918,76 @@ export class TeamStore {
     return { task: null, reason: 'no-eligible', effectiveMax }
   }
 
-  async roleWorkStatus(args = {}) {
+  _employeeCanWorkTask(config, employee, task) {
+    if (!employee.enabled) return false
+    const index = task.currentIndex
+    const roleId = task.steps[index]
+    if (!roleId || !config.roles[roleId]?.assignable || !employee.roles.includes(roleId)) return false
+    const assigned = task.step_assignees?.[index] ?? null
+    return !assigned || assigned === employee.uid
+  }
+
+  _employeeCandidate(config, state, employee, readiness, predicate = null) {
+    const running = state.tasks.filter(task => ['active', 'delivering'].includes(task.status))
+    const effectiveMax = readiness.available ? readiness.effective : 1
+    if (running.length >= effectiveMax) {
+      return { task: null, reason: 'capacity', effectiveMax }
+    }
+    const pending = this._sortedReadyPending(state, predicate)
+    if (effectiveMax <= 1) {
+      const task = pending[0] ?? null
+      if (!task) return { task: null, reason: 'no-pending', effectiveMax }
+      if (!this._employeeCanWorkTask(config, employee, task)) return { task: null, reason: 'order', effectiveMax }
+      const roleId = task.steps[task.currentIndex]
+      if (this._roleActiveCount(state, roleId) >= this._roleQuota(config, roleId)) {
+        return { task: null, reason: 'role-capacity', effectiveMax }
+      }
+      try {
+        this._checkWriteAndResourceLocks(config, state, task)
+      } catch (error) {
+        return { task: null, reason: error instanceof TeamError ? error.code : 'locked', effectiveMax }
+      }
+      return { task, reason: null, effectiveMax }
+    }
+    for (const task of pending) {
+      if (!this._employeeCanWorkTask(config, employee, task)) continue
+      const roleId = task.steps[task.currentIndex]
+      if (this._roleActiveCount(state, roleId) >= this._roleQuota(config, roleId)) continue
+      try {
+        this._checkWriteAndResourceLocks(config, state, task)
+      } catch {
+        continue
+      }
+      return { task, reason: null, effectiveMax }
+    }
+    return { task: null, reason: 'no-eligible', effectiveMax }
+  }
+
+  async employeeWorkStatus(args = {}) {
     return this._lock(async () => {
       if (!(await fileExists(this.configFile))) return { initialized: false }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
       const state = await this._readStateUnsafe()
       validateState(state)
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      const role = this._role(config, roleId)
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const employee = this._resolveEmployeeTarget(config, employees, office, args.employee_uid)
       const blocking = state.tasks.find(task => ['active', 'delivering'].includes(task.status)) ?? null
       const readiness = await this._parallelReadiness(config, state)
       const iteration = await this._readIterationStateUnsafe(config)
       const versions = await this._listVersionsUnsafe()
-      const candidate = this._roleCandidate(config, state, roleId, readiness, (task) => this._versionPendingTaskAllowed(task, state, iteration, versions))
+      const candidate = this._employeeCandidate(config, state, employee, readiness, (task) => this._versionPendingTaskAllowed(task, state, iteration, versions))
       const next = candidate.task
       const nextRoleId = next ? next.steps[next.currentIndex] : null
-      const chat = await this._readRoleChatUnsafe(roleId)
+      const chat = await this.ledger.readEmployeeChat(employee.uid)
       return {
         initialized: true,
-        role: roleId,
-        wake_enabled: Boolean(role.wake?.enabled),
-        every_minutes: role.wake?.every_minutes ?? DEFAULT_ROLE_WAKE_MINUTES,
+        employee_uid: employee.uid,
+        employee_name: employee.name,
+        roles: [...employee.roles],
+        wake_enabled: Boolean(employee.wake?.enabled),
+        every_minutes: employee.wake?.every_minutes ?? DEFAULT_ROLE_WAKE_MINUTES,
         chat_session_id: chat?.sessionId ?? null,
         actionable: Boolean(candidate.task),
         reason: candidate.reason,
@@ -2738,34 +3003,37 @@ export class TeamStore {
     })
   }
 
-  async roleWakeScan() {
+  async employeeWakeScan() {
     return this._lock(async () => {
-      if (!(await fileExists(this.configFile))) return { initialized: false, roles: [] }
+      if (!(await fileExists(this.configFile))) return { initialized: false, employees: [] }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
       const state = await this._readStateUnsafe()
       validateState(state)
+      const employees = await this.ledger.readAllEmployees()
       const blocking = state.tasks.find(task => ['active', 'delivering'].includes(task.status)) ?? null
       const readiness = await this._parallelReadiness(config, state)
       const runningCount = state.tasks.filter(task => ['active', 'delivering'].includes(task.status)).length
       const iteration = await this._readIterationStateUnsafe(config)
       const versions = await this._listVersionsUnsafe()
       const pendingAllowed = (task) => this._versionPendingTaskAllowed(task, state, iteration, versions)
-      const roles = []
-      for (const [roleId, role] of Object.entries(config.roles)) {
-        if (!role.wake?.enabled) continue
-        const chat = await this._readRoleChatUnsafe(roleId)
-        const candidate = this._roleCandidate(config, state, roleId, readiness, pendingAllowed)
-        roles.push({
-          role: roleId,
-          name: role.name,
-          codename: role.codename ?? null,
-          every_minutes: role.wake.every_minutes,
+      const awake = []
+      for (const employee of employees) {
+        if (!employee.enabled || !employee.wake?.enabled) continue
+        const chat = await this.ledger.readEmployeeChat(employee.uid)
+        const candidate = this._employeeCandidate(config, state, employee, readiness, pendingAllowed)
+        awake.push({
+          employee_uid: employee.uid,
+          employee_name: employee.name,
+          roles: [...employee.roles],
+          role_names: this._employeeRoleNames(employee, config),
+          every_minutes: employee.wake.every_minutes,
           chat_session_id: chat?.sessionId ?? null,
           actionable: Boolean(candidate.task),
           reason: candidate.reason,
           blocking_task_id: blocking?.id ?? null,
           next_task_id: candidate.task?.id ?? null,
+          next_step_index: candidate.task?.currentIndex ?? null,
           candidate_priority: candidate.task?.priority ?? null,
           candidate_created_at: candidate.task?.createdAt ?? null,
         })
@@ -2778,7 +3046,7 @@ export class TeamStore {
           effective_max: readiness.available ? readiness.effective : 1,
           running_count: runningCount,
         },
-        roles,
+        employees: awake,
       }
     })
   }
@@ -3051,27 +3319,26 @@ export class TeamStore {
     }
   }
 
-  async roleClaim(args = {}) {
+  async employeeClaim(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      const role = this._role(config, roleId)
-      if (!role.assignable) throw new TeamError('ROLE_NOT_ASSIGNABLE', `role ${roleId} cannot execute task steps`)
-      if (!role.wake?.enabled) {
-        throw new TeamError('ROLE_WAKE_DISABLED', `role ${roleId} does not have autonomous wake enabled; the PM dispatches its workers`)
+      const employees = await this.ledger.readAllEmployees()
+      const employee = this._employee(config, employees, assertString(args.employee_uid, 'employee_uid', { max: 32 }))
+      if (!employee.enabled) throw new TeamError('EMPLOYEE_DISABLED', `employee ${employee.uid} ${employee.name} is disabled`)
+      if (!employee.wake?.enabled) {
+        throw new TeamError('EMPLOYEE_WAKE_DISABLED', `employee ${employee.uid} ${employee.name} does not have autonomous wake enabled; the PM dispatches their workers`)
       }
-      if (roleId === 'pm') throw new TeamError('ROLE_PROTECTED', 'the pm role does not claim work steps')
       const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
-      const chat = await this._readRoleChatUnsafe(roleId)
+      const chat = await this.ledger.readEmployeeChat(employee.uid)
       if (!chat || chat.sessionId !== sessionId) {
-        throw new TeamError('NOT_ROLE_CHAT', `this session is not the direct chat for role ${roleId}`)
+        throw new TeamError('NOT_EMPLOYEE_CHAT', `this session is not the direct chat for employee ${employee.uid}`)
       }
       const busySeat = state.tasks.find(task => task.status === 'active'
         && task.active?.kind === 'work'
-        && task.active?.claimant === 'role-seat'
-        && task.active?.seatSessionId === sessionId)
+        && task.active?.claimant === 'employee-seat'
+        && (task.active?.seatSessionId === sessionId || task.active?.employeeUid === employee.uid))
       if (busySeat) {
-        throw new TeamError('ROLE_SEAT_BUSY', `this seat is already executing ${busySeat.id}; finish that step before claiming another`)
+        throw new TeamError('EMPLOYEE_SEAT_BUSY', `employee ${employee.uid} is already executing ${busySeat.id}; finish that step before claiming another`)
       }
       const running = state.tasks.filter(task => ['active', 'delivering'].includes(task.status))
       const baseReadiness = await this._parallelReadiness(config, state)
@@ -3080,18 +3347,22 @@ export class TeamStore {
         : baseReadiness
       const iteration = await this._readIterationStateUnsafe(config)
       const versions = await this._listVersionsUnsafe()
-      const candidate = this._roleCandidate(config, state, roleId, readiness, (task) => this._versionPendingTaskAllowed(task, state, iteration, versions))
+      const candidate = this._employeeCandidate(config, state, employee, readiness, (task) => this._versionPendingTaskAllowed(task, state, iteration, versions))
       if (!candidate.task) {
-        if (iteration.state === 'paused' && state.tasks.some(task => task.status === 'pending' && task.version_id && task.steps[task.currentIndex] === roleId)) {
+        if (iteration.state === 'paused' && state.tasks.some(task => task.status === 'pending' && task.version_id && this._employeeCanWorkTask(config, employee, task))) {
           throw new TeamError('ITERATION_PAUSED', 'iteration is paused; version-linked pending tasks cannot be claimed until the user resumes autonomy')
         }
         const blocking = running[0] ?? null
         const reason = candidate.reason === 'capacity' && blocking
-          ? `task ${blocking.id} is still ${blocking.status}; no parallel slot is available for this seat`
-          : 'there is no pending work step for your role that can run now'
-        throw new TeamError('NO_ROLE_WORK', reason)
+          ? `task ${blocking.id} is still ${blocking.status}; no parallel slot is available for this employee`
+          : candidate.reason === 'order'
+            ? 'the next pending step belongs to another employee or role'
+            : 'there is no pending work step this employee can claim now'
+        throw new TeamError('NO_EMPLOYEE_WORK', reason)
       }
       const task = candidate.task
+      const roleId = task.steps[task.currentIndex]
+      if (!config.roles[roleId]?.assignable) throw new TeamError('ROLE_NOT_ASSIGNABLE', `role ${roleId} cannot execute task steps`)
       await this._assertVersionTaskClaimableUnsafe(config, state, task)
       let effectiveMax = candidate.effectiveMax
       if (readiness.available && !task.worktree) {
@@ -3099,33 +3370,35 @@ export class TeamStore {
           await this._ensureTaskWorktree(task, readiness)
         } catch (error) {
           if (running.length > 0) {
-            throw new TeamError('WORKTREE_UNAVAILABLE', `cannot start parallel role work: ${error instanceof Error ? error.message : String(error)}`)
+            throw new TeamError('WORKTREE_UNAVAILABLE', `cannot start parallel employee work: ${error instanceof Error ? error.message : String(error)}`)
           }
           effectiveMax = 1
         }
       }
       if (!task.worktree) effectiveMax = 1
       if (running.length >= effectiveMax) {
-        throw new TeamError('NO_ROLE_WORK', 'no parallel slot is available for this seat')
+        throw new TeamError('NO_EMPLOYEE_WORK', 'no parallel slot is available for this employee')
       }
       const token = randomUUID()
       const at = nowIso()
       const attempt = task.failures + 1
       const workerName = sanitizeWorkerName(roleId, task.id, attempt)
-      const resolvedModel = this._modelForStep(config, task, task.currentIndex)
+      const resolvedModel = this._modelForStep(config, task, task.currentIndex, employee)
       const leaseExpiresAt = new Date(Date.parse(at) + config.settings.lockLeaseMinutes * 60000).toISOString()
       task.active = {
         kind: 'work',
         token,
         index: task.currentIndex,
         role: roleId,
+        employeeUid: employee.uid,
+        employeeName: employee.name,
         attempt,
         workerName,
         startedAt: at,
         claimedAt: at,
         heartbeatAt: at,
         leaseExpiresAt,
-        claimant: 'role-seat',
+        claimant: 'employee-seat',
         seatSessionId: sessionId,
         worktreePath: task.worktree?.path ?? null,
         baseCommit: task.worktree?.baseCommit ?? baseReadiness.head ?? null,
@@ -3133,18 +3406,21 @@ export class TeamStore {
       }
       task.status = 'active'
       task.assignee_role = roleId
+      task.assignee_employee_uid = employee.uid
       task.updatedAt = at
       const instructionBase = await this._prepareWorkPacket(config, task)
-      await this._rememberRoleSessionUnsafe(roleId, sessionId)
+      await this.ledger.rememberEmployeeSession(employee.uid, sessionId)
       await this._saveState(config, state)
-      const instruction = `${instructionBase}\n\n【自主岗位执行】\n你是本岗位绑定席位的自主执行轮，不是 PM 派出的临时子代理。请直接按上面的任务目标、验收标准、职责范围和反馈完成当前步骤；不创建任务、不改步骤、不改优先级、不替 PM 交付。完成后必须调用 superteam_role_work(action="complete", task_id="${task.id}", token="${token}", expected_revision=${task.revision}, outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。summary/evidence 必须是你真实做过和验证过的内容；不要伪造测试结果。`
-      await this._appendEvent({ event: 'role_claimed', taskId: task.id, role: roleId, stepIndex: task.currentIndex, attempt, workerName })
+      const instruction = `${instructionBase}\n\n【员工自主执行】\n你是员工「${employee.name}」（${employee.uid}）绑定的自主执行席位，不是 PM 派出的临时子代理。当前步骤岗位是「${roleId}」；请按上面的任务目标、验收标准、职责范围和反馈完成当前步骤。不创建任务、不改步骤、不改优先级、不替 PM 交付。完成后必须调用 superteam_employee_work(action="complete", task_id="${task.id}", token="${token}", expected_revision=${task.revision}, outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。summary/evidence 必须是你真实做过和验证过的内容；不要伪造测试结果。`
+      await this._appendEvent({ event: 'employee_claimed', taskId: task.id, role: roleId, employeeUid: employee.uid, stepIndex: task.currentIndex, attempt, workerName })
       return {
         kind: 'work',
-        claimed_by: 'role-seat',
+        claimed_by: 'employee-seat',
         task_id: task.id,
         revision: task.revision,
         role: roleId,
+        employee_uid: employee.uid,
+        employee_name: employee.name,
         step_index: task.currentIndex,
         step_number: task.currentIndex + 1,
         step_total: task.steps.length,
@@ -3172,56 +3448,59 @@ export class TeamStore {
       await this._requirePrimaryUnsafe(config, args)
       const taskId = assertString(args.task_id, 'task_id')
       const activeTask = state.tasks.find(item => item.id === taskId)
-      if (activeTask?.active?.kind === 'work' && activeTask.active?.claimant === 'role-seat') {
-        throw new TeamError('ROLE_SEAT_ACTIVE', `task ${taskId} is being executed by its autonomous role seat; the seat must call superteam_role_work(action="complete"), not the PM`)
+      if (activeTask?.active?.kind === 'work' && activeTask.active?.claimant === 'employee-seat') {
+        throw new TeamError('EMPLOYEE_SEAT_ACTIVE', `task ${taskId} is being executed by its autonomous employee seat; the seat must call superteam_employee_work(action="complete"), not the PM`)
       }
       return this._completeUnsafe(config, state, args)
     })
   }
 
-  async roleComplete(args = {}) {
+  async employeeComplete(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      this._role(config, roleId)
+      const employees = await this.ledger.readAllEmployees()
+      const employee = this._employee(config, employees, assertString(args.employee_uid, 'employee_uid', { max: 32 }))
       const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
-      const chat = await this._readRoleChatUnsafe(roleId)
+      const chat = await this.ledger.readEmployeeChat(employee.uid)
       if (!chat || chat.sessionId !== sessionId) {
-        throw new TeamError('NOT_ROLE_CHAT', `this session is not the direct chat for role ${roleId}`)
+        throw new TeamError('NOT_EMPLOYEE_CHAT', `this session is not the direct chat for employee ${employee.uid}`)
       }
       const taskId = assertString(args.task_id, 'task_id')
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
       if (task.status !== 'active' || task.active?.kind !== 'work'
-        || task.active?.claimant !== 'role-seat' || task.active?.role !== roleId
+        || task.active?.claimant !== 'employee-seat' || task.active?.employeeUid !== employee.uid
+        || !employee.roles.includes(task.active?.role)
         || task.active?.seatSessionId !== sessionId) {
-        throw new TeamError('NOT_ROLE_SEAT_CLAIM', `task ${taskId} is not an active autonomous claim owned by this role seat`)
+        throw new TeamError('NOT_EMPLOYEE_SEAT_CLAIM', `task ${taskId} is not an active autonomous claim owned by employee ${employee.uid}`)
       }
       return this._completeUnsafe(config, state, args)
     })
   }
 
-  async interruptRoleWork(args = {}) {
+  async interruptEmployeeWork(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
       if (args.sessionId) await this._requirePrimaryUnsafe(config, args)
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      this._role(config, roleId)
+      const employees = await this.ledger.readAllEmployees()
+      const employee = this._employee(config, employees, assertString(args.employee_uid, 'employee_uid', { max: 32 }))
       const reason = assertString(args.reason, 'reason', { required: false, max: 1000 })
-      const task = state.tasks.find(item => item.status === 'active' && item.active?.kind === 'work' && item.active?.role === roleId)
+      const task = state.tasks.find(item => item.status === 'active' && item.active?.kind === 'work' && item.active?.employeeUid === employee.uid)
       if (!task) {
-        throw new TeamError('NO_ACTIVE_ROLE_WORK', `role ${roleId} has no active work step to interrupt`)
+        throw new TeamError('NO_ACTIVE_EMPLOYEE_WORK', `employee ${employee.uid} (${employee.name}) has no active work step to interrupt`)
       }
       this._assertTaskRevision(task, args.expected_revision)
       const active = task.active
       const at = nowIso()
       const stepIndex = active.index ?? task.currentIndex
-      const stepRole = task.steps[stepIndex] ?? roleId
+      const stepRole = task.steps[stepIndex] ?? active.role
       task.interruptions = [
         ...(task.interruptions ?? []),
         {
           at,
-          role: roleId,
+          employeeUid: employee.uid,
+          employeeName: employee.name,
+          role: stepRole,
           stepIndex,
           by: 'user',
           reason: reason || '用户强制拉会',
@@ -3241,7 +3520,7 @@ export class TeamStore {
       })
       task.status = 'needs_human'
       task.gate = {
-        question: `用户强制拉会，中断了「${roleId}」当前步骤 ${stepIndex + 1}/${task.steps.length}。该步骤没有算完成；会后用 superteam_resume 决定重试，或继续挂起/由用户决定取消。`,
+        question: `用户强制拉会，中断了「${employee.name}（${employee.uid}）」的岗位「${stepRole}」当前步骤 ${stepIndex + 1}/${task.steps.length}。该步骤没有算完成；会后用 superteam_resume 决定重试，或继续挂起/由用户决定取消。`,
         options: ['重试当前步骤', '暂停任务'],
         askedAt: at,
         resumeStatus: 'pending',
@@ -3251,9 +3530,10 @@ export class TeamStore {
       task.updatedAt = at
       await this._saveState(config, state)
       await this._appendEvent({
-        event: 'role_work_interrupted',
+        event: 'employee_work_interrupted',
         taskId: task.id,
-        role: roleId,
+        role: stepRole,
+        employeeUid: employee.uid,
         stepIndex,
         workerName: active.workerName ?? null,
         claimant: active.claimant ?? 'pm',
@@ -3262,12 +3542,16 @@ export class TeamStore {
         interrupted: true,
         task_id: task.id,
         revision: task.revision,
-        role: roleId,
+        role: stepRole,
+        employee_uid: employee.uid,
+        employee_name: employee.name,
         status: task.status,
         gate: task.gate,
         active: {
           kind: 'work',
-          role: roleId,
+          role: stepRole,
+          employee_uid: employee.uid,
+          employee_name: employee.name,
           step_index: stepIndex,
           worker_name: active.workerName ?? null,
           worker_session_id: active.workerSessionId ?? null,
@@ -3295,12 +3579,16 @@ export class TeamStore {
       }
       const roleId = task.active.role ?? task.steps[task.currentIndex]
       const role = config.roles[roleId]
+      const employees = await this.ledger.readAllEmployees()
+      const employee = employees.find(item => item.uid === task.active.employeeUid) ?? null
       return {
         task_id: task.id,
         revision: task.revision,
         title: task.title,
         role: roleId,
         role_name: role?.name ?? roleId,
+        employee_uid: task.active.employeeUid ?? null,
+        employee_name: task.active.employeeName ?? employee?.name ?? null,
         claimant: task.active.claimant ?? 'pm',
         worker_name: task.active.workerName ?? null,
         worker_session_id: task.active.workerSessionId ?? null,
@@ -3308,7 +3596,7 @@ export class TeamStore {
         worktree_path: task.worktree?.path ?? null,
         worktree_branch: task.worktree?.branch ?? null,
         base_commit: task.active.baseCommit ?? task.worktree?.baseCommit ?? null,
-        model: task.active.model ?? this._modelForStep(config, task, task.currentIndex),
+        model: task.active.model ?? this._modelForStep(config, task, task.currentIndex, employee),
         metrics: task.active.metrics ?? null,
         step_index: task.currentIndex,
         started_at: task.active.startedAt ?? null,
@@ -3577,6 +3865,8 @@ export class TeamStore {
         at,
         index,
         role: roleId,
+        employee_uid: task.active.employeeUid ?? null,
+        employee_name: task.active.employeeName ?? null,
         outcome,
         summary,
         evidence,
@@ -3596,15 +3886,31 @@ export class TeamStore {
         metrics: task.active.metrics ?? null,
       }
       task.history.push(historyEntry)
-      if (historyEntry.workerSessionId) await this._rememberRoleSessionUnsafe(roleId, historyEntry.workerSessionId)
-      if (historyEntry.seatSessionId) await this._rememberRoleSessionUnsafe(roleId, historyEntry.seatSessionId)
+      if (task.active.employeeUid && historyEntry.workerSessionId) {
+        await this.ledger.rememberEmployeeSession(task.active.employeeUid, historyEntry.workerSessionId)
+      }
+      if (task.active.employeeUid && historyEntry.seatSessionId) {
+        await this.ledger.rememberEmployeeSession(task.active.employeeUid, historyEntry.seatSessionId)
+      }
       let memoryRecorded = false
-      if (memoryNote) memoryRecorded = await this._appendMemory(roleId, memoryNote, taskId)
+      if (memoryNote) {
+        if (!task.active.employeeUid) throw new TeamError('EMPLOYEE_NOT_FOUND', `task ${taskId} has no employee identity for its memory note`)
+        memoryRecorded = await this._appendEmployeeMemory(task.active.employeeUid, memoryNote, taskId)
+      }
       let nextStatus = task.status
       let nextIndex = index
       let gate = null
       if (outcome === 'done') {
-        const result = { outcome: 'done', role: roleId, summary, evidence, risks, at }
+        const result = {
+          outcome: 'done',
+          role: roleId,
+          employeeUid: task.active.employeeUid ?? null,
+          employeeName: task.active.employeeName ?? null,
+          summary,
+          evidence,
+          risks,
+          at,
+        }
         task.results[String(index)] = result
         if (index + 1 < task.steps.length) {
           nextIndex = index + 1
@@ -3735,7 +4041,9 @@ export class TeamStore {
       task.status = nextStatus
       if (['pending', 'active', 'needs_human'].includes(nextStatus)) {
         task.assignee_role = task.steps[nextIndex] ?? task.steps[task.currentIndex] ?? task.assignee_role ?? null
+        task.assignee_employee_uid = task.step_assignees?.[nextIndex] ?? null
       }
+      if (nextStatus === 'ready_delivery') task.assignee_employee_uid = null
       task.gate = gate
       task.active = null
       task.updatedAt = at
@@ -3751,6 +4059,7 @@ export class TeamStore {
               : 'step_completed',
         taskId: task.id,
         role: roleId,
+        employeeUid: historyEntry.employee_uid,
         stepIndex: index,
         outcome,
         nextStatus,
@@ -3765,6 +4074,7 @@ export class TeamStore {
         revision: task.revision,
         status: task.status,
         current_role: task.status === 'ready_delivery' ? 'pm' : task.steps[task.currentIndex],
+        current_employee_uid: task.status === 'ready_delivery' ? null : task.assignee_employee_uid ?? null,
         current_step_index: task.currentIndex,
         failures: task.failures,
         max_failures: config.settings.maxFailures,
@@ -3780,7 +4090,7 @@ export class TeamStore {
   async deliver(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
-      await this._requirePrimaryUnsafe(config, args)
+      const office = await this._requirePrimaryUnsafe(config, args)
       const taskId = assertString(args.task_id, 'task_id')
       const token = assertString(args.token, 'token')
       const report = assertString(args.report, 'report', { max: 30000 })
@@ -3806,15 +4116,28 @@ export class TeamStore {
         '',
       ].join('\n')
       await this._writeFileAtomic(path.join(this.root, relativePath), content)
-      const pmMemoryRecorded = memoryNote ? await this._appendMemory('pm', memoryNote, taskId) : false
+      const pmEmployeeUid = task.active?.employeeUid ?? office.pmEmployeeUid
+      if (memoryNote && !pmEmployeeUid) throw new TeamError('EMPLOYEE_REQUIRED', 'delivery memory requires a primary PM employee')
+      const pmMemoryRecorded = memoryNote ? await this._appendEmployeeMemory(pmEmployeeUid, memoryNote, taskId) : false
       task.status = 'delivered'
       task.resolution = 'completed'
       task.closed_by = 'delivery'
+      task.assignee_employee_uid = pmEmployeeUid ?? task.assignee_employee_uid
       task.active = null
       task.deliveredAt = at
       task.deliveryPath = relativePath.split(path.sep).join('/')
       task.updatedAt = at
-      task.history.push({ at, index: null, role: 'pm', outcome: 'delivered', summary: report, evidence: task.deliveryPath, risks: '' })
+      task.history.push({
+        at,
+        index: null,
+        role: 'pm',
+        employee_uid: pmEmployeeUid ?? null,
+        employee_name: task.active?.employeeName ?? null,
+        outcome: 'delivered',
+        summary: report,
+        evidence: task.deliveryPath,
+        risks: '',
+      })
       await this._saveState(config, state)
       let worktreeCleanup = null
       if (task.worktree?.integratedAt) {
@@ -3830,7 +4153,7 @@ export class TeamStore {
         }
       }
       if (worktreeCleanup) await this._saveState(config, state)
-      await this._appendEvent({ event: 'delivered', taskId: task.id, role: 'pm', deliveryPath: task.deliveryPath, worktree_cleanup: worktreeCleanup })
+      await this._appendEvent({ event: 'delivered', taskId: task.id, role: 'pm', employeeUid: pmEmployeeUid ?? null, deliveryPath: task.deliveryPath, worktree_cleanup: worktreeCleanup })
       const iterationContext = await this._reconcileIterationUnsafe(config, state)
       return {
         delivered: true,
@@ -3915,20 +4238,21 @@ export class TeamStore {
     return this._lock(async () => {
       const { config } = await this._initUnsafe()
       await this._requirePrimaryUnsafe(config, args)
-      const roleId = assertString(args.role, 'role')
-      this._role(config, roleId)
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const employee = this._resolveEmployeeTarget(config, employees, office, args.employee_uid)
+      const uid = employee.uid
       const action = args.action
       if (!['read', 'search', 'append', 'replace'].includes(action)) {
         throw new TeamError('INVALID_ARGS', 'action must be read, search, append, or replace')
       }
-      const file = this._memoryFile(roleId)
       if (action === 'read') {
-        const content = await this._readMemory(roleId)
+        const content = await this._readEmployeeMemory(uid)
         const full = args.full === true
         const requestedLimit = Number.isInteger(args.max_chars) && args.max_chars > 0 ? args.max_chars : DEFAULT_MEMORY_EXCERPT_CHARS
         const limit = full ? content.length : Math.min(requestedLimit, MAX_MEMORY_READ_CHARS)
         const excerpt = full ? { text: content, truncated: false } : tailText(content, limit)
-        return { role: roleId, chars: countChars(content), max_chars: full ? null : limit, truncated: excerpt.truncated, content: excerpt.text }
+        return { employee_uid: uid, employee_name: employee.name, chars: countChars(content), max_chars: full ? null : limit, truncated: excerpt.truncated, content: excerpt.text }
       }
       if (action === 'search') {
         const query = assertString(args.query, 'query', { max: 200 })
@@ -3940,10 +4264,11 @@ export class TeamStore {
           ? args.max_chars
           : DEFAULT_MEMORY_EXCERPT_CHARS
         const maxChars = Math.min(requestedChars, MAX_MEMORY_READ_CHARS)
-        const content = await this._readMemory(roleId)
+        const content = await this._readEmployeeMemory(uid)
         const result = searchMemoryLines(content, query, maxResults, maxChars)
         return {
-          role: roleId,
+          employee_uid: uid,
+          employee_name: employee.name,
           chars: countChars(content),
           query,
           max_chars: maxChars,
@@ -3953,90 +4278,49 @@ export class TeamStore {
       }
       const content = assertString(args.content, 'content', { max: action === 'replace' ? MAX_MEMORY_REPLACE_CHARS : MAX_MEMORY_NOTE_CHARS })
       if (action === 'append') {
-        const recorded = await this._appendMemory(roleId, content)
+        const recorded = await this._appendEmployeeMemory(uid, content)
         if (!recorded) throw new TeamError('EMPTY_MEMORY', 'nothing to append (content was empty or "none")')
-        const text = await this._readMemory(roleId)
-        return { role: roleId, action: 'append', appended: true, chars: countChars(text) }
+        const text = await this._readEmployeeMemory(uid)
+        return { employee_uid: uid, employee_name: employee.name, action: 'append', appended: true, chars: countChars(text) }
       }
-      const role = this._role(config, roleId)
-      const previous = await this._readMemory(roleId)
-      const next = `${memoryHeader(roleId, role)}${content}\n`
-      await this._backupMemoryUnsafe(roleId, previous, next)
-      await this._writeFileAtomic(file, next)
+      const previous = await this._readEmployeeMemory(uid)
+      const next = `${this._memoryHeader(employee)}${content}\n`
+      await this.ledger.replaceEmployeeMemory(uid, next, { historyLimit: MEMORY_HISTORY_LIMIT })
       await this._appendEvent({
-        event: 'role_memory_organized',
-        role: roleId,
+        event: 'employee_memory_organized',
+        employeeUid: uid,
+        role: null,
         beforeChars: countChars(previous),
         chars: countChars(next),
       })
-      return { role: roleId, action: 'replace', replaced: true, chars: countChars(next) }
+      return { employee_uid: uid, employee_name: employee.name, action: 'replace', replaced: true, chars: countChars(next) }
     })
   }
 
-  _roleChatFile(roleId) {
-    return path.join(this.rolesDir, roleId, 'chat.json')
+  _employeeChatTitle(employee, config) {
+    const roles = this._employeeRoleNames(employee, config).join(' / ')
+    return `${employee.name}${roles ? ` · ${roles}` : ''} · ${config.project.name}`.slice(0, 80)
   }
 
-  async _readRoleChatUnsafe(roleId) {
-    const raw = await this._readJson(this._roleChatFile(roleId), () => null)
-    if (raw === null) return null
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.schemaVersion !== 1
-      || raw.role !== roleId || typeof raw.sessionId !== 'string' || !raw.sessionId.trim()) {
-      throw new TeamError('ROLE_CHAT_INVALID', `.super-team/roles/${roleId}/chat.json is malformed`)
-    }
-    return {
-      schemaVersion: 1,
-      role: roleId,
-      sessionId: raw.sessionId.trim(),
-      title: typeof raw.title === 'string' ? raw.title.trim() : '',
-      createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : null,
-      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
-    }
-  }
-
-  _roleChatTitle(role, config) {
-    const person = role.codename ? `${role.codename}（${role.name}）` : role.name
-    return `${person} · ${config.project.name}`.slice(0, 80)
-  }
-
-  _publicRoleChat(config, roleId, chat) {
+  _publicEmployeeChat(config, employee, chat, office = null) {
     if (!chat) return null
-    const role = config.roles[roleId]
-    if (!role) return null
+    const employees = [employee]
     return {
-      role: roleId,
-      role_name: role.name,
-      role_codename: role.codename ?? null,
-      display_name: role.codename || role.name,
+      employee_uid: employee.uid,
+      employee_name: employee.name,
+      roles: [...employee.roles],
+      role_names: this._employeeRoleNames(employee, config),
+      display_name: this._employeeDisplayName(employee, config),
+      primary_pm: employee.uid === this._primaryPmUid(employees, office),
       project_name: config.project.name,
       session_id: chat.sessionId,
-      title: this._roleChatTitle(role, config),
-      created_at: chat.createdAt,
-      updated_at: chat.updatedAt,
+      title: chat.title || this._employeeChatTitle(employee, config),
+      created_at: chat.createdAt ?? null,
+      updated_at: chat.updatedAt ?? null,
     }
   }
 
-  _roleInboxFile(roleId) {
-    return path.join(this.rolesDir, roleId, 'inbox.json')
-  }
-
-  async _readRoleInboxUnsafe(roleId) {
-    const raw = await this._readJson(this._roleInboxFile(roleId), () => null)
-    if (raw === null) return { schemaVersion: 1, role: roleId, messages: [] }
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.schemaVersion !== 1
-      || raw.role !== roleId || !Array.isArray(raw.messages)) {
-      throw new TeamError('ROLE_INBOX_INVALID', `.super-team/roles/${roleId}/inbox.json is malformed`)
-    }
-    for (const message of raw.messages) {
-      if (!message || typeof message !== 'object' || typeof message.id !== 'string' || !message.id.trim()
-        || typeof message.content !== 'string' || !message.content.trim()) {
-        throw new TeamError('ROLE_INBOX_INVALID', `.super-team/roles/${roleId}/inbox.json has a malformed message`)
-      }
-    }
-    return raw
-  }
-
-  _publicRoleInboxMessage(message) {
+  _publicEmployeeInboxMessage(message) {
     return {
       id: message.id,
       from: 'user',
@@ -4046,13 +4330,12 @@ export class TeamStore {
     }
   }
 
-  _roleWorkActivity(config, state, roleId) {
-    const activity = this._roleActivity(state, roleId, 3)
-    const wake = config.roles[roleId]?.wake ?? { enabled: false, every_minutes: DEFAULT_ROLE_WAKE_MINUTES }
+  _employeeWorkActivity(config, state, employee) {
+    const activity = this._employeeActivity(state, employee, 3)
     return {
       status: activity.status,
       working: activity.status === 'working',
-      wake_enabled: wake.enabled,
+      wake_enabled: Boolean(employee.wake?.enabled),
       current_tasks: activity.current_tasks.map((task) => ({
         id: task.id,
         title: task.title,
@@ -4063,109 +4346,121 @@ export class TeamStore {
     }
   }
 
-  async getRoleChat(args = {}) {
+  async getEmployeeChat(args = {}) {
     return this._lock(async () => {
       if (!(await fileExists(this.configFile))) {
         throw new TeamError('NOT_INITIALIZED', 'this workspace has no team ledger yet')
       }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      this._role(config, roleId)
-      const chat = await this._readRoleChatUnsafe(roleId)
-      const inbox = await this._readRoleInboxUnsafe(roleId)
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const employee = this._resolveEmployeeTarget(config, employees, office, args.employee_uid)
+      const chat = await this.ledger.readEmployeeChat(employee.uid)
+      const primaryPm = employee.uid === this._primaryPmUid(employees, office)
+      const effectiveChat = chat ?? (primaryPm && office?.pmSessionId ? {
+        sessionId: office.pmSessionId,
+        title: office.title ?? `PM · ${config.project.name}`,
+        createdAt: null,
+        updatedAt: office.updatedAt ?? null,
+      } : null)
+      const inbox = await this.ledger.readEmployeeInbox(employee.uid)
       const state = await this._readStateUnsafe()
       validateState(state)
       return {
-        role: roleId,
-        role_name: config.roles[roleId].name,
-        role_codename: config.roles[roleId].codename ?? null,
+        employee: this._publicEmployee(employee, config, office),
+        employee_uid: employee.uid,
+        employee_name: employee.name,
         project_name: config.project.name,
-        chat: this._publicRoleChat(config, roleId, chat),
-        pending_message_count: inbox.messages.filter((message) => !message.readAt).length,
-        activity: this._roleWorkActivity(config, state, roleId),
+        chat: this._publicEmployeeChat(config, employee, effectiveChat, office),
+        pending_message_count: inbox.filter((message) => !message.readAt).length,
+        activity: this._employeeWorkActivity(config, state, employee),
       }
     })
   }
 
-  async bindRoleChat(args = {}) {
+  async bindEmployeeChat(args = {}) {
     return this._lock(async () => {
       if (!(await fileExists(this.configFile))) {
         throw new TeamError('NOT_INITIALIZED', 'this workspace has no team ledger yet')
       }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      const role = this._role(config, roleId)
-      if (roleId === 'pm') {
-        throw new TeamError('ROLE_CHAT_PM', 'the pm role uses the project headquarters session; choose a specialist role for a direct chat')
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const employee = this._employee(config, employees, assertString(args.employee_uid, 'employee_uid', { max: 32 }))
+      if (employee.uid === this._primaryPmUid(employees, office)) {
+        throw new TeamError('EMPLOYEE_CHAT_PM', 'the primary PM employee uses the project headquarters session; choose another employee for a direct chat')
       }
+      if (!employee.enabled) throw new TeamError('EMPLOYEE_DISABLED', `employee ${employee.uid} ${employee.name} is disabled`)
       const state = await this._readStateUnsafe()
       validateState(state)
-      if (this._roleActivity(state, roleId, 1).status === 'working') {
-        throw new TeamError('ROLE_CHAT_BUSY', `role ${roleId} is working right now; leave a message or use the safe interrupt flow before opening a direct chat`)
+      if (this._employeeActivity(state, employee, 1).status === 'working') {
+        throw new TeamError('EMPLOYEE_CHAT_BUSY', `employee ${employee.uid} ${employee.name} is working right now; leave a message or use the safe interrupt flow before opening a direct chat`)
       }
       const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
-      for (const otherId of Object.keys(config.roles)) {
-        if (otherId === roleId) continue
-        const otherChat = await this._readRoleChatUnsafe(otherId)
-        if (otherChat?.sessionId === sessionId) {
-          throw new TeamError('SESSION_ALREADY_BOUND', `this session is already bound to role ${otherId}`)
+      for (const other of await this.ledger.readAllEmployeeChats()) {
+        if (other.uid === employee.uid) continue
+        if (other.sessionId === sessionId) {
+          throw new TeamError('SESSION_ALREADY_BOUND', `this session is already bound to employee ${other.uid}`)
         }
       }
-      const existing = await this._readRoleChatUnsafe(roleId)
+      const existing = await this.ledger.readEmployeeChat(employee.uid)
       if (existing && existing.sessionId !== sessionId && args.replace !== true) {
-        throw new TeamError('ROLE_CHAT_EXISTS', `role ${roleId} already has a direct chat session: ${existing.sessionId} (${existing.title})`)
+        throw new TeamError('EMPLOYEE_CHAT_EXISTS', `employee ${employee.uid} already has a direct chat session: ${existing.sessionId} (${existing.title})`)
       }
       const now = nowIso()
       const chat = {
-        schemaVersion: 1,
-        role: roleId,
+        uid: employee.uid,
         sessionId,
-        title: this._roleChatTitle(role, config),
+        title: this._employeeChatTitle(employee, config),
         createdAt: existing?.sessionId === sessionId ? existing.createdAt ?? now : now,
         updatedAt: now,
       }
-      await this._writeJson(this._roleChatFile(roleId), chat)
+      await this.ledger.saveEmployeeChat(chat)
+      await this.ledger.rememberEmployeeSession(employee.uid, sessionId)
       await this._appendEvent({
-        event: 'role_chat_bound',
-        role: roleId,
-        chatRole: roleId,
+        event: 'employee_chat_bound',
+        employeeUid: employee.uid,
+        role: null,
         sessionId,
         replaced: Boolean(existing && existing.sessionId !== sessionId),
       })
       return {
-        role: roleId,
-        role_name: role.name,
-        role_codename: role.codename ?? null,
+        employee: this._publicEmployee(employee, config, office),
+        employee_uid: employee.uid,
+        employee_name: employee.name,
         project_name: config.project.name,
-        chat: this._publicRoleChat(config, roleId, chat),
+        chat: this._publicEmployeeChat(config, employee, chat, office),
         created: !existing,
         replaced: Boolean(existing && existing.sessionId !== sessionId),
       }
     })
   }
 
-  async getRoleChatBySession(args = {}) {
+  async getEmployeeChatBySession(args = {}) {
     return this._lock(async () => {
       if (!(await fileExists(this.configFile))) return null
       const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
-      for (const roleId of Object.keys(config.roles)) {
-        const chat = await this._readRoleChatUnsafe(roleId)
-        if (chat?.sessionId === sessionId) return this._publicRoleChat(config, roleId, chat)
-      }
-      return null
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const chat = (await this.ledger.readAllEmployeeChats()).find(item => item.sessionId === sessionId)
+      if (!chat) return null
+      const employee = employees.find(item => item.uid === chat.uid)
+      if (!employee) return null
+      return this._publicEmployeeChat(config, employee, chat, office)
     })
   }
 
-  async roleModel(args = {}) {
+  async employeeModel(args = {}) {
     return this._lock(async () => {
       const { config } = await this._initUnsafe()
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      const role = this._role(config, roleId)
-      return { role: roleId, model: role.model ?? null }
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const employee = this._resolveEmployeeTarget(config, employees, office, args.employee_uid)
+      return { employee_uid: employee.uid, employee_name: employee.name, model: employee.model ?? null }
     })
   }
 
@@ -4194,17 +4489,17 @@ export class TeamStore {
         `- 项目：${config.project.name}`,
         `- 时间：${startedAt} → ${finishedAt}`,
         '- 主持：PM',
-        `- 参会岗位：${participants.map(p => `${p.display_name ?? p.role_name ?? p.role}（${p.role}）`).join('、') || '无'}`,
+        `- 参会员工：${participants.map(p => `${p.display_name ?? p.employee_name ?? p.role_name ?? p.role}（${p.employee_uid ?? p.role ?? '-'}）`).join('、') || '无'}`,
         `- 强制中断在岗：${interrupted.length > 0 ? '是' : '否'}`,
-        ...interrupted.map(item => `  - ${item.role}：任务 ${item.task_id ?? '-'} 转 needs_human（取消结果：${item.cancellation?.method ?? 'unknown'}）`),
+        ...interrupted.map(item => `  - ${item.employee_name ?? item.role}（${item.employee_uid ?? '-'}）：任务 ${item.task_id ?? '-'} 转 needs_human（取消结果：${item.cancellation?.method ?? 'unknown'}）`),
         ...(interruptSkipped.length > 0 ? [`- 未在岗、无需中断：${interruptSkipped.join('、')}`] : []),
         '',
-        '## 参会岗位发言',
+        '## 参会员工发言',
         '',
       ]
       for (const participant of participants) {
-        const display = participant.display_name ?? participant.role_name ?? participant.role
-        lines.push(`### ${display}（${participant.role}）`, '')
+        const display = participant.display_name ?? participant.employee_name ?? participant.role_name ?? participant.role
+        lines.push(`### ${display}（${participant.employee_uid ?? participant.role ?? '-'}）`, '')
         if (participant.ok) {
           lines.push(participant.output || '（空）')
         } else {
@@ -4213,103 +4508,107 @@ export class TeamStore {
         }
         lines.push('')
       }
-      lines.push('## 说明', '', '以上为各岗位代表的原始发言；会议纪要以 PM 指挥台中的整理结果为准。')
+      lines.push('## 说明', '', '以上为各员工的原始发言；会议纪要以 PM 指挥台中的整理结果为准。')
       const file = path.join(this.root, relative)
       await this._writeFileAtomic(file, `${lines.join('\n')}\n`)
       await this._appendEvent({
         event: 'meeting_recorded',
         meetingId,
-        roles: participants.map(participant => participant.role),
-        interruptedRoles: interrupted.map(item => item.role),
+        employees: participants.map(participant => participant.employee_uid ?? participant.role),
+        roles: participants.map(participant => participant.role_ids ?? participant.role ?? null),
+        interruptedEmployees: interrupted.map(item => item.employee_uid ?? item.role),
       })
       return { meeting_id: meetingId, path: relative, file }
     })
   }
 
-  async appendRoleChatMemory(args = {}) {
+  async appendEmployeeChatMemory(args = {}) {
     return this._lock(async () => {
       if (!(await fileExists(this.configFile))) {
         throw new TeamError('NOT_INITIALIZED', 'this workspace has no team ledger yet')
       }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      this._role(config, roleId)
+      const employees = await this.ledger.readAllEmployees()
+      const employee = this._employee(config, employees, assertString(args.employee_uid, 'employee_uid', { max: 32 }))
       const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
-      const chat = await this._readRoleChatUnsafe(roleId)
+      const chat = await this.ledger.readEmployeeChat(employee.uid)
       if (!chat || chat.sessionId !== sessionId) {
-        throw new TeamError('NOT_ROLE_CHAT', `this session is not the direct chat for role ${roleId}`)
+        throw new TeamError('NOT_EMPLOYEE_CHAT', `this session is not the direct chat for employee ${employee.uid}`)
       }
       const content = assertString(args.content, 'content', { max: MAX_MEMORY_NOTE_CHARS })
-      const recorded = await this._appendMemory(roleId, content)
+      const recorded = await this._appendEmployeeMemory(employee.uid, content)
       if (!recorded) throw new TeamError('EMPTY_MEMORY', 'nothing to append (content was empty or "none")')
-      const text = await this._readMemory(roleId)
+      const text = await this._readEmployeeMemory(employee.uid)
       await this._appendEvent({
-        event: 'role_chat_memory_appended',
-        role: roleId,
-        chatRole: roleId,
+        event: 'employee_chat_memory_appended',
+        employeeUid: employee.uid,
+        role: null,
         sessionId,
         chars: countChars(text),
       })
-      return { role: roleId, action: 'remember', appended: true, chars: countChars(text) }
+      return { employee_uid: employee.uid, employee_name: employee.name, action: 'remember', appended: true, chars: countChars(text) }
     })
   }
 
-  async roleMemoryMeta(args = {}) {
+  async employeeMemoryMeta(args = {}) {
     return this._lock(async () => {
       if (!(await fileExists(this.configFile))) {
         throw new TeamError('NOT_INITIALIZED', 'this workspace has no team ledger yet')
       }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      this._role(config, roleId)
-      const text = await this._readMemory(roleId)
-      let mtimeMs = null
-      try {
-        mtimeMs = (await fs.stat(this._memoryFile(roleId))).mtimeMs
-      } catch (error) {
-        if (error?.code !== 'ENOENT') throw error
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const employee = this._resolveEmployeeTarget(config, employees, office, args.employee_uid)
+      const row = await this.ledger.readEmployeeMemory(employee.uid)
+      const updatedAt = row?.updatedAt ?? null
+      return {
+        employee_uid: employee.uid,
+        employee_name: employee.name,
+        chars: countChars(row?.content ?? ''),
+        updated_at: updatedAt,
+        mtime_ms: updatedAt && Number.isFinite(Date.parse(updatedAt)) ? Date.parse(updatedAt) : null,
       }
-      return { role: roleId, chars: countChars(text), mtime_ms: mtimeMs }
     })
   }
 
-  async replaceRoleChatMemory(args = {}) {
+  async replaceEmployeeChatMemory(args = {}) {
     return this._lock(async () => {
       if (!(await fileExists(this.configFile))) {
         throw new TeamError('NOT_INITIALIZED', 'this workspace has no team ledger yet')
       }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      const role = this._role(config, roleId)
-      if (roleId === 'pm') {
-        throw new TeamError('ROLE_CHAT_PM', 'the pm role uses the project headquarters session; choose a specialist role for a direct chat')
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const employee = this._employee(config, employees, assertString(args.employee_uid, 'employee_uid', { max: 32 }))
+      if (employee.uid === this._primaryPmUid(employees, office)) {
+        throw new TeamError('EMPLOYEE_CHAT_PM', 'the primary PM employee uses superteam_memory instead of a direct-chat memory reset')
       }
       const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
-      const chat = await this._readRoleChatUnsafe(roleId)
+      const chat = await this.ledger.readEmployeeChat(employee.uid)
       if (!chat || chat.sessionId !== sessionId) {
-        throw new TeamError('NOT_ROLE_CHAT', `this session is not the direct chat for role ${roleId}`)
+        throw new TeamError('NOT_EMPLOYEE_CHAT', `this session is not the direct chat for employee ${employee.uid}`)
       }
       const content = assertString(args.content, 'content', { max: MAX_MEMORY_REPLACE_CHARS })
       if (NO_VALUE_RE.test(content)) {
         throw new TeamError('EMPTY_MEMORY', 'nothing to store (content was empty or "none")')
       }
-      const before = await this._readMemory(roleId)
-      const next = `${memoryHeader(roleId, role)}${content}\n`
-      await this._backupMemoryUnsafe(roleId, before, next)
-      await this._writeFileAtomic(this._memoryFile(roleId), next)
+      const before = await this._readEmployeeMemory(employee.uid)
+      const next = `${this._memoryHeader(employee)}${content}\n`
+      await this.ledger.replaceEmployeeMemory(employee.uid, next, { historyLimit: MEMORY_HISTORY_LIMIT })
       await this._appendEvent({
-        event: 'role_chat_memory_organized',
-        role: roleId,
-        chatRole: roleId,
+        event: 'employee_chat_memory_organized',
+        employeeUid: employee.uid,
+        role: null,
         sessionId,
         beforeChars: countChars(before),
         chars: countChars(next),
       })
       return {
-        role: roleId,
+        employee_uid: employee.uid,
+        employee_name: employee.name,
         action: 'replace_memory',
         replaced: true,
         before_chars: countChars(before),
@@ -4318,185 +4617,98 @@ export class TeamStore {
     })
   }
 
-  async roleMemoryOrganizedSince(args = {}) {
+  async employeeMemoryOrganizedSince(args = {}) {
     return this._lock(async () => {
-      const roleId = assertString(args.role, 'role', { max: 32 })
+      const { config } = await this._initUnsafe()
       const since = assertString(args.since, 'since', { max: 64 })
-      const index = await this._readMemoryOrganizedUnsafe()
-      const latest = index.roles[roleId]
-      if (latest && String(latest.at ?? '') >= since) return true
-      if (await fileExists(this.memoryOrganizedFile)) return false
-      for (const entry of await this._readEventEntriesUnsafe()) {
-        if ((entry?.event === 'role_chat_memory_organized' || entry?.event === 'role_memory_organized')
-          && entry.role === roleId
-          && String(entry.at ?? '') >= since) return true
-      }
-      return false
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const employee = this._resolveEmployeeTarget(config, employees, office, args.employee_uid)
+      const row = await this.ledger.readEmployeeMemory(employee.uid)
+      return Boolean(row?.organizedAt && String(row.organizedAt) >= since)
     })
   }
 
-  async _readEventEntriesUnsafe() {
-    let names = []
-    try {
-      names = (await fs.readdir(this.eventsDir)).filter(name => name.endsWith('.jsonl')).sort()
-    } catch (error) {
-      if (error?.code === 'ENOENT') return []
-      throw error
-    }
-    const entries = []
-    for (const name of names) {
-      let text = ''
-      try {
-        text = await fs.readFile(path.join(this.eventsDir, name), 'utf8')
-      } catch (error) {
-        if (error?.code === 'ENOENT') continue
-        throw error
-      }
-      for (const line of text.split(/\r?\n/)) {
-        if (!line.trim()) continue
-        try {
-          entries.push(JSON.parse(line))
-        } catch {
-          // Audit logs are append-only; a damaged line must not hide later valid events.
-        }
-      }
-    }
-    return entries
-  }
-
-  async _rebuildRoleSessionIndexUnsafe() {
-    const index = { schemaVersion: 1, roles: {}, updatedAt: null }
-    const add = (roleId, sessionId) => {
-      if (typeof roleId !== 'string' || !roleId || roleId === 'pm') return
-      if (typeof sessionId !== 'string' || !sessionId.trim()) return
-      const list = index.roles[roleId] ?? (index.roles[roleId] = [])
-      const id = sessionId.trim()
-      if (!list.includes(id)) list.push(id)
-    }
-    if (await fileExists(this.configFile)) {
-      const rawConfig = await this._readJson(this.configFile, () => null)
-      const config = normalizeConfig(rawConfig, path.basename(this.root))
-      for (const roleId of Object.keys(config.roles)) {
-        if (roleId === 'pm') continue
-        try {
-          const chat = await this._readRoleChatUnsafe(roleId)
-          if (chat?.sessionId) add(roleId, chat.sessionId)
-        } catch {
-          // A malformed chat binding must not hide every other role's usage.
-        }
-      }
-    }
-    for (const entry of await this._readEventEntriesUnsafe()) {
-      if (entry?.event === 'role_chat_bound' && typeof entry.role === 'string' && typeof entry.sessionId === 'string') {
-        add(entry.role, entry.sessionId)
-      }
-    }
-    if (!(await fileExists(this.stateFile))) {
-      const state = await this._readStateUnsafe()
-      for (const task of state.tasks) {
-        for (const entry of task.history ?? []) {
-          if (typeof entry?.role !== 'string' || entry.role === 'pm') continue
-          if (typeof entry.workerSessionId === 'string') add(entry.role, entry.workerSessionId)
-          if (typeof entry.seatSessionId === 'string') add(entry.role, entry.seatSessionId)
-        }
-      }
-    }
-    return index
-  }
-
-  async roleSessionIndex() {
+  async employeeSessionIndex() {
     return this._lock(async () => {
       if (!(await fileExists(this.configFile))) return {}
-      let index = await this._readRoleSessionsUnsafe()
-      if (!(await fileExists(this.roleSessionsFile))) {
-        index = await this._rebuildRoleSessionIndexUnsafe()
+      const index = await this.ledger.readEmployeeSessions()
+      for (const chat of await this.ledger.readAllEmployeeChats()) {
+        const list = index[chat.uid] ?? (index[chat.uid] = [])
+        if (!list.includes(chat.sessionId)) list.push(chat.sessionId)
       }
-      const rawConfig = await this._readJson(this.configFile, () => null)
-      const config = normalizeConfig(rawConfig, path.basename(this.root))
-      for (const roleId of Object.keys(config.roles)) {
-        if (roleId === 'pm') continue
-        try {
-          const chat = await this._readRoleChatUnsafe(roleId)
-          if (chat?.sessionId) {
-            const list = index.roles[roleId] ?? (index.roles[roleId] = [])
-            if (!list.includes(chat.sessionId)) list.push(chat.sessionId)
-          }
-        } catch {
-          // A malformed chat binding must not hide every other role's usage.
-        }
-      }
-      return index.roles
+      return index
     })
   }
 
-  async addRoleChatMessage(args = {}) {
+  async addEmployeeChatMessage(args = {}) {
     return this._lock(async () => {
       if (!(await fileExists(this.configFile))) {
         throw new TeamError('NOT_INITIALIZED', 'this workspace has no team ledger yet')
       }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      this._role(config, roleId)
-      if (roleId === 'pm') {
-        throw new TeamError('ROLE_CHAT_PM', 'the pm role uses the project headquarters session; messages for the PM belong in that session')
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const employee = this._employee(config, employees, assertString(args.employee_uid, 'employee_uid', { max: 32 }))
+      if (!employee.enabled) throw new TeamError('EMPLOYEE_DISABLED', `employee ${employee.uid} ${employee.name} is disabled`)
+      if (employee.uid === this._primaryPmUid(employees, office)) {
+        throw new TeamError('EMPLOYEE_CHAT_PM', 'the primary PM employee uses the project headquarters session; messages for the PM belong in that session')
       }
       const content = assertString(args.content, 'content', { max: MAX_ROLE_CHAT_MESSAGE_CHARS })
-      const inbox = await this._readRoleInboxUnsafe(roleId)
       const message = {
         id: randomUUID(),
-        from: 'user',
+        uid: employee.uid,
         content,
         createdAt: nowIso(),
         readAt: null,
       }
-      inbox.messages.push(message)
-      await this._writeJson(this._roleInboxFile(roleId), inbox)
+      await this.ledger.addEmployeeInboxMessage(employee.uid, message)
       await this._appendEvent({
-        event: 'role_chat_message_left',
-        role: roleId,
-        chatRole: roleId,
+        event: 'employee_chat_message_left',
+        employeeUid: employee.uid,
+        role: null,
         messageId: message.id,
         chars: countChars(content),
       })
+      const inbox = await this.ledger.readEmployeeInbox(employee.uid)
       return {
-        role: roleId,
-        message: this._publicRoleInboxMessage(message),
-        pending_message_count: inbox.messages.filter((item) => !item.readAt).length,
+        employee_uid: employee.uid,
+        employee_name: employee.name,
+        message: this._publicEmployeeInboxMessage(message),
+        pending_message_count: inbox.filter((item) => !item.readAt).length,
       }
     })
   }
 
-  async consumeRoleChatMessages(args = {}) {
+  async consumeEmployeeChatMessages(args = {}) {
     return this._lock(async () => {
       if (!(await fileExists(this.configFile))) {
         throw new TeamError('NOT_INITIALIZED', 'this workspace has no team ledger yet')
       }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      this._role(config, roleId)
+      const employees = await this.ledger.readAllEmployees()
+      const employee = this._employee(config, employees, assertString(args.employee_uid, 'employee_uid', { max: 32 }))
       const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
-      const chat = await this._readRoleChatUnsafe(roleId)
+      const chat = await this.ledger.readEmployeeChat(employee.uid)
       if (!chat || chat.sessionId !== sessionId) {
-        throw new TeamError('NOT_ROLE_CHAT', `this session is not the direct chat for role ${roleId}`)
+        throw new TeamError('NOT_EMPLOYEE_CHAT', `this session is not the direct chat for employee ${employee.uid}`)
       }
-      const inbox = await this._readRoleInboxUnsafe(roleId)
-      const unread = inbox.messages.filter((message) => !message.readAt)
-      if (unread.length === 0) return { role: roleId, items: [], count: 0 }
-      const at = nowIso()
-      for (const message of unread) message.readAt = at
-      await this._writeJson(this._roleInboxFile(roleId), inbox)
-      await this._appendEvent({
-        event: 'role_chat_messages_read',
-        role: roleId,
-        chatRole: roleId,
-        sessionId,
-        count: unread.length,
-      })
+      const unread = await this.ledger.readUnreadEmployeeMessages(employee.uid, nowIso())
+      if (unread.length > 0) {
+        await this._appendEvent({
+          event: 'employee_chat_messages_read',
+          employeeUid: employee.uid,
+          role: null,
+          sessionId,
+          count: unread.length,
+        })
+      }
       return {
-        role: roleId,
-        items: unread.map((message) => this._publicRoleInboxMessage(message)),
+        employee_uid: employee.uid,
+        employee_name: employee.name,
+        items: unread.map((message) => this._publicEmployeeInboxMessage(message)),
         count: unread.length,
       }
     })
@@ -4578,12 +4790,13 @@ export class TeamStore {
   async configureRole(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
-      await this._requirePrimaryUnsafe(config, args)
+      const office = await this._requirePrimaryUnsafe(config, args)
       const action = args.action
       if (!['list', 'set', 'delete'].includes(action)) {
         throw new TeamError('INVALID_ARGS', 'action must be list, set, or delete')
       }
       const versions = await this._listVersionsUnsafe()
+      const employees = await this.ledger.readAllEmployees()
       if (action === 'list') {
         return {
           action: 'list',
@@ -4591,12 +4804,18 @@ export class TeamStore {
           roles: Object.entries(config.roles).map(([roleId, role]) => ({
             role: roleId,
             name: role.name,
-            codename: role.codename ?? null,
             assignable: role.assignable,
-            charter: role.charter,
-            model: role.model ?? null,
-            wake: { ...role.wake },
+            employees: employees.filter(employee => employee.roles.includes(roleId)).map(employee => ({
+              employee_uid: employee.uid,
+              employee_name: employee.name,
+              enabled: employee.enabled,
+            })),
           })),
+        }
+      }
+      for (const prohibited of ['charter', 'model', 'codename', 'wake', 'wake_enabled', 'wake_every_minutes']) {
+        if (args[prohibited] !== undefined) {
+          throw new TeamError('INVALID_ARGS', `${prohibited} belongs to an employee, not a role; use superteam_employees to change the employee`)
         }
       }
       const roleId = assertString(args.role, 'role', { max: 32 })
@@ -4613,13 +4832,15 @@ export class TeamStore {
         if (remainingAssignable.length === 0) {
           throw new TeamError('LAST_ASSIGNABLE_ROLE', `cannot delete ${roleId}; at least one assignable role must remain`)
         }
+        const holders = employees.filter(employee => employee.roles.includes(roleId))
         const gateVersions = this._activeVersionGateRoleUse(roleId, versions)
-        if (gateVersions.length > 0) {
-          throw new TeamError('ROLE_IN_USE', `cannot delete ${roleId}; active version gate/review policy references this role: ${gateVersions.join(', ')}`)
-        }
         const referencingTasks = state.tasks.filter(task => !['delivered', 'cancelled'].includes(task.status) && task.steps.includes(roleId))
-        if (referencingTasks.length > 0) {
-          throw new TeamError('ROLE_IN_USE', `cannot delete ${roleId}; undelivered tasks reference this role in their steps: ${referencingTasks.map(task => task.id).join(', ')}`)
+        const blockers = []
+        if (holders.length > 0) blockers.push(`employees still holding it: ${holders.map(employee => `${employee.uid} ${employee.name}`).join(', ')}`)
+        if (gateVersions.length > 0) blockers.push(`active version gate/review policy references: ${gateVersions.join(', ')}`)
+        if (referencingTasks.length > 0) blockers.push(`undelivered tasks referencing it in their steps: ${referencingTasks.map(task => task.id).join(', ')}`)
+        if (blockers.length > 0) {
+          throw new TeamError('ROLE_IN_USE', `cannot delete ${roleId}; ${blockers.join('; ')}`)
         }
         delete config.roles[roleId]
         const defaultSteps = config.settings.defaultSteps.filter(id => config.roles[id]?.assignable)
@@ -4627,61 +4848,17 @@ export class TeamStore {
         config.ticket_types = repairTicketTypesForRoles(config.ticket_types, config.roles, config.settings.defaultSteps)
         await this._writeJson(this.configFile, config)
         await this._writeBoard(config, state)
-        await this._appendEvent({ event: 'role_deleted', role: 'pm', deletedRole: roleId })
+        await this._appendEvent({ event: 'role_deleted', role: 'pm', employeeUid: office.pmEmployeeUid ?? null, deletedRole: roleId })
         return { action: 'delete', role: roleId, default_steps: [...config.settings.defaultSteps] }
       }
       const name = args.name !== undefined
         ? assertString(args.name, 'name', { max: 100 })
         : (existing?.name ?? roleId)
-      const charter = args.charter !== undefined
-        ? assertString(args.charter, 'charter', { max: 8000 })
-        : (existing?.charter ?? '执行分配给该岗位的工作。')
       const assignable = args.assignable !== undefined
         ? Boolean(args.assignable)
         : (existing?.assignable ?? roleId !== 'pm')
       if (roleId === 'pm' && assignable) {
         throw new TeamError('INVALID_ARGS', 'the pm role is the dispatcher and must not be assignable')
-      }
-      let model = existing?.model ?? null
-      if (args.clear_model === true) {
-        model = null
-      } else if (args.model !== undefined) {
-        model = normalizeRoleModel(args.model, roleId)
-      }
-      let codename = existing?.codename ?? null
-      if (args.codename !== undefined) {
-        if (args.codename !== null && typeof args.codename !== 'string') {
-          throw new TeamError('INVALID_ARGS', 'codename must be a string when supplied')
-        }
-        const requested = typeof args.codename === 'string' ? args.codename.trim() : ''
-        if (requested) {
-          if (requested.length > MAX_CODENAME_CHARS) {
-            throw new TeamError('INVALID_ARGS', `codename is longer than ${MAX_CODENAME_CHARS} characters`)
-          }
-          if (codenamesInUse(config.roles, roleId).has(requested)) {
-            throw new TeamError('CODENAME_IN_USE', `codename ${JSON.stringify(requested)} is already used by another role in this project`)
-          }
-          codename = requested
-        } else {
-          codename = null
-        }
-      }
-      if (!codename) codename = generateRoleCodename(codenamesInUse(config.roles, roleId))
-      let wake = existing?.wake ?? { enabled: false, every_minutes: DEFAULT_ROLE_WAKE_MINUTES }
-      if (args.wake !== undefined) {
-        wake = normalizeRoleWake(args.wake, roleId)
-      } else if (args.wake_enabled !== undefined || args.wake_every_minutes !== undefined) {
-        wake = normalizeRoleWake({
-          ...wake,
-          ...(args.wake_enabled === undefined ? {} : { enabled: args.wake_enabled }),
-          ...(args.wake_every_minutes === undefined ? {} : { every_minutes: args.wake_every_minutes }),
-        }, roleId)
-      }
-      if (roleId === 'pm' && wake.enabled) {
-        throw new TeamError('ROLE_WAKE_PM', 'the pm role uses the project tick/watch instead of per-role autonomous wake')
-      }
-      if (wake.enabled && !(await this._readRoleChatUnsafe(roleId))) {
-        throw new TeamError('ROLE_CHAT_REQUIRED', `open the direct chat for role ${roleId} once before enabling its autonomous wake`)
       }
       const remainingAssignable = Object.entries(config.roles)
         .filter(([id, role]) => id !== roleId && role.assignable)
@@ -4699,39 +4876,208 @@ export class TeamStore {
           throw new TeamError('ROLE_IN_USE', `cannot disable ${roleId}; undelivered tasks reference this role in their steps: ${referencingTasks.map(task => task.id).join(', ')}`)
         }
       }
-      config.roles[roleId] = { name, assignable, charter, model, codename, wake }
+      const isNew = !existing
+      config.roles[roleId] = { name, assignable }
       const defaultSteps = config.settings.defaultSteps.filter(id => config.roles[id]?.assignable)
       config.settings.defaultSteps = defaultSteps.length > 0 ? defaultSteps : remainingAssignable.slice(0, MAX_STEPS)
       config.ticket_types = repairTicketTypesForRoles(config.ticket_types, config.roles, config.settings.defaultSteps)
-      await this._ensureRoles(config)
       await this._writeJson(this.configFile, config)
-      const existingChat = await this._readRoleChatUnsafe(roleId)
-      let chatTitleUpdated = false
-      if (existingChat) {
-        const title = this._roleChatTitle(config.roles[roleId], config)
-        if (existingChat.title !== title) {
-          existingChat.title = title
-          existingChat.updatedAt = nowIso()
-          await this._writeJson(this._roleChatFile(roleId), existingChat)
-          chatTitleUpdated = true
-        }
-      }
+      if (isNew) await this._ensureEmployeesUnsafe(config, { roleIds: [roleId] })
       await this._writeBoard(config, state)
       await this._appendEvent({
         event: 'role_configured',
         role: 'pm',
+        employeeUid: office.pmEmployeeUid ?? null,
         configuredRole: roleId,
         name,
         assignable,
-        model,
       })
       return {
         action: 'set',
         role: roleId,
-        role_config: { name, assignable, charter, model, codename, wake },
-        chat_title_updated: chatTitleUpdated,
+        role_config: { name, assignable },
         default_steps: [...config.settings.defaultSteps],
-        note: 'The role configuration applies to later claims and future workers; a worker already running keeps its current model.',
+        note: 'Roles are capability labels only. Employee identity, charter, model, wake, memory, chat and inbox live on employees.',
+      }
+    })
+  }
+
+  async configureEmployee(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const office = await this._requirePrimaryUnsafe(config, args)
+      const action = args.action ?? 'set'
+      if (!['list', 'set', 'set_primary_pm'].includes(action)) {
+        throw new TeamError('INVALID_ARGS', 'action must be list, set, or set_primary_pm')
+      }
+      let employees = await this.ledger.readAllEmployees()
+      const primaryPmUid = this._primaryPmUid(employees, office)
+      if (action === 'list') {
+        return {
+          action: 'list',
+          primary_pm_uid: primaryPmUid,
+          employees: employees.map(employee => this._publicEmployee(employee, config, office)),
+          roles: Object.entries(config.roles).map(([roleId, role]) => ({ role: roleId, name: role.name, assignable: role.assignable })),
+        }
+      }
+      if (action === 'set_primary_pm') {
+        const uid = assertString(args.employee_uid, 'employee_uid', { max: 32 })
+        const employee = this._employee(config, employees, uid)
+        if (!employee.enabled) throw new TeamError('EMPLOYEE_DISABLED', `employee ${uid} is disabled`)
+        if (!employee.roles.includes('pm')) {
+          throw new TeamError('EMPLOYEE_ROLE_MISMATCH', `employee ${uid} (${employee.name}) does not hold the pm role`)
+        }
+        office.pmEmployeeUid = uid
+        office.updatedAt = nowIso()
+        await this._writeJson(this.officeFile, office)
+        await this._appendEvent({ event: 'primary_pm_employee_changed', role: 'pm', employeeUid: uid })
+        return { action: 'set_primary_pm', primary_pm_uid: uid, employee: this._publicEmployee(employee, config, office) }
+      }
+      const existing = args.employee_uid !== undefined && args.employee_uid !== null && args.employee_uid !== ''
+        ? this._employee(config, employees, assertString(args.employee_uid, 'employee_uid', { max: 32 }))
+        : null
+      const uid = existing?.uid ?? null
+      const name = args.name !== undefined || !existing
+        ? normalizeEmployeeName(args.name, 'employee')
+        : existing.name
+      const usedNames = employeeNamesInUse(employees, uid)
+      if (usedNames.has(employeeNameKey(name))) {
+        throw new TeamError('EMPLOYEE_NAME_IN_USE', `employee name ${JSON.stringify(name)} is already used in this project`)
+      }
+      if (args.enabled !== undefined && typeof args.enabled !== 'boolean') {
+        throw new TeamError('INVALID_ARGS', 'enabled must be a boolean')
+      }
+      let enabled = args.enabled !== undefined ? args.enabled : (existing?.enabled ?? true)
+      let roles
+      if (args.roles !== undefined) {
+        if (!Array.isArray(args.roles) || args.roles.length === 0) {
+          throw new TeamError('INVALID_ARGS', 'roles must be a non-empty array of role ids')
+        }
+        roles = [...new Set(args.roles.map(roleId => {
+          const value = assertString(roleId, 'roles[]', { max: 32 })
+          this._role(config, value)
+          return value
+        }))]
+      } else if (existing) {
+        roles = [...existing.roles]
+      } else {
+        throw new TeamError('INVALID_ARGS', 'roles is required when creating an employee')
+      }
+      if (enabled && roles.length === 0) {
+        throw new TeamError('INVALID_ARGS', 'an enabled employee must hold at least one role')
+      }
+      let charter = args.charter !== undefined
+        ? assertString(args.charter, 'charter', { max: 8000 })
+        : existing?.charter
+      if (!charter) {
+        charter = roles.length === 1
+          ? (DEFAULT_ROLE_DEFS[roles[0]]?.charter ?? `承担「${config.roles[roles[0]].name}」岗位职责，对交付结果负责。`)
+          : `承担 ${roles.map(roleId => config.roles[roleId].name).join('、')} 岗位职责，对交付结果负责。`
+      }
+      let model = existing?.model ?? null
+      if (args.clear_model === true) model = null
+      else if (args.model !== undefined) model = normalizeRoleModel(args.model, 'employee model')
+      let wake = existing?.wake ? { ...existing.wake } : { enabled: false, every_minutes: DEFAULT_ROLE_WAKE_MINUTES }
+      if (args.wake !== undefined) wake = normalizeEmployeeWake(args.wake, 'employee')
+      else if (args.wake_enabled !== undefined || args.wake_every_minutes !== undefined) {
+        wake = normalizeEmployeeWake({
+          ...wake,
+          ...(args.wake_enabled === undefined ? {} : { enabled: args.wake_enabled }),
+          ...(args.wake_every_minutes === undefined ? {} : { every_minutes: args.wake_every_minutes }),
+        }, 'employee')
+      }
+      if (existing && existing.enabled && !enabled) {
+        if (uid === primaryPmUid) {
+          throw new TeamError('PRIMARY_PM_EMPLOYEE', 'choose another primary PM employee with action="set_primary_pm" before disabling the current primary PM')
+        }
+        const active = state.tasks.find(task => ['active', 'delivering'].includes(task.status) && task.active?.employeeUid === uid)
+        if (active) {
+          throw new TeamError('EMPLOYEE_IN_USE', `cannot disable employee ${uid}; task ${active.id} is currently using that employee`)
+        }
+      }
+      if (existing) {
+        const activeWork = state.tasks.find(task => task.status === 'active'
+          && task.active?.kind === 'work'
+          && task.active?.employeeUid === uid)
+        if (activeWork && !roles.includes(activeWork.active.role)) {
+          throw new TeamError('EMPLOYEE_IN_USE', `cannot remove role ${activeWork.active.role} from employee ${uid} while task ${activeWork.id} is using that role`)
+        }
+      }
+      if (existing && uid === primaryPmUid && (!enabled || !roles.includes('pm'))) {
+        throw new TeamError('PRIMARY_PM_EMPLOYEE', 'the current primary PM must stay enabled with the pm role; choose another primary PM first')
+      }
+      if (roles.includes('pm') && wake.enabled) {
+        throw new TeamError('EMPLOYEE_WAKE_PM', 'an employee holding the pm role uses the project tick/watch instead of per-employee autonomous wake')
+      }
+      if (!enabled) wake = { ...wake, enabled: false }
+      if (wake.enabled) {
+        const chat = existing ? await this.ledger.readEmployeeChat(uid) : null
+        if (!chat) {
+          throw new TeamError('EMPLOYEE_CHAT_REQUIRED', `open the direct chat for employee ${uid ?? '(new employee)'} once before enabling autonomous wake`)
+        }
+      }
+      if (existing) {
+        const updated = await this.ledger.saveEmployee({
+          uid,
+          name,
+          roles,
+          charter,
+          model,
+          wake,
+          enabled,
+          createdAt: existing.createdAt,
+          updatedAt: nowIso(),
+        })
+        employees = employees.map(employee => employee.uid === uid ? updated : employee)
+        const chat = await this.ledger.readEmployeeChat(uid)
+        if (chat) {
+          const title = this._employeeChatTitle(updated, config)
+          if (chat.title !== title) {
+            await this.ledger.saveEmployeeChat({ ...chat, title, updatedAt: nowIso() })
+          }
+        }
+        await this._writeBoard(config, state)
+        await this._appendEvent({
+          event: 'employee_updated',
+          role: null,
+          employeeUid: uid,
+          actorEmployeeUid: office.pmEmployeeUid ?? null,
+          fields: Object.keys(args).filter(key => ['name', 'roles', 'charter', 'model', 'clear_model', 'wake', 'wake_enabled', 'wake_every_minutes', 'enabled'].includes(key)),
+        })
+        return {
+          action: 'set',
+          employee: this._publicEmployee(updated, config, office),
+          primary_pm_uid: primaryPmUid,
+          note: 'The employee change applies to later claims and future workers; already active workers keep their current model and prompt. Memory and chat data are not removed.',
+        }
+      }
+      const created = await this.ledger.createEmployee({
+        name,
+        roles,
+        charter,
+        model,
+        wake,
+        enabled,
+      }, {
+        memoryContent: (newUid) => this._memoryHeader({ uid: newUid, name, roles }),
+      })
+      if (!primaryPmUid && created.roles.includes('pm')) {
+        office.pmEmployeeUid = created.uid
+        office.updatedAt = nowIso()
+        await this._writeJson(this.officeFile, office)
+      }
+      await this._writeBoard(config, state)
+      await this._appendEvent({
+        event: 'employee_created',
+        role: null,
+        employeeUid: created.uid,
+        actorEmployeeUid: office.pmEmployeeUid ?? null,
+      })
+      return {
+        action: 'set',
+        employee: this._publicEmployee(created, config, office),
+        primary_pm_uid: primaryPmUid,
+        note: 'Employee created with a permanent UID. Add it to a role before assigning work.',
       }
     })
   }
@@ -4869,30 +5215,47 @@ export class TeamStore {
           }
         }
       }
-      const useCodenames = codenamesInUse(plan.next_roles)
-      for (const role of Object.values(plan.next_roles)) {
-        if (typeof role.codename === 'string' && role.codename.trim()) {
-          role.codename = role.codename.trim()
-          continue
-        }
-        role.codename = generateRoleCodename(useCodenames)
-        useCodenames.add(role.codename)
-      }
+      const nextRoles = Object.fromEntries(Object.entries(plan.next_roles).map(([roleId, role]) => [
+        roleId,
+        { name: role.name, assignable: role.assignable },
+      ]))
       const nextConfig = normalizeConfig({
         ...config,
-        roles: plan.next_roles,
+        roles: nextRoles,
         settings: {
           ...config.settings,
           defaultSteps: plan.next_default_steps,
         },
         ticket_types: plan.next_ticket_types,
       }, config.project.name)
-      await this._ensureRoles(nextConfig)
       await this._writeJson(this.configFile, nextConfig)
+      const beforeEmployees = await this.ledger.readAllEmployees()
+      for (const employee of beforeEmployees) {
+        const keptRoles = employee.roles.filter(roleId => nextConfig.roles[roleId])
+        if (keptRoles.length === employee.roles.length) continue
+        await this.ledger.saveEmployee({
+          ...employee,
+          roles: keptRoles,
+          enabled: keptRoles.length > 0 ? employee.enabled : false,
+          wake: keptRoles.length > 0 ? employee.wake : { ...employee.wake, enabled: false },
+          updatedAt: nowIso(),
+        })
+      }
+      await this._ensureEmployeesUnsafe(nextConfig, {
+        roleIds: Object.keys(nextConfig.roles),
+        seeds: template.roles,
+      })
+      for (const employee of await this.ledger.readAllEmployees()) {
+        const chat = await this.ledger.readEmployeeChat(employee.uid)
+        if (!chat) continue
+        const title = this._employeeChatTitle(employee, nextConfig)
+        if (chat.title !== title) await this.ledger.saveEmployeeChat({ ...chat, title, updatedAt: nowIso() })
+      }
       await this._writeBoard(nextConfig, state)
       await this._appendEvent({
         event: 'team_template_applied',
         role: 'pm',
+        employeeUid: office.pmEmployeeUid ?? null,
         templateId: template.id,
         templateName: template.name,
         mode: plan.mode,
@@ -4944,8 +5307,9 @@ export class TeamStore {
         throw new TeamError('WORKER_ALREADY_DISPATCHED', `worker ${workerName} was already started at ${task.active.dispatchedAt}`)
       }
       const roleId = task.steps[task.currentIndex]
-      const role = this._role(config, roleId)
-      const model = task.active.model ?? this._modelForStep(config, task, task.currentIndex)
+      const employees = await this.ledger.readAllEmployees()
+      const employee = employees.find(item => item.uid === task.active.employeeUid) ?? null
+      const model = task.active.model ?? this._modelForStep(config, task, task.currentIndex, employee)
       let instruction
       if (task.active.promptPath) {
         instruction = await fs.readFile(path.join(this.root, task.active.promptPath), 'utf8')
@@ -4956,6 +5320,8 @@ export class TeamStore {
       return {
         task_id: task.id,
         role: roleId,
+        employee_uid: task.active.employeeUid ?? null,
+        employee_name: task.active.employeeName ?? employee?.name ?? null,
         worker_name: workerName,
         model,
         instruction,
@@ -4985,12 +5351,16 @@ export class TeamStore {
       task.active.leaseExpiresAt = new Date(Date.parse(at) + config.settings.lockLeaseMinutes * 60000).toISOString()
       if (workerSessionId) task.active.workerSessionId = workerSessionId
       task.updatedAt = at
-      if (workerSessionId && task.active.role) await this._rememberRoleSessionUnsafe(task.active.role, workerSessionId)
+      if (workerSessionId && task.active.employeeUid) {
+        await this.ledger.rememberEmployeeSession(task.active.employeeUid, workerSessionId)
+      }
       await this._saveState(config, state)
       return {
         task_id: task.id,
         revision: task.revision,
         worker_name: workerName,
+        employee_uid: task.active.employeeUid ?? null,
+        employee_name: task.active.employeeName ?? null,
         worker_session_id: task.active.workerSessionId ?? null,
         dispatched_at: task.active.dispatchedAt,
       }
@@ -5013,7 +5383,11 @@ export class TeamStore {
       priority: task.priority,
       type: task.type ?? 'task',
       reporter_role: task.reporter_role ?? 'pm',
+      reporter_employee_uid: task.reporter_employee_uid ?? null,
       assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
+      assignee_employee_uid: task.assignee_employee_uid ?? null,
+      assignee_employee_name: active?.employeeName ?? null,
+      step_assignees: [...(task.step_assignees ?? [])],
       assignee_roles: ticketAssigneeRoles(task),
       co_assignee_roles: [...(task.co_assignee_roles ?? [])],
       version_id: task.version_id ?? null,
@@ -5021,12 +5395,22 @@ export class TeamStore {
       steps: [...task.steps],
       current_index: task.currentIndex,
       current_role: currentRole,
+      current_employee_uid: activeWork
+        ? active.employeeUid ?? null
+        : ['pending', 'needs_human'].includes(task.status)
+          ? task.assignee_employee_uid ?? null
+          : activeDelivery
+            ? active.employeeUid ?? null
+            : null,
+      current_employee_name: activeWork || activeDelivery ? active.employeeName ?? null : null,
       failures: task.failures,
       created_at: task.createdAt,
       updated_at: task.updatedAt,
       delivered_at: task.deliveredAt ?? null,
       active_worker: activeWork || activeDelivery ? {
         name: active.workerName || null,
+        employee_uid: active.employeeUid ?? null,
+        employee_name: active.employeeName ?? null,
         kind: active.kind,
         claimant: active.claimant ?? 'pm',
         seat_session_id: active.seatSessionId ?? null,
@@ -5094,15 +5478,98 @@ export class TeamStore {
     }
   }
 
-  async roleDetail(args = {}) {
+  _employeeWorkStats(state, uid) {
+    let attempts = 0
+    let done = 0
+    let workMs = 0
+    let timedSteps = 0
+    let lastWorkAt = null
+    for (const task of state.tasks) {
+      for (const entry of task.history ?? []) {
+        if (!entry || entry.employee_uid !== uid || entry.index === null || entry.index === undefined) continue
+        attempts += 1
+        if (entry.outcome === 'done') done += 1
+        let duration = null
+        if (Number.isFinite(entry.durationMs) && entry.durationMs >= 0) duration = entry.durationMs
+        else {
+          const start = entry.startedAt ?? entry.claimedAt ?? entry.dispatchedAt
+          if (typeof start === 'string' && typeof entry.finishedAt === 'string') {
+            const diff = Date.parse(entry.finishedAt) - Date.parse(start)
+            if (Number.isFinite(diff) && diff >= 0) duration = diff
+          }
+        }
+        if (duration !== null) { workMs += duration; timedSteps += 1 }
+        if (typeof entry.at === 'string' && (lastWorkAt === null || entry.at > lastWorkAt)) lastWorkAt = entry.at
+      }
+    }
+    return { attempts, done, work_ms: workMs, timed_steps: timedSteps, last_work_at: lastWorkAt }
+  }
+
+  _employeeActivity(state, employee, recentLimit = 10) {
+    const uid = employee.uid
+    const isPm = employee.roles.includes('pm')
+    const tasks = state.tasks
+      .filter(task => isPm
+        || task.active?.employeeUid === uid
+        || task.assignee_employee_uid === uid
+        || task.reporter_employee_uid === uid
+        || (task.step_assignees ?? []).includes(uid)
+        || (employee.enabled
+          && task.steps?.[task.currentIndex]
+          && employee.roles.includes(task.steps[task.currentIndex])
+          && (!task.step_assignees?.[task.currentIndex] || task.step_assignees[task.currentIndex] === uid))
+        || (task.co_assignee_roles ?? []).some(roleId => employee.roles.includes(roleId))
+        || task.history?.some(entry => entry.employee_uid === uid))
+      .map(task => this._roleTaskSummary(task))
+      .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')) || a.id.localeCompare(b.id))
+    const currentTasks = tasks.filter(task => task.current_employee_uid === uid
+      && ['active', 'delivering'].includes(task.status))
+    const waiting = tasks.some(task => !['delivered', 'cancelled'].includes(task.status)
+      && (task.current_employee_uid === uid
+        || (task.assignee_employee_uid === uid)
+        || (employee.enabled && task.status === 'pending'
+          && task.steps.slice(task.current_index).some((roleId, offset) => offset === 0 && employee.roles.includes(roleId))
+          && (!task.step_assignees?.[task.current_index] || task.step_assignees[task.current_index] === uid))))
+    const isEligibleNow = (task) => {
+      if (!employee.enabled || ['delivered', 'cancelled'].includes(task.status)) return false
+      const index = task.current_index
+      const roleId = task.steps?.[index]
+      if (!roleId || !employee.roles.includes(roleId)) return false
+      const assigned = task.step_assignees?.[index] ?? null
+      return !assigned || assigned === uid
+    }
+    const assignedTickets = tasks.filter(task => (task.assignee_employee_uid === uid
+      || (task.step_assignees ?? []).includes(uid)
+      || isEligibleNow(task)
+      || (task.co_assignee_roles ?? []).some(roleId => employee.roles.includes(roleId))
+      || (isPm && task.reporter_employee_uid === uid)) && !task.version_gate)
+    const assignedIds = new Set(assignedTickets.map(task => task.id))
+    const reportedTickets = tasks.filter(task => task.reporter_employee_uid === uid
+      && !assignedIds.has(task.id)
+      && !task.version_gate)
+    return {
+      status: currentTasks.length > 0 ? 'working' : waiting ? 'waiting' : 'idle',
+      task_count: tasks.length,
+      open_task_count: tasks.filter(task => !['delivered', 'cancelled'].includes(task.status)).length,
+      current_tasks: currentTasks,
+      recent_tasks: tasks.slice(0, recentLimit),
+      assigned_tickets: assignedTickets.slice(0, 50),
+      reported_tickets: reportedTickets.slice(0, 50),
+      last_activity_at: tasks[0]?.updated_at ?? null,
+    }
+  }
+
+  async employeeDetail(args = {}) {
     return this._lock(async () => {
       if (!(await fileExists(this.configFile))) {
         return { initialized: false, workspace: this.root, ledger: TEAM_DIR }
       }
       const rawConfig = await this._readJson(this.configFile, () => null)
       const config = normalizeConfig(rawConfig, path.basename(this.root))
-      const roleId = assertString(args.role, 'role', { max: 32 })
-      const role = this._role(config, roleId)
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const employee = this._resolveEmployeeTarget(config, employees, office, args.employee_uid)
+      const uid = employee.uid
       const pageInteger = (field, fallback, min, max) => {
         const value = args[field] ?? fallback
         if (!Number.isSafeInteger(value) || value < min || value > max) {
@@ -5119,7 +5586,7 @@ export class TeamStore {
       const records = []
       for (const task of state.tasks) {
         for (const [historyIndex, entry] of (task.history ?? []).entries()) {
-          if (entry.role !== roleId) continue
+          if (entry.employee_uid !== uid) continue
           records.push({
             id: `${task.id}:${historyIndex}`,
             task_id: task.id,
@@ -5128,6 +5595,9 @@ export class TeamStore {
             at: entry.at ?? null,
             step_index: entry.index,
             role: entry.role,
+            role_name: config.roles[entry.role]?.name ?? entry.role,
+            employee_uid: entry.employee_uid,
+            employee_name: entry.employee_name ?? employee.name,
             outcome: entry.outcome,
             summary: entry.summary ?? '',
             evidence: entry.evidence ?? '',
@@ -5145,34 +5615,31 @@ export class TeamStore {
       }
       records.sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? ''))
         || a.task_id.localeCompare(b.task_id) || b.history_index - a.history_index)
-      const memory = await this._readMemory(roleId)
+      const memory = await this._readEmployeeMemory(uid)
       let memoryEnd = Math.min(memory.length, memoryOffset + memoryLimit)
-      // Keep a Unicode surrogate pair together even when the page boundary cuts through it.
       if (/[\uD800-\uDBFF]/.test(memory.charAt(memoryEnd - 1)) && /[\uDC00-\uDFFF]/.test(memory.charAt(memoryEnd))) memoryEnd += 1
-      const content = memory.slice(memoryOffset, memoryEnd)
-      const chat = await this._readRoleChatUnsafe(roleId).catch(() => null)
-      let roleChat = chat ? this._publicRoleChat(config, roleId, chat) : null
-      if (roleId === 'pm') {
-        const office = await this._readOfficeUnsafe()
-        roleChat = office?.pmSessionId ? {
-          role: 'pm',
-          role_name: role.name,
-          role_codename: role.codename ?? null,
-          display_name: role.codename || role.name,
-          project_name: config.project.name,
-          session_id: office.pmSessionId,
-          title: office.title ?? `PM · ${config.project.name}`,
-          created_at: null,
-          updated_at: office.updatedAt ?? null,
-        } : null
-      }
+      const memoryContent = memory.slice(memoryOffset, memoryEnd)
+      const chat = await this.ledger.readEmployeeChat(uid)
+      const primaryPm = uid === this._primaryPmUid(employees, office)
+      const effectiveChat = chat ?? (primaryPm && office?.pmSessionId ? {
+        sessionId: office.pmSessionId,
+        title: office.title ?? `PM · ${config.project.name}`,
+        createdAt: null,
+        updatedAt: office.updatedAt ?? null,
+      } : null)
+      const inbox = await this.ledger.readEmployeeInbox(uid)
+      const memoryHistory = (await this.ledger.readEmployeeMemoryHistory(uid)).slice(-MEMORY_HISTORY_LIMIT)
       return {
         initialized: true,
         workspace: this.root,
-        role: { role: roleId, ...role, model: role.model ?? null },
-        role_chat: roleChat,
-        activity: this._roleActivity(state, roleId),
-        stats: { work: this._roleWorkStats(state, roleId) },
+        employee: this._publicEmployee(employee, config, office),
+        employee_chat: this._publicEmployeeChat(config, employee, effectiveChat, office),
+        activity: this._employeeActivity(state, employee),
+        stats: { work: this._employeeWorkStats(state, uid) },
+        inbox: {
+          pending: inbox.filter(message => !message.readAt).length,
+          recent: inbox.slice(-20).map(message => this._publicEmployeeInboxMessage(message)),
+        },
         records: {
           items: records.slice(recordsOffset, recordsOffset + recordsLimit).map(({ history_index, ...record }) => record),
           total: records.length,
@@ -5181,11 +5648,12 @@ export class TeamStore {
           has_more: recordsOffset + recordsLimit < records.length,
         },
         memory: {
-          content,
+          content: memoryContent,
           chars: memory.length,
           offset: memoryOffset,
           limit: memoryLimit,
-          has_more: memoryOffset + content.length < memory.length,
+          has_more: memoryOffset + memoryContent.length < memory.length,
+          history_count: memoryHistory.length,
         },
       }
     })
@@ -5608,16 +6076,25 @@ export class TeamStore {
       const office = await this._readOfficeUnsafe()
       const pmSessionId = office?.pmSessionId ?? null
       const isPrimaryPm = Boolean(sessionId && pmSessionId && pmSessionId === sessionId)
+      const employees = await this.ledger.readAllEmployees()
+      const primaryPmUid = this._primaryPmUid(employees, office)
+      const employeeByUid = new Map(employees.map(employee => [employee.uid, employee]))
+      const employeesPublic = []
+      for (const employee of employees) {
+        const memoryRow = await this.ledger.readEmployeeMemory(employee.uid)
+        employeesPublic.push({
+          ...this._publicEmployee(employee, config, office),
+          activity: this._employeeActivity(state, employee, 3),
+          stats: { work: this._employeeWorkStats(state, employee.uid) },
+          memory_chars: countChars(memoryRow?.content ?? ''),
+          memory_needs_compaction: countChars(memoryRow?.content ?? '') > config.settings.memoryWarnChars,
+        })
+      }
       const roles = Object.entries(config.roles).map(([roleId, role]) => ({
         role: roleId,
         name: role.name,
-        codename: role.codename ?? null,
         assignable: role.assignable,
-        charter: role.charter,
-        model: role.model ?? null,
-        wake: { ...role.wake },
-        activity: this._roleActivity(state, roleId, 3),
-        stats: { work: this._roleWorkStats(state, roleId) },
+        employee_uids: employees.filter(employee => employee.roles.includes(roleId)).map(employee => employee.uid),
       }))
       const tasks = state.tasks.map(task => {
         const activeRole = task.status === 'active'
@@ -5639,6 +6116,23 @@ export class TeamStore {
           dependencies_ready: this._dependenciesSatisfied(task, state),
           current_index: task.currentIndex,
           current_role: activeRole,
+          current_employee_uid: task.status === 'active'
+            ? task.active?.employeeUid ?? null
+            : ['ready_delivery', 'delivering'].includes(task.status)
+              ? primaryPmUid
+              : ['delivered', 'cancelled'].includes(task.status)
+                ? null
+                : task.assignee_employee_uid ?? null,
+          current_employee_name: (() => {
+            const uid = task.status === 'active'
+              ? task.active?.employeeUid
+              : ['ready_delivery', 'delivering'].includes(task.status)
+                ? primaryPmUid
+                : ['delivered', 'cancelled'].includes(task.status)
+                  ? null
+                  : task.assignee_employee_uid
+            return uid ? employeeByUid.get(uid)?.name ?? task.active?.employeeName ?? null : null
+          })(),
           failures: task.failures,
           question: task.gate?.question ?? null,
           gate_options: Array.isArray(task.gate?.options) ? [...task.gate.options] : [],
@@ -5651,7 +6145,11 @@ export class TeamStore {
           version_id: task.version_id ?? null,
           version_gate: task.version_gate === true,
           reporter_role: task.reporter_role ?? 'pm',
+          reporter_employee_uid: task.reporter_employee_uid ?? null,
           assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
+          assignee_employee_uid: task.assignee_employee_uid ?? null,
+          assignee_employee_name: task.assignee_employee_uid ? employeeByUid.get(task.assignee_employee_uid)?.name ?? null : null,
+          step_assignees: [...(task.step_assignees ?? [])],
           assignee_roles: ticketAssigneeRoles(task),
           co_assignee_roles: [...(task.co_assignee_roles ?? [])],
           cancelled_at: task.cancelled_at ?? null,
@@ -5678,12 +6176,12 @@ export class TeamStore {
         cancelled: state.tasks.filter(task => task.status === 'cancelled').length,
       }
       const memory = []
-      for (const [roleId, role] of Object.entries(config.roles)) {
-        const text = await this._readMemory(roleId)
+      for (const employee of employeesPublic) {
         memory.push({
-          role: roleId,
-          chars: countChars(text),
-          needs_compaction: countChars(text) > config.settings.memoryWarnChars,
+          employee_uid: employee.uid,
+          employee_name: employee.name,
+          chars: employee.memory_chars,
+          needs_compaction: employee.memory_needs_compaction,
         })
       }
       return {
@@ -5695,12 +6193,14 @@ export class TeamStore {
         office: {
           title: office?.title ?? `PM · ${config.project.name}`,
           pm_session_id: pmSessionId,
+          pm_employee_uid: primaryPmUid,
           office_bound: Boolean(office),
           is_primary_pm: isPrimaryPm,
           last_seen_at: office?.lastSeenAt ?? null,
           tick: office?.tick ?? null,
         },
         roles,
+        employees: employeesPublic,
         default_steps: [...config.settings.defaultSteps],
         settings: {
           maxFailures: config.settings.maxFailures,
@@ -5903,7 +6403,10 @@ export class TeamStore {
       version_id: version.id,
       version_gate: true,
       reporter_role: 'pm',
+      reporter_employee_uid: null,
       assignee_role: steps[0],
+      assignee_employee_uid: null,
+      step_assignees: steps.map(() => null),
       co_assignee_roles: [],
       type: config.ticket_types.some(type => type.key === 'task') ? 'task' : (config.ticket_types[0]?.key ?? 'task'),
       severity: null,
@@ -6815,10 +7318,21 @@ export class TeamStore {
     })
   }
 
-  _ticketSummary(task) {
+  _ticketSummary(task, employees = [], primaryPmUid = null) {
     let currentRole = task.steps[task.currentIndex] ?? null
     if (['ready_delivery', 'delivering'].includes(task.status)) currentRole = 'pm'
     if (['delivered', 'cancelled'].includes(task.status)) currentRole = null
+    const employeeByUid = new Map((employees ?? []).map(employee => [employee.uid, employee]))
+    const currentEmployeeUid = ['delivered', 'cancelled'].includes(task.status)
+      ? null
+      : task.status === 'active' || task.status === 'delivering'
+        ? task.active?.employeeUid ?? null
+        : ['ready_delivery'].includes(task.status)
+          ? primaryPmUid
+          : task.assignee_employee_uid ?? null
+    const currentEmployeeName = currentEmployeeUid
+      ? employeeByUid.get(currentEmployeeUid)?.name ?? task.active?.employeeName ?? null
+      : null
     return {
       task_id: task.id,
       revision: task.revision,
@@ -6837,10 +7351,17 @@ export class TeamStore {
       version_id: task.version_id ?? null,
       version_gate: task.version_gate === true,
       reporter_role: task.reporter_role ?? 'pm',
+      reporter_employee_uid: task.reporter_employee_uid ?? null,
+      reporter_employee_name: task.reporter_employee_uid ? employeeByUid.get(task.reporter_employee_uid)?.name ?? null : null,
       assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
+      assignee_employee_uid: task.assignee_employee_uid ?? null,
+      assignee_employee_name: task.assignee_employee_uid ? employeeByUid.get(task.assignee_employee_uid)?.name ?? null : null,
+      step_assignees: [...(task.step_assignees ?? [])],
       assignee_roles: ticketAssigneeRoles(task),
       co_assignee_roles: [...(task.co_assignee_roles ?? [])],
       current_role: currentRole,
+      current_employee_uid: currentEmployeeUid,
+      current_employee_name: currentEmployeeName,
       gate_question: task.gate?.question ?? null,
       created_at: task.createdAt ?? null,
       updated_at: task.updatedAt ?? null,
@@ -6857,8 +7378,10 @@ export class TeamStore {
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
       const comments = await this._readTaskCommentsUnsafe(taskId)
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
       return {
-        ticket: this._ticketSummary(task),
+        ticket: this._ticketSummary(task, employees, this._primaryPmUid(employees, office)),
         comments_count: comments.length,
         project: config.project.name,
       }
@@ -6880,6 +7403,9 @@ export class TeamStore {
       const taskById = new Map(state.tasks.map(item => [item.id, item]))
       const versions = await this._listVersionsUnsafe()
       const ticketFields = await this._readTicketFieldsUnsafe()
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const primaryPmUid = this._primaryPmUid(employees, office)
       const parentTask = task.parent_id ? taskById.get(task.parent_id) : null
       const dependencyDetails = (task.depends_on ?? []).map(id => {
         const target = taskById.get(id)
@@ -6893,6 +7419,8 @@ export class TeamStore {
       const history = (task.history ?? []).slice(-100).map(entry => ({
         at: entry.at ?? null,
         role: entry.role ?? null,
+        employee_uid: entry.employee_uid ?? null,
+        employee_name: entry.employee_name ?? null,
         outcome: entry.outcome ?? null,
         index: Number.isInteger(entry.index) ? entry.index : null,
         summary: typeof entry.summary === 'string' ? entry.summary.slice(0, 4000) : '',
@@ -6902,11 +7430,12 @@ export class TeamStore {
       }))
       return {
         ticket: {
-          ...this._ticketSummary(task),
+          ...this._ticketSummary(task, employees, primaryPmUid),
           objective: task.objective,
           acceptance: task.acceptance,
           context: task.context ?? '',
           steps: [...task.steps],
+          step_assignees: [...(task.step_assignees ?? [])],
           current_index: task.currentIndex,
           created_by: task.createdBy ?? null,
           delivery_path: task.deliveryPath ?? null,
@@ -6924,7 +7453,9 @@ export class TeamStore {
         ticket_types: structuredClone(config.ticket_types),
         roles: Object.entries(config.roles)
           .filter(([, role]) => role.assignable)
-          .map(([role, roleDefinition]) => ({ role, name: roleDefinition.name, codename: roleDefinition.codename ?? null })),
+          .map(([role, roleDefinition]) => ({ role, name: roleDefinition.name, assignable: roleDefinition.assignable })),
+        employees: employees.map(employee => this._publicEmployee(employee, config, office)),
+        primary_pm_uid: primaryPmUid,
         project: config.project.name,
       }
     })
@@ -6955,8 +7486,15 @@ export class TeamStore {
       const versionId = args.version_id === undefined || args.version_id === null || args.version_id === '' ? null : this._assertVersionId(args.version_id)
       const assigneeRole = args.assignee_role === undefined || args.assignee_role === null || args.assignee_role === '' ? null : assertString(args.assignee_role, 'assignee_role', { max: 32 })
       const reporterRole = args.reporter_role === undefined || args.reporter_role === null || args.reporter_role === '' ? null : assertString(args.reporter_role, 'reporter_role', { max: 32 })
+      const assigneeEmployee = args.assignee_employee_uid === undefined || args.assignee_employee_uid === null || args.assignee_employee_uid === '' ? null : assertString(args.assignee_employee_uid, 'assignee_employee_uid', { max: 32 })
+      const reporterEmployee = args.reporter_employee_uid === undefined || args.reporter_employee_uid === null || args.reporter_employee_uid === '' ? null : assertString(args.reporter_employee_uid, 'reporter_employee_uid', { max: 32 })
       if (assigneeRole && !config.roles[assigneeRole]) throw new TeamError('INVALID_ARGS', `assignee_role ${JSON.stringify(assigneeRole)} is not a role in this team`)
       if (reporterRole && !config.roles[reporterRole]) throw new TeamError('INVALID_ARGS', `reporter_role ${JSON.stringify(reporterRole)} is not a role in this team`)
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
+      const primaryPmUid = this._primaryPmUid(employees, office)
+      if (assigneeEmployee && !employees.some(employee => employee.uid === assigneeEmployee)) throw new TeamError('INVALID_ARGS', `assignee_employee_uid ${JSON.stringify(assigneeEmployee)} is not an employee in this team`)
+      if (reporterEmployee && !employees.some(employee => employee.uid === reporterEmployee)) throw new TeamError('INVALID_ARGS', `reporter_employee_uid ${JSON.stringify(reporterEmployee)} is not an employee in this team`)
       let tasks = state.tasks.filter(task => {
         if (statusFilter && !statusFilter(task)) return false
         if (args.type !== undefined && (task.type ?? 'task') !== args.type) return false
@@ -6965,12 +7503,14 @@ export class TeamStore {
         if (versionId && task.version_id !== versionId) return false
         if (assigneeRole && !ticketAssigneeRoles(task).includes(assigneeRole)) return false
         if (reporterRole && (task.reporter_role ?? 'pm') !== reporterRole) return false
+        if (assigneeEmployee && task.assignee_employee_uid !== assigneeEmployee) return false
+        if (reporterEmployee && task.reporter_employee_uid !== reporterEmployee) return false
         return true
       })
       tasks = tasks.sort((a, b) => Number(b.id.slice(1)) - Number(a.id.slice(1)))
       return {
         total: tasks.length,
-        items: tasks.slice(offset, offset + limit).map(task => this._ticketSummary(task)),
+        items: tasks.slice(offset, offset + limit).map(task => this._ticketSummary(task, employees, primaryPmUid)),
         offset,
         limit,
         has_more: offset + limit < tasks.length,
@@ -6991,10 +7531,12 @@ export class TeamStore {
       const offset = args.offset === undefined ? 0 : args.offset
       if (!Number.isInteger(offset) || offset < 0) throw new TeamError('INVALID_ARGS', 'offset must be a non-negative integer')
       const comments = await this._readTaskCommentsUnsafe(taskId)
+      const employees = await this.ledger.readAllEmployees()
+      const office = await this._readOfficeUnsafe()
       return {
         task_id: taskId,
         revision: task.revision,
-        ticket: this._ticketSummary(task),
+        ticket: this._ticketSummary(task, employees, this._primaryPmUid(employees, office)),
         comments: comments.slice(offset, offset + limit),
         total: comments.length,
         offset,

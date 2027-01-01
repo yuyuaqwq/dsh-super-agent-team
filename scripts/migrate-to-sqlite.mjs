@@ -33,7 +33,11 @@ try {
   const result = await migrateProjectToSqlite(projectRoot, { dryRun })
   if (json) console.log(JSON.stringify(result, null, 2))
   else if (result.already_migrated) console.log(result.message ?? 'SQLite ledger already exists; nothing to migrate.')
-  else console.log(`${dryRun ? 'Dry run' : 'Migrated'} to SQLite: ${result.root}\n- tasks: ${result.tasks}\n- history entries: ${result.historyEntries ?? 0}\n- comments: ${result.comments ?? 0}\n- versions: ${result.versions ?? 0}\n- events: ${result.events ?? 0}${result.backup ? `\n- backup: ${result.backup}` : ''}`)
+  else {
+    const employees = result.employees ?? 0
+    const created = result.employees_created ?? result.employee_migration?.employees_created ?? 0
+    console.log(`${dryRun ? 'Dry run' : 'Migrated'} to SQLite: ${result.root}\n- tasks: ${result.tasks}\n- history entries: ${result.historyEntries ?? 0}\n- comments: ${result.comments ?? 0}\n- versions: ${result.versions ?? 0}\n- events: ${result.events ?? 0}\n- employees: ${employees}${dryRun ? ` (would create ${created})` : ` (created ${created})`}${result.backup ? `\n- backup: ${result.backup}` : ''}${result.employee_backup ? `\n- employee backup: ${result.employee_backup}` : ''}${result.message ? `\n- note: ${result.message}` : ''}`)
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exit(1)

@@ -30,7 +30,7 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
   config.json                          roles、settings、ticket_types、iteration 策略
   iteration/state.json                 自主授权与运行状态（schemaVersion 1）
   versions/V0001/release.md            发版记录
-  ledger.sqlite                        SQLite：tasks / task_history / task_comments / versions / events
+  ledger.sqlite                        SQLite：tasks / task_history / task_comments / versions / events / employees / employee_roles / employee_memory / employee_chats / employee_inbox
   tasks/T0001/artifacts/               任务产物（集成日志等）
 ```
 SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue 文件，也不新增第二个任务库。工单 ID 为 `T` 加数字，版本 ID 为 `V` 加四位以上数字。`release.md` 仍是文件，版本元数据在 SQLite `versions.data`。
@@ -44,7 +44,8 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 | `id` / `revision` | `T0001` 形式；写操作带 `expected_revision` 做 CAS，过期返回 `TASK_STALE_REVISION`。 |
 | `title` / `objective` / `acceptance` / `context` | 标题、目标、验收标准、补充上下文；标题 ≤300、objective/acceptance ≤12000 字符。 |
 | `type` / `status` / `priority` | `type` 是 `ticket_types` 注册表 key，缺省 `task`；`status` 为 `pending` / `active` / `ready_delivery` / `delivering` / `needs_human` / `delivered` / `cancelled`；`priority` 为 `high` / `normal` / `low`，缺省 `normal`。 |
-| `reporter_role` / `assignee_role` / `co_assignee_roles` | 提交岗位缺省 `pm`、必须是团队中存在的岗位，创建后不随流程变化；主负责人 `assignee_role` 创建时为 `steps[0]`，执行中随步骤流转，交付后保留最后负责岗位。`co_assignee_roles` 是额外共同负责人（最多 8 个可执行岗位，去重，缺省空数组），不随流程变化；读接口另返回合并后的 `assignee_roles`（主负责人在前，共同负责人在后）。`assignee_role` 不是创建/更新工具的入参，由流程派生；`assignee_roles` 可作为额外共同负责人列表写入。 |
+| `reporter_role` / `reporter_employee_uid` | 提交岗位与提交员工；提交岗位缺省 `pm`、创建后不变。PM 用 `superteam_task_create` 时默认提交员工是主 PM；显式传 `reporter_role` 时会选择持有该岗位的员工。员工在直聊里提交工单时固定为本人 UID。 |
+| `assignee_role` / `assignee_employee_uid` / `step_assignees` / `co_assignee_roles` | 流程岗位 `assignee_role` 随当前步骤流转；`assignee_employee_uid` 是当前负责的员工，未指定时由同岗位任意启用员工领取。`step_assignees` 是与 `steps` 对齐的员工 UID / null 数组，指定某步后仅该员工可领取。`co_assignee_roles` 保留为额外共同关注岗位列表（最多 8 个，不改变当前步骤领取资格）；读接口另返回合并后的 `assignee_roles`。 |
 | `steps` / `currentIndex` | 有序可执行岗位；只有全新 pending 工单可改 steps。 |
 | `severity` / `labels` / `parent_id` / `relations` / `custom_fields` | 严重级别、标签、父/史诗、非执行关系（`relates_to` / `duplicates`）、自定义字段值。 |
 | `depends_on` | 执行依赖，引用任意已存在工单；必须无环，且只认 `delivered`（见 §2.4）。 |
@@ -64,10 +65,10 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 **自定义字段配色。** 自定义字段定义在 `.super-team/ticket-fields.json`，`select` 字段可选 `option_colors`（选项名 → 主题色名，取值同类型颜色）；未知选项键忽略，非法色名报 `TICKET_FIELDS_INVALID` / `INVALID_ARGS`。颜色不参与值校验或筛选匹配，只影响字段选项在工单行、展开摘要和详情弹窗中的展示；选项被收窄或删除时，对应颜色条目自动丢弃。
 
 ### 2.3 `reporter_role`、`assignee_role`、共同负责人与流程
-- `superteam_task_create`（PM）：`type` 缺省 `task`；`reporter_role` 缺省 `pm`、必须是团队中存在的岗位（允许 pm 这种不可执行岗位）；不接受 `assignee_role` 入参，初始 `assignee_role` 始终是 `steps[0]`。可选 `assignee_roles` 是额外共同负责人列表，必须是当前团队的可执行岗位、去重、最多 8 位（主负责人自动在前，传入主负责人会被忽略）；落盘为 `co_assignee_roles`。`superteam_task_update`：可改 `reporter_role`、`type` 等元数据和 `assignee_roles`（整表替换共同负责人），但不接受 `assignee_role`；只有 `pending` / `needs_human` 工单可编辑；仅全新工单（pending、无历史、`currentIndex=0`）能改 `steps`，且首步变化时 `assignee_role` 更新为新 `steps[0]`；改 `type` 不会自动重写已有 steps。共同负责人不会改变当前流程步骤的领取资格。
+- `superteam_task_create`（PM）：`type` 缺省 `task`；`reporter_role` 缺省 `pm`、必须是团队中存在的岗位（允许 pm 这种不可执行岗位），`reporter_employee_uid` 缺省为主 PM 员工，显式提交岗位时选择持有该岗位的启用员工；不接受 `assignee_role` 入参，初始 `assignee_role` 始终是 `steps[0]`。可选 `assignee_roles` 是额外共同关注岗位列表，必须是当前团队的可执行岗位、去重、最多 8 位（传入主负责人会被忽略）；落盘为 `co_assignee_roles`。`step_assignees` 是与 `steps` 对齐的启用员工 UID 或 null 数组，指定后仅该员工可领取该步；领取员工解析顺序为显式 `employee_uid` → `step_assignees` → 同岗位第一个未开启自主唤醒的启用员工。`superteam_task_update`：可改 `reporter_role`、`reporter_employee_uid`、`assignee_employee_uid`、`step_assignees`、`type` 等元数据和 `assignee_roles`（整表替换共同关注岗位），但不接受 `assignee_role`；只有 `pending` / `needs_human` 工单可编辑；仅全新工单（pending、无历史、`currentIndex=0`）能改 `steps`，且首步变化时 `assignee_role` 更新为新 `steps[0]`；改 `type` 不会自动重写已有 steps。共同关注岗位不会改变当前流程步骤的领取资格。
 - `superteam_ticket`：不负责设置角色；`list` 支持按 `assignee_role`（主负责人或任一共同负责人都匹配）/ `reporter_role` 过滤，`get` / `comments` 只读，`close` / `reopen` 走工单关闭规则，`comment` 追加持久评论；元数据的写入入口是 `superteam_task_create` / `superteam_task_update`。
-- 流转：工单领取并开始某步骤时，`assignee_role` 置为执行岗位；`outcome="done"` 后前进到下一步骤，`pending` / `active` / `needs_human` 状态下 `assignee_role` 跟随 `steps[currentIndex]`；全部步骤完成进入 `ready_delivery` 后不再改，PM 交付后仍保留最后负责岗位；工单关闭不改写它，重开时恢复为 `steps[currentIndex]`。`co_assignee_roles` 不随步骤流转变化；接口返回的 `assignee_roles` 每次按“主负责人 + 共同负责人”去重合并。
-- 岗位视角：`superteam_role_chat read` 的 `activity.assigned_tickets` 是主负责人或共同负责人包含该岗位的非门禁工单；`activity.reported_tickets` 是 `reporter_role` 等于该岗位、且该岗位不是任何负责人的非门禁工单。两者最多各 50 条，按更新时间倒序，包含已交付/已关闭工单，均排除 `version_gate=true`。
+- 流转：工单领取并开始某步骤时，`assignee_role` 置为该步骤岗位，`assignee_employee_uid` 置为具体领取员工；历史条目同时记录 `employee_uid` / `employee_name` 与 `role`。`outcome="done"` 后进入下一步；`pending` / `needs_human` 下 `assignee_employee_uid` 取该步的 `step_assignees` 或为空（未指定时任意同岗位员工可领取）。全部步骤完成进入 `ready_delivery`，PM 交付时由主 PM 员工负责。`co_assignee_roles` 不随步骤流转变化；接口返回的 `assignee_roles` 每次按“主负责人 + 共同负责人”去重合并。
+- 员工视角：`superteam_employee_chat read` 的 `activity.assigned_tickets` 是当前可领取、被指派或共同关注岗位匹配该员工的非门禁工单；`activity.reported_tickets` 是提交员工等于该员工、且该员工不在负责人/可领取范围内的非门禁工单。两者最多各 50 条，按更新时间倒序，包含已交付/已关闭工单，均排除 `version_gate=true`。
 
 ### 2.4 工单状态、关闭与依赖
 - `superteam_ticket close` 只接受 `duplicate` / `wontfix` / `obsolete` / `cancelled` 四种 resolution；只能关闭 `pending` 或不是等待交付的 `needs_human` 工单。已交付（`TASK_ALREADY_DELIVERED`）、已取消（`TICKET_ALREADY_CLOSED`）、`active` / `delivering`（`TASK_BUSY`）、`ready_delivery` 或被 `needs_human` 且 `resumeStatus=ready_delivery` 的工单不可关闭（`TASK_NOT_CLOSABLE`）。关闭把状态置为 `cancelled`，记录 `resolution`、`closed_by='ticket'` 和取消时间。`reopen` 只重开由工单关闭（`closed_by='ticket'`）的 `cancelled` 普通工单，门禁工单或由版本取消的工单报 `TASK_NOT_REOPENABLE`；有旧门禁问题的恢复为 `needs_human`，否则回到 `pending`，失败计数清零，负责人回到当前步骤岗位。
@@ -125,7 +126,7 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 
 ### 3.4 发版门禁（Host 自动创建）
 - 门禁由 `_reconcileIterationUnsafe` 在 `all_tickets_delivered` 且当前版本还没有 `version_gate=true` 的工单时创建，每个版本唯一；可由 `superteam_deliver` 触发的对账、主 PM `superteam_status`、版本写操作或 Host 15 秒扫描产生。
-- 门禁字段：`version_id=<版本>`、`version_gate=true`、`reporter_role="pm"`、`assignee_role=steps[0]`、`priority="high"`、`status="pending"`、`steps=版本 policy.gate_steps`（缺失时用当前 `config.iteration.release.gate_steps`）、`acceptance=release_criteria`、`write_scopes=[]`、`depends_on=[]`、`type="task"`（注册表有 `task` 时）或注册表第一个类型、`createdBy="pm"`；标题形如 `发版验收 · <label 或 id> <title>`。
+- 门禁字段：`version_id=<版本>`、`version_gate=true`、`reporter_role="pm"`、`reporter_employee_uid=<主 PM 员工 UID>`、`assignee_role=steps[0]`、`assignee_employee_uid=null`、`priority="high"`、`status="pending"`、`steps=版本 policy.gate_steps`（缺失时用当前 `config.iteration.release.gate_steps`）、`acceptance=release_criteria`、`write_scopes=[]`、`depends_on=[]`、`type="task"`（注册表有 `task` 时）或注册表第一个类型；`createdBy` 同样记主 PM 员工 UID，标题形如 `发版验收 · <label 或 id> <title>`。
 - 门禁工单不进入 `ticket_ids`，不计入 `tickets_total` / `tickets_delivered` 等引用工单计数，但它是版本发版的必要条件。门禁步骤仍走普通 claim / complete / deliver，测试/审计必须给真实证据，`changes` / `retry` 规则照常。门禁工单通过工单关闭/重开入口会被拒绝（见 §3.7）。
 - 门禁创建要求所有引用工单已交付且 `gate_steps` 全部可执行，否则 `VERSION_GATE_NOT_READY` / `VERSION_GATE_INVALID`；对账失败会进入 `repair_required` 暂停，不能假装发版。门禁工单 `delivered` 后，下一次对账把版本置为 `release_ready`；若自主 active，`next_action` 变为 `request_approval` / `wait_approval` / `wait_window` / `release` 之一。
 
@@ -164,19 +165,23 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 - `buildIterationSummary` 的 `active` 只给紧凑计数：`tickets_total` / `tickets_delivered` / `tickets_cancelled` / `tickets_missing`、`ticket_ids`、`gate_task_id` / `gate_status`、`release_approval`、`release_window_open_at`、`next_action`；队列项给 `ticket_count`。完整 `ticket_states` 通过 `superteam_version get` 或版本工作台读取。
 
 ## 4. 工具面
-### 4.1 岗位直聊工具（`worker.js`）
-`superteam_ticket_submit` 只在绑定为某岗位直聊（`.super-team/roles/<role>/chat.json`）的会话可用；普通任务 worker 会话没有绑定，调用报 `NOT_ROLE_CHAT`。参数为 `type`、`title`、`objective`、`acceptance`，可选 `priority` / `severity` / `labels`。
-- `reporter_role` 强制等于绑定岗位，不能伪造；提交后 `createdBy` 也是该岗位，状态 `pending`。
-- `steps` 固定取该 `type` 在项目注册表中的默认流程，不接受显式步骤；`assignee_role=steps[0]`。即使传入 `reporter_role` 或角色不合适也以绑定岗位为准。
-- 提交不会领取工单、不改变工单状态，也不改项目目标；类型不存在/流程引用了不可执行岗位报 `INVALID_ARGS`。`pm` 不可作为可提交席位（`ROLE_NOT_ASSIGNABLE`），因为 pm 不是可执行岗位。
-`superteam_role_chat action="read"` 返回该岗位的职责、记忆、记录与 `activity`；其中 `activity.assigned_tickets` / `reported_tickets` 的语义和上限见 §2.3，均排除门禁工单。
+### 4.1 员工直聊、自主工作与工单提交工具（`worker.js`）
+这三类工具只在会话已绑定为某员工的直聊席位（SQLite `employee_chats`）时可用；普通任务 worker 没有绑定，调用报 `NOT_EMPLOYEE_CHAT`。工具始终按绑定员工的 UID 工作，不接受伪造员工身份。
+
+- `superteam_employee_chat`（`read` / `remember` / `replace_memory`）：`read` 返回该员工的 UID、姓名、全部岗位、职责、长期记忆、记录、活动和未读留言，并可返回 `activity.assigned_tickets`（当前可领取、被指派或共同关注岗位匹配该员工的非门禁工单）与 `reported_tickets`（该员工提交但不在负责/可领取范围内的非门禁工单）；`full_memory=true` 最多返回 60000 字符。`remember` 追加一条用户明确要求记录的教训，`replace_memory` 整理后写回全文（同样不超过 60000 字符）。两者都不改任务账本。
+- `superteam_employee_work`（`claim` / `complete`）：只对开启自主唤醒的员工席位生效；按绑定员工 UID 领取一个其有资格且未被指派给别人的当前步骤，`complete` 提交真实 summary/evidence/risks 并带 claim 返回的 `expected_revision`。一次唤醒只做一个步骤，不能创建任务、改步骤/优先级/员工，也不能替 PM 交付。
+- `superteam_ticket_submit`：提交需求单/Bug 单，参数为 `type`、`title`、`objective`、`acceptance`，可选 `priority` / `severity` / `labels`。`reporter_role` 取绑定员工持有的第一个可执行岗位（没有时可取第一个岗位），`reporter_employee_uid` 固定为该员工，`createdBy` 同为该员工 UID；`steps` 固定取该 `type` 在项目注册表中的默认流程，不接受显式步骤，`assignee_role=steps[0]`、`assignee_employee_uid=null`。提交不会领取工单、不改变工单状态，也不改项目目标；类型不存在/流程引用了不可执行岗位报 `INVALID_ARGS`。普通 worker 没有直聊绑定时不能提交流程。
 
 ### 4.2 PM 工具（`preset.js`，仅超级团队 PM 预设）
 | 工具 | 现行语义 |
 |---|---|
-| `superteam_task_create` | 新建工单。`type` 缺省 `task`；`reporter_role` 缺省 `pm`；`steps` 显式优先，否则用类型默认流程；不接受 `assignee_role`，创建返回初始 `assignee_role=steps[0]`；可选 `assignee_roles`（最多 8 位额外共同负责人，可执行岗位）写入 `co_assignee_roles`。支持 `priority`、`severity`、`labels`、`parent_id`、`relations`、`custom_fields`、`depends_on`、`write_scopes`、`budget`、`model_overrides`、`memory_filter`、`goal`。 |
-| `superteam_task_update` | 按 `expected_revision` 编辑 pending/needs_human 工单；可改 `type`、`reporter_role`、`assignee_roles`（整表替换共同负责人）及普通元数据；不接受 `assignee_role`；`steps` 仅全新 pending 可改（`TASK_STEPS_LOCKED`）；不能改状态。 |
-| `superteam_ticket` | `get` / `list` / `comment` / `comments` / `close` / `reopen`；`list` 可按 `status`、`type`、`label`、`parent_id`、`version_id`、`assignee_role`（主负责人或共同负责人）、`reporter_role` 过滤；不负责设置角色；门禁工单关闭/重开受限。 |
+| `superteam_task_create` | 新建工单。`type` 缺省 `task`；`reporter_role` 缺省 `pm`、`reporter_employee_uid` 缺省主 PM 员工；`steps` 显式优先，否则用类型默认流程；不接受 `assignee_role`，创建返回初始 `assignee_role=steps[0]`；可选 `assignee_roles`（最多 8 位额外共同关注岗位，可执行岗位）写入 `co_assignee_roles`，`step_assignees` 指定每步员工。支持 `priority`、`severity`、`labels`、`parent_id`、`relations`、`custom_fields`、`depends_on`、`write_scopes`、`budget`、`model_overrides`、`memory_filter`、`goal`。 |
+| `superteam_task_update` | 按 `expected_revision` 编辑 pending/needs_human 工单；可改 `type`、`reporter_role`、`reporter_employee_uid`、`assignee_employee_uid`、`step_assignees`、`assignee_roles`（整表替换共同关注岗位）及普通元数据；不接受 `assignee_role`；`steps` 仅全新 pending 可改（`TASK_STEPS_LOCKED`）；不能改状态。 |
+| `superteam_ticket` | `get` / `list` / `comment` / `comments` / `close` / `reopen`；`list` 可按 `status`、`type`、`label`、`parent_id`、`version_id`、`assignee_role`（主负责人或共同关注岗位）、`reporter_role`、`assignee_employee_uid`、`reporter_employee_uid` 过滤；不负责设置角色；门禁工单关闭/重开受限。 |
+| `superteam_role_config` | `list` / `set` 只管理岗位能力（role id、名称、`assignable`）；charter/model/wake/codename 属于员工，传入会报 `INVALID_ARGS`。 |
+| `superteam_employees` | `list` / `set` / `set_primary_pm` 管理员工（UID、唯一姓名、多选岗位、职责、模型、唤醒、启用）；持有 pm 岗位的员工不能开启自主唤醒。 |
+| `superteam_memory` | 按 `employee_uid` 读取/搜索/追加/替换员工长期记忆，省略即主 PM。 |
+| `superteam_employee_chat` / `_work` | 在员工直聊席位中按绑定员工 UID 读取私有记录、写记忆、领取/完成一个自主步骤（见 §4.1）。 |
 | `superteam_ticket_types` | `list` / `save` / `delete` 管理类型注册表（§2.2）；`save` 可带 `color` 主题色名；删除受在用工单和最后类型保护。 |
 | `superteam_version` | `list` / `get` / `create` / `update_plan` / `activate` / `release` / `approve_release` / `cancel`。`create` / `update_plan` 用 `ticket_ids`；`origin:"pm"` 仅自主 `active` + `goal_autonomous` 且无当前/无 planned 时允许（`VERSION_QUEUE_NOT_EMPTY`）；写操作要求主 PM；`approve_release` 只能基于用户明确同意。 |
 | `superteam_autonomy` | `status` / `enable` / `configure` / `pause` / `resume` / `disable` / `acknowledge`，授权与状态规则见 §6；`enable/configure/resume/disable` 只在用户明确要求时由 PM 调用，tick 不得调用；`acknowledge` 只清看门狗通知。 |
@@ -189,8 +194,10 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 | `getVersions` | 只读，返回 `versionList` 的 `{ now, iteration, versions }`。要求有效 `sessionId`；**不调用 `requireWritable`**，也不做写操作。`versionList` 不触发对账，只读当前文件并派生进度/`next_action`。 |
 | `versionAction` | 写入，要求主 PM。支持 `create` / `update_plan` / `activate` / `cancel`。`create` 由 RPC 强制 `origin:"user"`，可带 `ticket_ids`（缺省空数组）；`update_plan` 透传 `ticket_ids` 与计划字段；`activate` / `cancel` 用 `expected_revision`。不支持 `release` / `approve_release`（其他 action 报 `superteam/invalid-args`）。 |
 | `approveVersionRelease` | 写入，要求主 PM。参数 `version_id`、`expected_revision`；只对 `release_ready` + `human` 策略 + `pending` 审批的记录批准（`VERSION_NOT_RELEASE_READY` / `RELEASE_APPROVAL_PENDING`）；只记录批准，不自动发版。 |
-| `createTicket` | 写入，要求主 PM。透传 `title` / `objective` / `acceptance` / `context` / `steps` / `priority` / `type` / `severity` / `labels` / `parent_id` / `relations` / `write_scopes` / `depends_on` / `model_overrides` / `budget` / `memory_filter` / `custom_fields` / `reporter_role` / `assignee_roles` / `goal`，调用 `taskCreate`；无 `assignee_role` 参数。 |
-| `updateTicket` | 写入，要求主 PM。`task_id`、`expected_revision` 必带；可改 `title` / `objective` / `acceptance` / `context` / `steps` / `priority` / `type` / `severity` / `labels` / `parent_id` / `relations` / `write_scopes` / `depends_on` / `model_overrides` / `budget` / `memory_filter` / `custom_fields` / `reporter_role` / `assignee_roles`，调用 `taskUpdate`；无 `assignee_role` 参数；仍受 pending/needs_human 和全新步骤限制。 |
+| `createTicket` | 写入，要求主 PM。透传 `title` / `objective` / `acceptance` / `context` / `steps` / `priority` / `type` / `severity` / `labels` / `parent_id` / `relations` / `write_scopes` / `depends_on` / `model_overrides` / `budget` / `memory_filter` / `custom_fields` / `reporter_role` / `reporter_employee_uid` / `step_assignees` / `assignee_roles` / `goal`，调用 `taskCreate`；无 `assignee_role` 参数。 |
+| `updateTicket` | 写入，要求主 PM。`task_id`、`expected_revision` 必带；可改 `title` / `objective` / `acceptance` / `context` / `steps` / `priority` / `type` / `severity` / `labels` / `parent_id` / `relations` / `write_scopes` / `depends_on` / `model_overrides` / `budget` / `memory_filter` / `custom_fields` / `reporter_role` / `reporter_employee_uid` / `assignee_employee_uid` / `step_assignees` / `assignee_roles`，调用 `taskUpdate`；无 `assignee_role` 参数；仍受 pending/needs_human 和全新步骤限制。 |
+| `saveRole` / `deleteRole` | 要求主 PM；只维护岗位能力（`role` / `name` / `assignable`）。员工占用、未交付任务、活跃版本门禁/评审策略、PM 岗位或最后一个可执行岗位会阻止删除或禁用。 |
+| `saveEmployee` | 要求主 PM；新增/编辑员工（`employee_uid`、`name`、`roles`、`charter`、`model`、`wake_*`、`enabled`）。新增岗位会自动创建默认员工。 |
 | `saveTicketType` | 写入，要求主 PM。`key`、`label`、`description`、`steps`；按 key 新建/覆盖类型，步骤由当前角色校验。 |
 | `deleteTicketType` | 写入，要求主 PM。`key`；删除被工单引用的类型报 `TICKET_TYPE_IN_USE`，最后一个报 `TICKET_TYPE_LAST`。 |
 | `iterationAction` | 写入，要求主 PM。仅支持 `pause` / `resume`；`enable` / `configure` / `disable` 不在 RPC 中暴露，只能由主 PM 对话里的 `superteam_autonomy` 工具完成。 |
@@ -298,7 +305,7 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 | 版本 | `VERSION_INVALID`、`VERSION_NOT_FOUND`、`VERSION_STALE_REVISION`、`VERSION_NOT_PLANNED`、`VERSION_ACTIVE_EXISTS`、`VERSION_EMPTY`、`VERSION_TOO_LARGE`、`VERSION_QUEUE_NOT_EMPTY`、`VERSION_NOT_ACTIVE`、`VERSION_TICKET_INVALID`、`VERSION_TICKET_NOT_FOUND`、`VERSION_TICKET_MISSING`、`TICKET_ALREADY_VERSIONED`、`VERSION_GATE_NOT_READY`、`VERSION_GATE_INVALID`、`VERSION_INVARIANT`、`VERSION_NOT_RELEASE_READY`、`VERSION_ALREADY_RELEASED`、`VERSION_HAS_ACTIVE_TASKS`、`VERSION_TASK_LOCKED`、`RELEASE_GATE_REQUIRED`、`RELEASE_APPROVAL_REQUIRED`、`RELEASE_APPROVAL_PENDING`。 |
 | 工单 | `TASK_NOT_FOUND`、`TASK_INVALID`、`TASK_STALE_REVISION`、`TASK_BUSY`、`TASK_NOT_EDITABLE`、`TASK_STEPS_LOCKED`、`TASK_ALREADY_DELIVERED`、`TASK_CANCELLED`、`TASK_NOT_CLOSABLE`、`TICKET_ALREADY_CLOSED`、`TICKET_RESOLUTION_INVALID`、`TASK_NOT_REOPENABLE`、`DEPENDENCY_CYCLE`、`DEPENDENCIES_PENDING`。 |
 | 工单类型 | `TICKET_TYPE_INVALID`、`TICKET_TYPE_LIMIT`、`TICKET_TYPE_NOT_FOUND`、`TICKET_TYPE_LAST`、`TICKET_TYPE_IN_USE`。 |
-| 岗位/直聊 | `ROLE_NOT_ASSIGNABLE`、`ROLE_IN_USE`、`NOT_ROLE_CHAT`、`WRONG_PRESET`、`NOT_PRIMARY_PM`。 |
+| 岗位/员工/直聊 | `ROLE_NOT_ASSIGNABLE`、`ROLE_IN_USE`、`ROLE_PROTECTED`、`LAST_ASSIGNABLE_ROLE`、`EMPLOYEE_NAME_IN_USE`、`EMPLOYEE_NOT_FOUND`、`EMPLOYEE_ROLE_MISMATCH`、`EMPLOYEE_IN_USE`、`EMPLOYEE_DISABLED`、`EMPLOYEE_CHAT_REQUIRED`、`EMPLOYEE_SEAT_BUSY`、`AUTONOMOUS_EMPLOYEE`、`NO_EMPLOYEE_FOR_ROLE`、`NOT_EMPLOYEE_CHAT`、`NOT_EMPLOYEE_SEAT_CLAIM`、`WRONG_PRESET`、`NOT_PRIMARY_PM`。 |
 
 `AUTONOMY_TICK_REQUIRED` 在 `src/tick.mjs` / `preset.js` 以运行时错误抛出（`schedule` 不可用、tick 刷新失败或自主 active 时试图 pause/disable tick）；其余业务错误为 `TeamError`，经 Host 转成 `superteam/<code>`（§5）。
 
@@ -306,7 +313,7 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 本稿只描述现行统一工单账本，不提供旧模型兼容层或迁移步骤：
 - 旧 JSON `version.json` 仅接受 `schemaVersion: 2`。读到旧的 `schemaVersion: 1`（旧 `items` 结构）会报 `VERSION_INVALID`，不会自动转换、不会补建任务，也不会读取旧版本项；当前运行时只读取 SQLite `versions` 表，JSON 版本文件由 `migrate-to-sqlite.mjs` 一次性导入。
 - 现行模型不再使用 `items`、`version_item_id`、`depends_on_items`，也没有“版本激活物化任务”的兼容路径。
-- `mygame`（2027-01-01 只读核对）：已经没有旧 `state.json`，14 个任务文件均为 task schema 3，旧 `scripts/migrate-storage.mjs --dry-run` 报 `already_migrated`；也没有 `versions/` 目录，因此不存在版本 schema 1 待转换。但当前运行时已改为只读 SQLite，所以 `mygame` 要使用新版本前仍需运行 `node scripts/migrate-to-sqlite.mjs C:\Users\yuyu\Desktop\mygame` 导入 SQLite；旧 JSON 任务元数据会归档，`artifacts/` 等产物保留。缺失的统一工单字段仍按安全默认值处理（`type=task`、`reporter_role=pm`、`assignee_role=当前步骤岗位`、`co_assignee_roles=[]` 等）。
+- `mygame` 与当前演示项目已在 2027-01-01 由 `node scripts/migrate-to-sqlite.mjs` 迁移到 SQLite（旧 JSON 元数据归档到 `archive/json-ledger-<timestamp>/`，`artifacts/` 等产物保留），并继续执行员工模型迁移（旧 `roles/`、旧索引与旧 config 归档到 `archive/employee-model-<timestamp>/`）。`mygame` 保留 14 个工单、58 条历史、0 个版本、144 条事件和 3 个员工直聊绑定；当前项目保留 14 个工单、45 条历史、5 个版本和 121 条事件。两项目均生成 6 名员工，重复运行返回 `already_migrated`。
 
 ## 9. 与旧版差异（简述）
 - 版本结构从 `schemaVersion: 1` + `items` 改为 `schemaVersion: 2` + `ticket_ids` 引用真实工单；`activate` 不再为每个计划项创建任务，只在全部引用工单交付后自动创建唯一门禁。
@@ -315,26 +322,29 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 
 > 实现核对：门禁工单（`version_gate=true`）不能加入 `ticket_ids`；`ticketClose` / `ticketReopen` 分别抛 `VERSION_TASK_LOCKED` / `TASK_NOT_REOPENABLE`，`taskUpdate` / `updateTicket` 也抛 `VERSION_TASK_LOCKED`。`assignee_role` 不是 `superteam_task_create` / `superteam_task_update` / `updateTicket` 的入参，只能由流程派生。
 
-## 10. 未来扩展：一岗多员工（设计约束，尚未实现）
+## 10. 员工主实体与跨岗位（2027-01-01 已实现）
 
-当前 `role` 同时承担“岗位/职能”和“员工/席位”两种身份：一个岗位只有一份 `roles/<roleId>/memory.md`、一个 `chat.json`、一个 `inbox.json` 和一个 `wake` 配置。task / version 的目录化存储可以继续复用，但一岗多员工需要在身份层增加 employee，而不是继续往 role 上塞数组。
+**员工是身份主实体，岗位只是能力标签与分组。** 每名员工有全局唯一且永不复用的 UID（`E0001` 起递增）、全团队唯一姓名（去首尾空格后忽略大小写，改名不改 UID）、可多选的 `roles`、职责、可选模型、唤醒配置和启用状态。员工可以同时属于多个岗位（跨岗位）；同一岗位也可以有多名员工。PM 也是员工，由 `office.pmEmployeeUid` 指定主 PM。
 
-- **岗位与员工分离。** `config.roles` 保留岗位定义（名称、职责、是否可执行、默认流程、岗位级默认模型）；新增 `config.employees`（或独立 `employees.json`）保存员工 `{ id, role, name, codename, model, wake, enabled }`。员工 id 稳定，先限制一个员工只属于一个岗位，后续再评估跨岗。
-- **任务步骤仍引用岗位。** `task.steps` 继续存 role id，表示流程需要的能力；新增可选的步骤员工指派（例如 `step_assignees`：step index → employee id，或任务级 `assignee_employee_id`）。未指定员工时，同岗位的可用员工都可领取；指定员工时只有该员工可领取。`assignee_role` 保留，新增 `assignee_employee_id` 供 UI 显示“某员工（某岗位）”；历史记录和 active claim 同时记录 `role` 与 `employee_id`。
-- **员工级文件。** 员工私有记忆、直聊绑定、留言收件箱放到 `employees/<employeeId>/`（`memory.md`、`chat.json`、`inbox.json`）；`roles/<roleId>/memory.md` 保留为岗位共享知识/规范，避免把个人经验和岗位标准混在一起。现有项目升级时，每个旧岗位自动派生一个默认员工（id = roleId），沿用现有岗位记忆与直聊绑定；任务步骤和历史里的 role 不变，缺少 employee_id 时按默认员工回退。
-- **并发与唤醒。** 保留全局 `maxParallelWorkers` 和岗位级 `roleConcurrency`；新增员工级并发上限。`wake` 移到员工级（岗位配置可作为新员工的默认值），自主领取只领取属于该员工或未指定员工的本岗位步骤；直聊工具按员工会话绑定识别员工，不再按岗位唯一绑定。
-- **迁移边界。** 不重写 task / version schema，也不改 `ticket_ids` 或版本状态机；只新增员工注册表、可选任务指派字段和员工文件目录。旧项目无需一次性迁移，读取时派生默认员工即可；若要把岗位记忆拆分给默认员工，单独做带备份的可选补全。
-- **待拍板。** 员工是否允许跨岗位、岗位共享记忆与员工私有记忆的初始归属、员工改名/停用/删除规则、同名员工的代号分配，以及 UI 里负责人按员工展示后是否仍保留岗位筛选。
+- **岗位定义。** `config.roles` 只保存 `{ name, assignable }`；岗位不再有职责、模型、唤醒、记忆、直聊、收件箱或 codename。添加岗位时自动创建一名默认员工；删除岗位前必须先把持有它的员工改到其他岗位，并确保没有未交付任务或生效版本门禁/评审策略引用。
+- **工单与历史。** `task.steps` 仍是岗位能力序列。`step_assignees` 与 steps 对齐（员工 UID 或 null），指定某步后只有该员工可领取；未指定时，同岗位任意启用员工都可领取。`assignee_employee_uid` 表示当前步骤的具体员工，`reporter_employee_uid` 表示提交员工，`assignee_role` / `reporter_role` 保留流程岗位快照。工单历史、active claim、结果和领取/完成事件都同时记录员工 UID 与岗位。没有步骤指定时，PM 领取可显式传 `employee_uid`；主 PM 派发与自主员工席位领取使用同一套员工身份。启用自主唤醒的员工只能由自己的直聊席位通过 `superteam_employee_work` 领取；PM 不能派发该员工。
+- **员工私有数据。** 记忆与历史版本、直聊绑定、留言收件箱、员工-岗位关系、会话索引全部在 SQLite：`employees` / `employee_roles` / `employee_memory` / `employee_memory_history` / `employee_chats` / `employee_inbox` / `employee_sessions`。同一跨岗位员工的所有步骤共享同一份私有记忆；不同员工严格隔离。`superteam_employee_chat`、`superteam_employee_work` 只按会话绑定的员工 UID 工作，不再按岗位唯一绑定。
+- **唤醒。** `wake` 归员工。启用前必须先有该员工的直聊绑定；持有 pm 岗位的员工不能使用员工自主唤醒（PM 值班仍用 `superteam_tick`）。Host 只在员工可用且有可执行步骤时唤醒其席位。
+- **展示。** 团队页按岗位分组展示员工（跨岗位员工会出现在多个分组下）；员工详情展示 UID、姓名、岗位、职责、模型、唤醒、记忆、直聊和收件箱。工单与版本行同时显示岗位和员工，筛选同时支持岗位与员工。
+- **工具。** `superteam_role_config` 只管岗位能力；`superteam_employees` 管理员工（list/set/set_primary_pm）；`superteam_memory` 按 `employee_uid` 操作记忆；`superteam_employee_chat` / `superteam_employee_work` 用于员工直聊和自主工作。
+- **迁移与兼容。** 不做旧岗位读取兼容。运行 `node scripts/migrate-to-sqlite.mjs <项目目录>` 会把每个旧岗位转换为默认员工（沿用旧 codename 作为姓名，UID 新分配），迁移职责、模型、唤醒、记忆、记忆历史、直聊、收件箱、岗位会话索引和记忆整理回执；工单负责人、提交人、历史与 active claim 补员工 UID；旧 `roles/` 与旧索引归档到 `.super-team/archive/employee-model-<timestamp>/`。当前演示项目与 `mygame` 使用同一脚本。
+
+第 11 节继续记录下一阶段存储规模工作：SQL 条件分页、虚拟列表、看板按需生成和跨进程缓存失效仍待完成。
 
 ## 11. 存储规模与 SQLite 账本（2027-01-01，第一阶段已落地）
 
-**已完成：** 运行时改为 SQLite（WAL）账本 `.super-team/ledger.sqlite`，`tasks`、`task_history`、`task_comments`、`versions`、`events` 入库；任务元数据与历史通过 `BEGIN IMMEDIATE` 事务一起提交，`tasks` 的 `status/type/assignee_role/reporter_role/version_id/updated_at` 有索引。`TeamStore` 使用进程内状态缓存，按任务写入版本失效；读路径在数据库文件不存在时不会创建账本。`mygame` 和当前演示项目可通过 `scripts/migrate-to-sqlite.mjs` 导入；当前演示项目已完成迁移，旧 JSON 元数据归档到 `archive/json-ledger-<timestamp>/`。
+**已完成：** 运行时改为 SQLite（WAL）账本 `.super-team/ledger.sqlite`，`tasks`、`task_history`、`task_comments`、`versions`、`events` 入库；任务元数据与历史通过 `BEGIN IMMEDIATE` 事务一起提交，`tasks` 的 `status/type/assignee_role/reporter_role/version_id/updated_at` 有索引。`TeamStore` 使用进程内状态缓存，按任务写入版本失效；读路径在数据库文件不存在时不会创建账本。`mygame` 和当前演示项目均已通过 `scripts/migrate-to-sqlite.mjs` 迁移到 SQLite（含员工模型），旧 JSON 元数据归档到 `archive/json-ledger-<timestamp>/`，旧 `roles/` 和旧索引归档到 `archive/employee-model-<timestamp>/`。
 
 **当前仍有的规模限制（下一阶段）：**
 
 - `_readStateUnsafe()` 首次加载仍把全量任务和历史读入进程内缓存；`panelSnapshot` / `ticketList` 仍在内存中过滤/排序，返回全量任务，没有查询级分页或 UI 虚拟列表。数据量到数万任务时，内存、序列化和首屏会先成为瓶颈。
 - `_writeBoard` 仍在每次保存时全量重写 `BOARD.md`；应改成按需/防抖生成。
 - 状态缓存只在单个 Host 进程内失效，没有跨进程 `data_version` 检测；多进程同时写同一项目仍需 SQLite 事务之外的缓存协调。
-- 角色记忆、直聊、收件箱、`ticket-fields.json`、`task-views.json`、配置仍是文件；一岗多员工的 `employees` 表/员工级索引尚未实现（见 §10）。
+- 员工表、员工-岗位关系、员工记忆及历史、直聊、收件箱和会话索引已经进入 SQLite（见 §10）；`ticket-fields.json`、`task-views.json` 和 `config.json` 仍是文件。
 
-**下一阶段目标：** 为 `ticketList` / `panelSnapshot` / 角色统计增加 SQL 条件查询、分页和索引；前端做虚拟列表/分页；看板改为按需生成；把员工、岗位记忆/直聊/收件箱迁入 SQLite；增加跨进程版本检测。只有这些完成后，才能真正支持“数据很多、团队很大”的长期运行。
+**下一阶段目标：** 为 `ticketList` / `panelSnapshot` / 员工统计增加 SQL 条件查询、分页和索引；前端做虚拟列表/分页；看板改为按需生成；增加跨进程版本检测。只有这些完成后，才能真正支持“数据很多、团队很大”的长期运行。

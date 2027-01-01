@@ -3,6 +3,14 @@ import path from 'node:path'
 import { SqliteLedger } from '../src/sqlite-ledger.mjs'
 
 export const TEAM_DIR = '.super-team'
+export const DEFAULT_EMPLOYEE_UIDS = {
+  pm: 'E0001',
+  planner: 'E0002',
+  balance: 'E0003',
+  developer: 'E0004',
+  tester: 'E0005',
+  auditor: 'E0006',
+}
 
 function ledgerFor(root) {
   return new SqliteLedger(root)
@@ -32,6 +40,17 @@ export async function writeTaskHistory(root, taskId, history) {
 
 export async function readTask(root, taskId) {
   return ledgerFor(root).readTask(taskId)
+}
+
+export async function readEmployees(root) {
+  return ledgerFor(root).readAllEmployees()
+}
+
+export async function employeeUidForRole(root, roleId, { enabled = true } = {}) {
+  const employees = await readEmployees(root)
+  const employee = employees.find(item => item.roles.includes(roleId) && (!enabled || item.enabled))
+  if (!employee) throw new Error(`no employee holds role ${roleId}`)
+  return employee.uid
 }
 
 export async function readEvents(root) {
@@ -69,10 +88,14 @@ export async function snapshotLedger(root, { exclude = ['worktrees'] } = {}) {
   }
   await walk(base)
   const ledger = ledgerFor(root)
+  const employees = await ledger.readAllEmployees()
   entries.push(['ledger.sqlite.logical', JSON.stringify({
     tasks: await ledger.readAllTasks(),
     versions: await ledger.readAllVersions(),
     events: await ledger.readEvents(),
+    employees,
+    employee_memory: await Promise.all(employees.map(async employee => [employee.uid, await ledger.readEmployeeMemory(employee.uid)])),
+    employee_chats: await ledger.readAllEmployeeChats(),
   })])
   entries.sort(([left], [right]) => left.localeCompare(right))
   return entries

@@ -114,7 +114,7 @@ test('parallel mode creates isolated worktrees, enforces capacity and merges fin
   assert.match(completeA.integration.merge_commit, /^[0-9a-f]{40}$/)
   const afterA = await store.panelSnapshot({})
   assert.equal(afterA.tasks.find((task) => task.id === 'T0001').worktree.finalCommit, completeA.integration.merge_commit)
-  const developerRecord = (await store.roleDetail({ role: 'developer' })).records.items[0]
+  const developerRecord = (await store.employeeDetail({ employee_uid: 'E0004' })).records.items[0]
   assert.equal(developerRecord.evidence, 'A file exists in its worktree.')
   assert.equal(developerRecord.base_commit, baseCommit)
   assert.equal(await readText(path.join(root, 'src', 'a.txt')), 'from A\n')
@@ -338,30 +338,30 @@ test('two autonomous role seats can work in parallel worktrees and complete thei
   const root = await makeRepo(t, 'superteam-parallel-seats-')
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
-  await store.bindRoleChat({ role: 'developer', sessionId: 'seat-dev' })
-  await store.bindRoleChat({ role: 'tester', sessionId: 'seat-qa' })
-  await store.configureRole({ sessionId: 'pm-session', action: 'set', role: 'developer', wake_enabled: true })
-  await store.configureRole({ sessionId: 'pm-session', action: 'set', role: 'tester', wake_enabled: true })
+  await store.bindEmployeeChat({ employee_uid: 'E0004', sessionId: 'seat-dev' })
+  await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-qa' })
+  await store.configureEmployee({ sessionId: 'pm-session', action: 'set', employee_uid: 'E0004', wake_enabled: true })
+  await store.configureEmployee({ sessionId: 'pm-session', action: 'set', employee_uid: 'E0005', wake_enabled: true })
   await configureParallel(store, 'node -e "process.exit(0)"', 2)
   await createTask(store, 'Autonomous dev', ['developer'], ['src/dev.txt'])
   await createTask(store, 'Autonomous QA', ['tester'], ['qa/report.txt'])
 
-  const devClaim = await store.roleClaim({ role: 'developer', sessionId: 'seat-dev', useWorktree: true })
+  const devClaim = await store.employeeClaim({ employee_uid: 'E0004', sessionId: 'seat-dev', useWorktree: true })
   assert.ok(devClaim.worktree_path)
   await fs.mkdir(path.join(devClaim.worktree_path, 'src'), { recursive: true })
   await fs.writeFile(path.join(devClaim.worktree_path, 'src', 'dev.txt'), 'autonomous dev\n', 'utf8')
-  const qaClaim = await store.roleClaim({ role: 'tester', sessionId: 'seat-qa', useWorktree: true })
+  const qaClaim = await store.employeeClaim({ employee_uid: 'E0005', sessionId: 'seat-qa', useWorktree: true })
   assert.ok(qaClaim.worktree_path)
   assert.notEqual(qaClaim.worktree_path, devClaim.worktree_path)
   await assert.rejects(
-    () => store.roleClaim({ role: 'developer', sessionId: 'seat-dev', useWorktree: true }),
-    (error) => error.code === 'ROLE_SEAT_BUSY',
+    () => store.employeeClaim({ employee_uid: 'E0004', sessionId: 'seat-dev', useWorktree: true }),
+    (error) => error.code === 'EMPLOYEE_SEAT_BUSY',
   )
   await fs.mkdir(path.join(qaClaim.worktree_path, 'qa'), { recursive: true })
   await fs.writeFile(path.join(qaClaim.worktree_path, 'qa', 'report.txt'), 'verified\n', 'utf8')
 
-  const qaDone = await store.roleComplete({
-    role: 'tester',
+  const qaDone = await store.employeeComplete({
+    employee_uid: 'E0005',
     sessionId: 'seat-qa',
     task_id: qaClaim.task_id,
     token: qaClaim.token,
@@ -370,8 +370,8 @@ test('two autonomous role seats can work in parallel worktrees and complete thei
     evidence: 'Report written in worktree.',
   })
   assert.equal(qaDone.status, 'ready_delivery')
-  const devDone = await store.roleComplete({
-    role: 'developer',
+  const devDone = await store.employeeComplete({
+    employee_uid: 'E0004',
     sessionId: 'seat-dev',
     task_id: devClaim.task_id,
     token: devClaim.token,
@@ -554,10 +554,10 @@ test('PM worker control can inspect and stop an active step with primary-session
   assert.equal(info.worker_name, claim.worker_name)
   assert.equal(info.worktree_path, null)
   await assert.rejects(
-    () => store.interruptRoleWork({ sessionId: 'secondary-session', role: 'developer', reason: 'not allowed' }),
+    () => store.interruptEmployeeWork({ sessionId: 'secondary-session', employee_uid: 'E0004', reason: 'not allowed' }),
     (error) => /NOT_PRIMARY_PM|not-primary|primary PM/i.test(error.message),
   )
-  const stopped = await store.interruptRoleWork({ sessionId: 'pm-session', role: 'developer', reason: '卡住超时，先停下来' })
+  const stopped = await store.interruptEmployeeWork({ sessionId: 'pm-session', employee_uid: 'E0004', reason: '卡住超时，先停下来' })
   assert.equal(stopped.status, 'needs_human')
   assert.equal(stopped.gate.interrupted, true)
   await assert.rejects(
@@ -648,8 +648,8 @@ test('task memory_filter narrows the packet excerpt while the handoff keeps the 
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
-  await store.memory({ role: 'developer', action: 'append', content: '真实线上按钮验证必须走线上流程。' })
-  await store.memory({ role: 'developer', action: 'append', content: '无关的数值平衡笔记，不应进入本次筛选。' })
+  await store.memory({ employee_uid: 'E0004', action: 'append', content: '真实线上按钮验证必须走线上流程。' })
+  await store.memory({ employee_uid: 'E0004', action: 'append', content: '无关的数值平衡笔记，不应进入本次筛选。' })
   await store.taskCreate({
     sessionId: 'pm-session',
     title: 'Online button fix',

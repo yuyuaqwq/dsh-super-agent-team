@@ -3,7 +3,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { TeamError } from './team-errors.mjs'
 
-export const LEDGER_SCHEMA_VERSION = 1
+export const LEDGER_SCHEMA_VERSION = 2
 const DATA_VERSIONS = new Map()
 
 export function ledgerDataVersion(root) {
@@ -74,6 +74,61 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id);
 CREATE INDEX IF NOT EXISTS idx_events_event ON events(event);
+CREATE TABLE IF NOT EXISTS employees (
+  uid TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL UNIQUE,
+  charter TEXT NOT NULL,
+  model TEXT,
+  wake_enabled INTEGER NOT NULL DEFAULT 0,
+  wake_every_minutes INTEGER NOT NULL DEFAULT 30,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT,
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_employees_enabled ON employees(enabled);
+CREATE TABLE IF NOT EXISTS employee_roles (
+  uid TEXT NOT NULL,
+  role_id TEXT NOT NULL,
+  PRIMARY KEY (uid, role_id)
+);
+CREATE INDEX IF NOT EXISTS idx_employee_roles_role ON employee_roles(role_id, uid);
+CREATE TABLE IF NOT EXISTS employee_memory (
+  uid TEXT PRIMARY KEY,
+  content TEXT NOT NULL,
+  updated_at TEXT,
+  organized_at TEXT,
+  organized_chars INTEGER
+);
+CREATE TABLE IF NOT EXISTS employee_memory_history (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid TEXT NOT NULL,
+  at TEXT,
+  content TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_employee_memory_history ON employee_memory_history(uid, seq);
+CREATE TABLE IF NOT EXISTS employee_chats (
+  uid TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL UNIQUE,
+  title TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_employee_chats_session ON employee_chats(session_id);
+CREATE TABLE IF NOT EXISTS employee_inbox (
+  id TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at TEXT,
+  read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_employee_inbox_uid ON employee_inbox(uid, created_at);
+CREATE TABLE IF NOT EXISTS employee_sessions (
+  uid TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  PRIMARY KEY (uid, session_id)
+);
+CREATE INDEX IF NOT EXISTS idx_employee_sessions_session ON employee_sessions(session_id);
 `
 
 function parseJson(text, code, message) {
@@ -81,6 +136,32 @@ function parseJson(text, code, message) {
     return JSON.parse(text)
   } catch (error) {
     throw new TeamError(code, `${message}: ${error.message}`)
+  }
+}
+
+function employeeNameKey(name) {
+  return String(name ?? '').trim().normalize('NFKC').toLowerCase()
+}
+
+function employeeModel(row) {
+  if (!row.model) return null
+  return parseJson(row.model, 'EMPLOYEE_INVALID', `employee ${row.uid} model is malformed`)
+}
+
+function employeeFromRow(row, roles = []) {
+  return {
+    uid: row.uid,
+    name: row.name,
+    roles,
+    charter: row.charter,
+    model: employeeModel(row),
+    wake: {
+      enabled: Boolean(row.wake_enabled),
+      every_minutes: row.wake_every_minutes ?? 30,
+    },
+    enabled: Boolean(row.enabled),
+    createdAt: row.created_at ?? null,
+    updatedAt: row.updated_at ?? null,
   }
 }
 
@@ -143,6 +224,236 @@ export class SqliteLedger {
         .map(item => parseJson(item.data, 'TASK_HISTORY_INVALID', `task ${taskId} history is malformed`))
       return task
     }, null)
+  }
+
+  _readEmployeeRoles(db) {
+    const roles = new Map()
+    for (const row of db.prepare('SELECT uid, role_id FROM employee_roles ORDER BY uid, role_id').all()) {
+      const list = roles.get(row.uid) ?? []
+      list.push(row.role_id)
+      roles.set(row.uid, list)
+    }
+    return roles
+  }
+
+  async readEmployee(uid) {
+    return this._withReadDb(db => {
+      const row = db.prepare('SELECT * FROM employees WHERE uid = ?').get(uid)
+      if (!row) return null
+      const roles = db.prepare('SELECT role_id FROM employee_roles WHERE uid = ? ORDER BY role_id').all(uid).map(item => item.role_id)
+      return employeeFromRow(row, roles)
+    }, null)
+  }
+
+  async readAllEmployees() {
+    return this._withReadDb(db => {
+      const roles = this._readEmployeeRoles(db)
+      return db.prepare('SELECT * FROM employees ORDER BY CAST(substr(uid, 2) AS INTEGER)').all()
+        .map(row => employeeFromRow(row, roles.get(row.uid) ?? []))
+    }, [])
+  }
+
+  async createEmployee(input, { memoryContent = '' } = {}) {
+    const result = await this._writeTransaction(db => {
+      const meta = db.prepare("SELECT value FROM ledger_meta WHERE key = 'next_employee_number'").get()
+      let nextNumber = meta ? Number(meta.value) : 1
+      if (!Number.isInteger(nextNumber) || nextNumber < 1) nextNumber = 1
+      const maxRow = db.prepare("SELECT MAX(CAST(substr(uid, 2) AS INTEGER)) AS max FROM employees").get()
+      nextNumber = Math.max(nextNumber, Number(maxRow?.max ?? 0) + 1)
+      const key = employeeNameKey(input.name)
+      if (db.prepare('SELECT 1 AS found FROM employees WHERE name_key = ?').get(key)) {
+        throw new TeamError('EMPLOYEE_NAME_IN_USE', `employee name ${JSON.stringify(input.name)} is already used in this project`)
+      }
+      const uid = `E${String(nextNumber).padStart(4, '0')}`
+      const at = input.createdAt ?? new Date().toISOString()
+      db.prepare('INSERT INTO employees (uid, name, name_key, charter, model, wake_enabled, wake_every_minutes, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(uid, input.name, key, input.charter, input.model ? JSON.stringify(input.model) : null, input.wake?.enabled ? 1 : 0, input.wake?.every_minutes ?? 30, input.enabled === false ? 0 : 1, at, input.updatedAt ?? at)
+      const insertRole = db.prepare('INSERT INTO employee_roles (uid, role_id) VALUES (?, ?)')
+      for (const roleId of input.roles ?? []) insertRole.run(uid, roleId)
+      const initialMemory = typeof memoryContent === 'function' ? memoryContent(uid) : memoryContent
+      db.prepare('INSERT INTO employee_memory (uid, content, updated_at) VALUES (?, ?, ?)').run(uid, initialMemory, at)
+      db.prepare("INSERT INTO ledger_meta (key, value) VALUES ('next_employee_number', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(String(nextNumber + 1))
+      db.prepare("INSERT OR REPLACE INTO ledger_meta (key, value) VALUES ('schema_version', ?)").run(String(LEDGER_SCHEMA_VERSION))
+      return uid
+    })
+    bumpDataVersion(this.root)
+    return this.readEmployee(result)
+  }
+
+  async saveEmployee(employee) {
+    const result = await this._writeTransaction(db => {
+      const existing = db.prepare('SELECT * FROM employees WHERE uid = ?').get(employee.uid)
+      if (!existing) throw new TeamError('EMPLOYEE_NOT_FOUND', `no employee ${employee.uid}`)
+      const key = employeeNameKey(employee.name)
+      const conflict = db.prepare('SELECT uid FROM employees WHERE name_key = ? AND uid <> ?').get(key, employee.uid)
+      if (conflict) throw new TeamError('EMPLOYEE_NAME_IN_USE', `employee name ${JSON.stringify(employee.name)} is already used by ${conflict.uid}`)
+      db.prepare('UPDATE employees SET name = ?, name_key = ?, charter = ?, model = ?, wake_enabled = ?, wake_every_minutes = ?, enabled = ?, updated_at = ? WHERE uid = ?')
+        .run(employee.name, key, employee.charter, employee.model ? JSON.stringify(employee.model) : null, employee.wake?.enabled ? 1 : 0, employee.wake?.every_minutes ?? 30, employee.enabled === false ? 0 : 1, employee.updatedAt ?? new Date().toISOString(), employee.uid)
+      db.prepare('DELETE FROM employee_roles WHERE uid = ?').run(employee.uid)
+      const insertRole = db.prepare('INSERT INTO employee_roles (uid, role_id) VALUES (?, ?)')
+      for (const roleId of employee.roles ?? []) insertRole.run(employee.uid, roleId)
+      return employee.uid
+    })
+    bumpDataVersion(this.root)
+    return this.readEmployee(result)
+  }
+
+  async readEmployeeMemory(uid) {
+    return this._withReadDb(db => {
+      const row = db.prepare('SELECT content, updated_at, organized_at, organized_chars FROM employee_memory WHERE uid = ?').get(uid)
+      if (!row) return null
+      return {
+        content: row.content,
+        updatedAt: row.updated_at ?? null,
+        organizedAt: row.organized_at ?? null,
+        organizedChars: row.organized_chars ?? null,
+      }
+    }, null)
+  }
+
+  async appendEmployeeMemory(uid, text) {
+    const result = await this._writeTransaction(db => {
+      const row = db.prepare('SELECT content FROM employee_memory WHERE uid = ?').get(uid)
+      if (!row) throw new TeamError('EMPLOYEE_NOT_FOUND', `employee ${uid} has no memory row`)
+      const at = new Date().toISOString()
+      db.prepare('UPDATE employee_memory SET content = ?, updated_at = ? WHERE uid = ?').run(`${row.content}${text}`, at, uid)
+      return at
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async replaceEmployeeMemory(uid, content, { historyLimit = 5, organized = true } = {}) {
+    const result = await this._writeTransaction(db => {
+      const row = db.prepare('SELECT content FROM employee_memory WHERE uid = ?').get(uid)
+      if (!row) throw new TeamError('EMPLOYEE_NOT_FOUND', `employee ${uid} has no memory row`)
+      const at = new Date().toISOString()
+      if (row.content && row.content !== content) {
+        db.prepare('INSERT INTO employee_memory_history (uid, at, content) VALUES (?, ?, ?)').run(uid, at, row.content)
+        const excess = db.prepare('SELECT seq FROM employee_memory_history WHERE uid = ? ORDER BY seq DESC LIMIT -1 OFFSET ?').all(uid, historyLimit)
+        const remove = db.prepare('DELETE FROM employee_memory_history WHERE seq = ?')
+        for (const item of excess) remove.run(item.seq)
+      }
+      db.prepare('UPDATE employee_memory SET content = ?, updated_at = ?, organized_at = ?, organized_chars = ? WHERE uid = ?')
+        .run(content, at, organized ? at : row.organized_at ?? null, organized ? content.length : row.organized_chars ?? null, uid)
+      return { at, beforeChars: row.content.length, chars: content.length }
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async readEmployeeMemoryHistory(uid) {
+    return this._withReadDb(db => db.prepare('SELECT seq, at, content FROM employee_memory_history WHERE uid = ? ORDER BY seq').all(uid), [])
+  }
+
+  async importEmployeeMemoryHistory(uid, entries) {
+    if (!Array.isArray(entries) || entries.length === 0) return 0
+    const result = await this._writeTransaction(db => {
+      const existing = new Set(db.prepare('SELECT content FROM employee_memory_history WHERE uid = ?').all(uid).map(row => row.content))
+      let inserted = 0
+      const insert = db.prepare('INSERT INTO employee_memory_history (uid, at, content) VALUES (?, ?, ?)')
+      for (const entry of entries) {
+        if (typeof entry?.content !== 'string' || existing.has(entry.content)) continue
+        insert.run(uid, entry.at ?? null, entry.content)
+        existing.add(entry.content)
+        inserted += 1
+      }
+      return inserted
+    })
+    if (result > 0) bumpDataVersion(this.root)
+    return result
+  }
+
+  async markEmployeeMemoryOrganized(uid, at, chars) {
+    const result = await this._writeTransaction(db => {
+      db.prepare('UPDATE employee_memory SET organized_at = ?, organized_chars = ? WHERE uid = ?').run(at ?? null, Number.isFinite(chars) ? chars : null, uid)
+      return true
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async readEmployeeChat(uid) {
+    return this._withReadDb(db => {
+      const row = db.prepare('SELECT * FROM employee_chats WHERE uid = ?').get(uid)
+      if (!row) return null
+      return {
+        uid: row.uid,
+        sessionId: row.session_id,
+        title: row.title ?? '',
+        createdAt: row.created_at ?? null,
+        updatedAt: row.updated_at ?? null,
+      }
+    }, null)
+  }
+
+  async readAllEmployeeChats() {
+    return this._withReadDb(db => db.prepare('SELECT * FROM employee_chats ORDER BY uid').all().map(row => ({
+      uid: row.uid,
+      sessionId: row.session_id,
+      title: row.title ?? '',
+      createdAt: row.created_at ?? null,
+      updatedAt: row.updated_at ?? null,
+    })), [])
+  }
+
+  async saveEmployeeChat(chat) {
+    const result = await this._writeTransaction(db => {
+      db.prepare('INSERT INTO employee_chats (uid, session_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET session_id = excluded.session_id, title = excluded.title, created_at = excluded.created_at, updated_at = excluded.updated_at')
+        .run(chat.uid, chat.sessionId, chat.title, chat.createdAt ?? null, chat.updatedAt ?? null)
+      return chat
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async readEmployeeInbox(uid) {
+    return this._withReadDb(db => db.prepare('SELECT * FROM employee_inbox WHERE uid = ? ORDER BY created_at, id').all(uid).map(row => ({
+      id: row.id,
+      uid: row.uid,
+      content: row.content,
+      createdAt: row.created_at ?? null,
+      readAt: row.read_at ?? null,
+    })), [])
+  }
+
+  async addEmployeeInboxMessage(uid, message) {
+    const result = await this._writeTransaction(db => {
+      db.prepare('INSERT INTO employee_inbox (id, uid, content, created_at, read_at) VALUES (?, ?, ?, ?, ?)')
+        .run(message.id, uid, message.content, message.createdAt ?? null, message.readAt ?? null)
+      return message
+    })
+    bumpDataVersion(this.root)
+    return result
+  }
+
+  async readUnreadEmployeeMessages(uid, at) {
+    const result = await this._writeTransaction(db => {
+      const unread = db.prepare('SELECT * FROM employee_inbox WHERE uid = ? AND read_at IS NULL ORDER BY created_at, id').all(uid)
+      if (unread.length > 0) db.prepare('UPDATE employee_inbox SET read_at = ? WHERE uid = ? AND read_at IS NULL').run(at, uid)
+      return unread.map(row => ({ id: row.id, uid: row.uid, content: row.content, createdAt: row.created_at ?? null, readAt: at }))
+    })
+    if (result.length > 0) bumpDataVersion(this.root)
+    return result
+  }
+
+  async readEmployeeSessions() {
+    return this._withReadDb(db => {
+      const result = {}
+      for (const row of db.prepare('SELECT uid, session_id FROM employee_sessions ORDER BY uid').all()) {
+        const list = result[row.uid] ?? (result[row.uid] = [])
+        list.push(row.session_id)
+      }
+      return result
+    }, {})
+  }
+
+  async rememberEmployeeSession(uid, sessionId) {
+    await this._writeTransaction(db => {
+      db.prepare('INSERT OR IGNORE INTO employee_sessions (uid, session_id) VALUES (?, ?)').run(uid, sessionId)
+    })
+    bumpDataVersion(this.root)
   }
 
   async readAllTasks() {

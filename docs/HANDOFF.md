@@ -1,5 +1,7 @@
 # 交接文档：超级团队配置面板（WIP）
 
+> 历史交接记录（截至 2026-12-31）。2027-01-01 起岗位模型已替换为员工主实体：员工有永久 UID、唯一姓名、可跨岗位，记忆/直聊/收件箱/唤醒归员工并存入 SQLite。以下旧工具名（如 `superteam_role_chat`）、`roles/` 路径和旧测试数量仅作历史参考；现行模型见 `docs/ARCHITECTURE.md`、`docs/STORAGE.md` 与 `docs/ITERATION.md` §10。
+
 日期：2026-12-29（Asia/Shanghai）
 交接原因：用户暂停当前开发，准备切换 GPT 模型继续。
 
