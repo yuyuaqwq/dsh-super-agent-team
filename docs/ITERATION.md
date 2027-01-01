@@ -309,7 +309,7 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 本稿只描述现行统一工单账本，不提供旧模型兼容层或迁移步骤：
 - `version.json` 仅接受 `schemaVersion: 2`。读到旧的 `schemaVersion: 1`（旧 `items` 结构）会报 `VERSION_INVALID`，不会自动转换、不会补建任务，也不会读取旧版本项。
 - 现行模型不再使用 `items`、`version_item_id`、`depends_on_items`，也没有“版本激活物化任务”的兼容路径。
-- `mygame` 等旧项目账本等待后续单独迁移；在此之前不要对旧版本目录执行读取或写操作，先保留原文件。
+- `mygame`（2027-01-01 只读核对）：已经没有旧 `state.json`，14 个任务文件均为 task schema 3，`scripts/migrate-storage.mjs --dry-run` 报 `already_migrated`；也没有 `versions/` 目录，因此不存在版本 schema 1 待转换。新模型读取这些旧任务时，会对缺失的统一工单字段使用安全默认值（`type=task`、`reporter_role=pm`、`assignee_role=当前步骤岗位`、`co_assignee_roles=[]` 等），不需要结构性迁移。若希望把这些默认字段显式写回、或把旧项目配置的配色更新为新默认色，可另做一次带备份的可选补全，不属于存储结构迁移。
 
 ## 9. 与旧版差异（简述）
 - 版本结构从 `schemaVersion: 1` + `items` 改为 `schemaVersion: 2` + `ticket_ids` 引用真实工单；`activate` 不再为每个计划项创建任务，只在全部引用工单交付后自动创建唯一门禁。
