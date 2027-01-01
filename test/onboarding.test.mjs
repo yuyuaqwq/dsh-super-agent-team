@@ -4,10 +4,12 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { TeamStore } from '../src/team-store.mjs'
+import { initGitRepo } from './git-fixture.mjs'
 
 async function makeStore(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-onboarding-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   return { store }

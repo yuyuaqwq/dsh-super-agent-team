@@ -5,10 +5,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { apply } from '../preset.js'
 import { TeamStore } from '../src/team-store.mjs'
+import { git, initGitRepo } from './git-fixture.mjs'
 
 test('normal subagent entry dispatches the saved complete claim packet', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-dispatch-test-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   const objective = `${'需求'.repeat(3000)}最后要求必须保留`
@@ -69,6 +71,7 @@ test('normal subagent entry dispatches the saved complete claim packet', async (
 test('handoff snapshots preserve every decision and only the assigned role memory', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-handoff-test-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status()
   await store.memory({ employee_uid: 'E0004', action: 'append', content: 'Developer private lesson.' })
@@ -97,6 +100,7 @@ test('handoff snapshots preserve every decision and only the assigned role memor
 test('a failed handoff write leaves the task claimable', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-handoff-failure-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.taskCreate({ title: 'Retry preparation', objective: 'Prepare safely.', acceptance: 'Failure can be retried.', steps: ['developer'] })
   const originalWrite = store._writeFileAtomic.bind(store)
@@ -106,6 +110,8 @@ test('a failed handoff write leaves the task claimable', async (t) => {
   }
   await assert.rejects(() => store.claim({ task_id: 'T0001' }), /Simulated packet write failure/)
   assert.equal((await store.panelSnapshot()).tasks[0].status, 'pending')
+  assert.equal(await fs.access(path.join(root, '.super-team', 'worktrees', 'T0001')).then(() => true, () => false), false)
+  assert.equal(git(root, ['branch', '--list', 'superteam-t0001-*']), '')
   store._writeFileAtomic = originalWrite
   assert.equal((await store.claim({ task_id: 'T0001' })).kind, 'work')
 })
@@ -113,6 +119,7 @@ test('a failed handoff write leaves the task claimable', async (t) => {
 test('PM task-mutation tools require expected_revision and expose task_update', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-tool-revision-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const tools = new Map()
   const ctx = {
     workingDirectory: { ensure: async () => root },

@@ -6,10 +6,12 @@ import path from 'node:path'
 import { TeamStore } from '../src/team-store.mjs'
 import { EXAMPLE_TOOLS } from '../src/example-tools.mjs'
 import { resolvePipelineTemplate } from '../src/tool-library.mjs'
+import { initGitRepo } from './git-fixture.mjs'
 
 async function makeStore(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-pipelines-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   return { root, store }

@@ -7,10 +7,12 @@ import { TeamStore, createDefaultConfig } from '../src/team-store.mjs'
 import { migrateLegacyStorage, upgradeTaskStorage } from '../src/storage-migration.mjs'
 import { migrateProjectToSqlite } from '../src/sqlite-migration.mjs'
 import { readEvents, readTask, readTaskHistory, readTaskMeta, snapshotLedger } from './storage-helpers.mjs'
+import { initGitRepo } from './git-fixture.mjs'
 
 async function makeStore(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-storage-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   return { root, store: new TeamStore(root) }
 }
 

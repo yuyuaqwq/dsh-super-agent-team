@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { TeamStore } from '../src/team-store.mjs'
 import { apply as applyPreset } from '../preset.js'
+import { initGitRepo } from './git-fixture.mjs'
 
 function git(root, args) {
   return execFileSync('git', ['-C', root, ...args], {
@@ -346,15 +347,15 @@ test('two autonomous role seats can work in parallel worktrees and complete thei
   await createTask(store, 'Autonomous dev', ['developer'], ['src/dev.txt'])
   await createTask(store, 'Autonomous QA', ['tester'], ['qa/report.txt'])
 
-  const devClaim = await store.employeeClaim({ employee_uid: 'E0004', sessionId: 'seat-dev', useWorktree: true })
+  const devClaim = await store.employeeClaim({ employee_uid: 'E0004', sessionId: 'seat-dev' })
   assert.ok(devClaim.worktree_path)
   await fs.mkdir(path.join(devClaim.worktree_path, 'src'), { recursive: true })
   await fs.writeFile(path.join(devClaim.worktree_path, 'src', 'dev.txt'), 'autonomous dev\n', 'utf8')
-  const qaClaim = await store.employeeClaim({ employee_uid: 'E0005', sessionId: 'seat-qa', useWorktree: true })
+  const qaClaim = await store.employeeClaim({ employee_uid: 'E0005', sessionId: 'seat-qa' })
   assert.ok(qaClaim.worktree_path)
   assert.notEqual(qaClaim.worktree_path, devClaim.worktree_path)
   await assert.rejects(
-    () => store.employeeClaim({ employee_uid: 'E0004', sessionId: 'seat-dev', useWorktree: true }),
+    () => store.employeeClaim({ employee_uid: 'E0004', sessionId: 'seat-dev' }),
     (error) => error.code === 'EMPLOYEE_SEAT_BUSY',
   )
   await fs.mkdir(path.join(qaClaim.worktree_path, 'qa'), { recursive: true })
@@ -384,7 +385,7 @@ test('two autonomous role seats can work in parallel worktrees and complete thei
   assert.equal(await readText(path.join(root, 'qa', 'report.txt')), 'verified\n')
 })
 
-test('parallel settings fall back to serial when the project is not a clean git root', async (t) => {
+test('non-git projects are refused instead of falling back to a shared task workspace', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-parallel-nongit-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const store = new TeamStore(root)
@@ -392,15 +393,129 @@ test('parallel settings fall back to serial when the project is not a clean git 
   const configured = await configureParallel(store, 'node -e "process.exit(0)"', 2)
   assert.equal(configured.parallel.available, false)
   await createTask(store, 'Non-git one', ['developer'], ['src/one'])
-  await createTask(store, 'Non-git two', ['developer'], ['src/two'])
-  const first = await store.claim({ sessionId: 'pm-session', task_id: 'T0001' })
-  assert.equal(first.worktree_path, null)
-  assert.equal(first.parallel.isolated, false)
-  assert.ok(first.parallel.fallback)
   await assert.rejects(
-    () => store.claim({ sessionId: 'pm-session', task_id: 'T0002' }),
-    (error) => error.code === 'ANOTHER_TASK_ACTIVE',
+    () => store.claim({ sessionId: 'pm-session', task_id: 'T0001' }),
+    (error) => error.code === 'WORKTREE_UNAVAILABLE',
   )
+  const status = await store.status({ sessionId: 'pm-session' })
+  assert.equal(status.active.length, 0)
+  assert.equal(status.ready.some(item => item.task_id === 'T0001' && item.kind === 'work'), true)
+})
+
+test('serial tasks use the same isolated worktree and merge without an integration command', async (t) => {
+  const root = await makeRepo(t, 'superteam-serial-worktree-')
+  const store = new TeamStore(root)
+  await store.status({ sessionId: 'pm-session' })
+  const created = await createTask(store, 'Serial isolated', ['developer'], ['src/serial.txt'])
+
+  const claim = await store.claim({ sessionId: 'pm-session', task_id: created.task_id })
+  assert.ok(claim.worktree_path)
+  assert.equal(claim.parallel.requested, 1)
+  assert.equal(claim.parallel.effective_max, 1)
+  assert.equal(claim.parallel.isolated, true)
+  assert.equal(claim.worktree_path, path.join(root, '.super-team', 'worktrees', created.task_id))
+  assert.equal(await readText(path.join(root, 'src', 'serial.txt')).catch(() => null), null, 'main stays untouched while the task is active')
+  await fs.mkdir(path.join(claim.worktree_path, 'src'), { recursive: true })
+  await fs.writeFile(path.join(claim.worktree_path, 'src', 'serial.txt'), 'serial work\n', 'utf8')
+
+  const done = await store.complete({
+    sessionId: 'pm-session',
+    task_id: created.task_id,
+    token: claim.token,
+    outcome: 'done',
+    summary: 'Serial work done.',
+    evidence: 'File written in the task worktree.',
+  })
+  assert.equal(done.status, 'ready_delivery')
+  assert.equal(done.integration.merged, true)
+  assert.equal(done.integration.command, '')
+  assert.equal(await fs.readFile(path.join(root, done.integration.output_path), 'utf8'), '')
+  assert.equal(await readText(path.join(root, 'src', 'serial.txt')), 'serial work\n')
+
+  const delivery = await store.claim({ sessionId: 'pm-session', task_id: created.task_id })
+  assert.equal(delivery.kind, 'delivery')
+  const delivered = await store.deliver({
+    sessionId: 'pm-session',
+    task_id: created.task_id,
+    token: delivery.token,
+    report: 'Serial task delivered.',
+  })
+  assert.equal(delivered.worktree_cleanup.removed, true)
+})
+
+test('untracked files do not block worktree isolation and stay out of the task worktree', async (t) => {
+  const root = await makeRepo(t, 'superteam-untracked-')
+  await fs.writeFile(path.join(root, 'local-notes.txt'), 'keep me\n', 'utf8')
+  const store = new TeamStore(root)
+  await store.status({ sessionId: 'pm-session' })
+  const created = await createTask(store, 'Untracked root file', ['developer'], ['src/tracked.txt'])
+
+  const claim = await store.claim({ sessionId: 'pm-session', task_id: created.task_id })
+  assert.ok(claim.worktree_path)
+  const inWorktree = await fs.access(path.join(claim.worktree_path, 'local-notes.txt')).then(() => true, () => false)
+  assert.equal(inWorktree, false)
+  await fs.mkdir(path.join(claim.worktree_path, 'src'), { recursive: true })
+  await fs.writeFile(path.join(claim.worktree_path, 'src', 'tracked.txt'), 'task change\n', 'utf8')
+
+  const done = await store.complete({
+    sessionId: 'pm-session',
+    task_id: created.task_id,
+    token: claim.token,
+    outcome: 'done',
+    summary: 'Tracked change done.',
+    evidence: 'Only tracked task changes were merged.',
+  })
+  assert.equal(done.integration.merged, true)
+  assert.equal(await readText(path.join(root, 'local-notes.txt')), 'keep me\n')
+  assert.equal(await readText(path.join(root, 'src', 'tracked.txt')), 'task change\n')
+})
+
+test('tracked changes in the main worktree block a new task worktree', async (t) => {
+  const root = await makeRepo(t, 'superteam-dirty-root-')
+  await fs.writeFile(path.join(root, 'README.md'), 'uncommitted main change\n', 'utf8')
+  const store = new TeamStore(root)
+  await store.status({ sessionId: 'pm-session' })
+  const created = await createTask(store, 'Dirty main', ['developer'], ['src/blocked.txt'])
+
+  await assert.rejects(
+    () => store.claim({ sessionId: 'pm-session', task_id: created.task_id }),
+    (error) => error.code === 'WORKTREE_UNAVAILABLE' && /tracked changes/.test(error.message),
+  )
+  assert.equal(await fs.access(path.join(root, '.super-team', 'worktrees', created.task_id)).then(() => true, () => false), false)
+  const status = await store.status({ sessionId: 'pm-session' })
+  assert.equal(status.active.length, 0)
+  assert.equal(status.ready.some(item => item.task_id === created.task_id && item.kind === 'work'), true)
+})
+
+test('autonomous employee claims isolate work even when maxParallelWorkers is 1', async (t) => {
+  const root = await makeRepo(t, 'superteam-autonomous-single-')
+  const store = new TeamStore(root)
+  await store.status({ sessionId: 'pm-session' })
+  await store.bindEmployeeChat({ employee_uid: 'E0004', sessionId: 'seat-dev' })
+  await store.configureEmployee({ sessionId: 'pm-session', action: 'set', employee_uid: 'E0004', wake_enabled: true })
+  const created = await createTask(store, 'Autonomous single', ['developer'], ['src/autonomous.txt'])
+
+  const claim = await store.employeeClaim({ employee_uid: 'E0004', sessionId: 'seat-dev' })
+  assert.ok(claim.worktree_path)
+  assert.equal(claim.parallel.requested, 1)
+  assert.equal(claim.parallel.effective_max, 1)
+  assert.equal(claim.parallel.isolated, true)
+  await fs.mkdir(path.join(claim.worktree_path, 'src'), { recursive: true })
+  await fs.writeFile(path.join(claim.worktree_path, 'src', 'autonomous.txt'), 'autonomous work\n', 'utf8')
+
+  const done = await store.employeeComplete({
+    employee_uid: 'E0004',
+    sessionId: 'seat-dev',
+    task_id: created.task_id,
+    token: claim.token,
+    outcome: 'done',
+    summary: 'Autonomous single task done.',
+    evidence: 'File written in the task worktree.',
+  })
+  assert.equal(done.status, 'ready_delivery')
+  assert.equal(done.integration.merged, true)
+  assert.equal(done.integration.command, '')
+  assert.equal(await readText(path.join(root, 'src', 'autonomous.txt')), 'autonomous work\n')
 })
 
 test('parallel settings require an integration command and merge conflicts stop in needs_human without polluting main', async (t) => {
@@ -494,6 +609,7 @@ test('the PM subagent tool launches an isolated worker with its task worktree as
 test('task and step model overrides are resolved into claims, dispatch and history', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-model-overrides-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   await assert.rejects(
@@ -540,6 +656,7 @@ test('task and step model overrides are resolved into claims, dispatch and histo
 test('PM worker control can inspect and stop an active step with primary-session authorization', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-worker-control-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   await store.taskCreate({
@@ -553,7 +670,7 @@ test('PM worker control can inspect and stop an active step with primary-session
   const info = await store.getActiveWorkerForControl({ sessionId: 'pm-session', task_id: 'T0001' })
   assert.equal(info.role, 'developer')
   assert.equal(info.worker_name, claim.worker_name)
-  assert.equal(info.worktree_path, null)
+  assert.equal(info.worktree_path, claim.worktree_path)
   await assert.rejects(
     () => store.interruptEmployeeWork({ sessionId: 'secondary-session', employee_uid: 'E0004', reason: 'not allowed' }),
     (error) => /NOT_PRIMARY_PM|not-primary|primary PM/i.test(error.message),
@@ -570,6 +687,7 @@ test('PM worker control can inspect and stop an active step with primary-session
 test('active worker leases can be renewed and expired into needs_human', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-worker-lease-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   await store.taskCreate({
@@ -614,6 +732,7 @@ test('active worker leases can be renewed and expired into needs_human', async (
 test('task worker budgets are included in the packet and trigger a one-shot Host steering alert', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-worker-budget-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   await store.taskCreate({
@@ -647,6 +766,7 @@ test('task worker budgets are included in the packet and trigger a one-shot Host
 test('task memory_filter narrows the packet excerpt while the handoff keeps the full role memory', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-memory-filter-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   await store.memory({ employee_uid: 'E0004', action: 'append', content: '真实线上按钮验证必须走线上流程。' })

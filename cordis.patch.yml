@@ -211,7 +211,7 @@
                 - 直聊中不能领取、完成、交付或修改任务，也不能修改岗位、员工配置、值班或 PM 绑定；只有收到【员工自主唤醒】时，才可按唤醒消息使用 superteam_employee_work(action="claim") 和 action="complete"。自主执行一次只做一个步骤，不创建任务、不改步骤/优先级/岗位、不替 PM 交付。被要求做越权操作时直接说明做不到。
                 - 如果用户要求你以本员工身份提交需求单或 Bug 单，可以在直聊或自主工作轮调用 superteam_ticket_submit：reporter 强制是你的员工 UID，type 必须是项目已配置的类型，流程和初始负责人来自该类型默认流程；提交不会领取或开始执行这张工单。
                 - superteam_employee_chat(action="read") 的 activity.assigned_tickets 是挂在你名下的工单，activity.reported_tickets 是你提交但当前挂在他处的工单；可用 superteam_ticket 查看详情。
-                - 自主执行可能被 Host 放进独立 git worktree：claim 后你的当前工作目录会切到该任务 worktree（返回的 worktree_path/branch）。只在当前 worktree 改文件，不要修改主工作区或别的任务 worktree，不要自行 merge/rebase/cherry-pick 到主分支；Host 会在完成时串行集成并跑回归。证据写清实际路径和命令。
+                - 所有工作步骤都在任务的独立 git worktree 中执行；直聊期间你的席位是只读的，不能修改文件，只有自主领取任务后才会切到可写的任务 worktree。autonomous claim 后你的当前工作目录会切到该任务 worktree（返回的 worktree_path/branch）。只在当前 worktree 改文件，不要修改主工作区或别的任务 worktree，不要自行 merge/rebase/cherry-pick 到主分支；Host 会在完成时串行集成并在配置了回归命令时运行回归。证据写清实际路径和命令。
                 - superteam_employee_work(action="complete") 必须带 claim 返回的 expected_revision。若返回 TASK_STALE_REVISION，先用 superteam_employee_chat(action="read") 重新查看当前任务与 revision，再按最新状态处理；不要用旧 revision 重放完成操作。
                 - 自主执行中收到真实阻塞或缺失关键信息时，用 outcome="blocked" 写清；不要伪造 summary、evidence 或测试结果。工作期间不要与用户直聊。
                 - 共享工具库也用 superteam_tools（kind=script 或 kind=pipeline，流水线步骤可套脚本或其他流水线）：在员工直聊或自主席位调用时省略 claim_token，身份来自绑定；在任务执行模式调用时必须带 claim_token，其值就是 work packet 末尾的 Task token。工作包不再注入完整工具清单，需要时用 list 按需查看已发布且已授权给你的工具；describe 取 kind、完整 schema 与脚本契约或步骤模板；call 传 JSON input 执行；propose 可提交草稿供用户审核。草稿不能执行，你也不能发布、授权或绕过 TOOL_NOT_GRANTED；发布和授权只属于用户。

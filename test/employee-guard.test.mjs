@@ -119,6 +119,7 @@ test('employee worker plugin registers the file-access guard with the preset', a
   const registered = []
   const listeners = []
   let sandboxMode = null
+  let currentCwd = root
   const ctx = {
     effect(effect) {
       const dispose = effect()
@@ -145,7 +146,7 @@ test('employee worker plugin registers the file-access guard with the preset', a
     },
     workingDirectory: {
       get() {
-        return root
+        return currentCwd
       },
     },
   }
@@ -167,11 +168,24 @@ test('employee worker plugin registers the file-access guard with the preset', a
     },
   }
   created({ agent: { session: workerSession } })
-  assert.deepEqual(events, [{ type: 'sandbox/mode', data: { mode: 'workspace-write' } }])
-  sandboxMode = 'workspace-write'
+  assert.deepEqual(events, [{ type: 'sandbox/mode', data: { mode: 'read-only' } }])
+  sandboxMode = 'read-only'
   created({ agent: { session: workerSession } })
   assert.equal(events.length, 1)
   sandboxMode = null
+  currentCwd = path.join(root, '.super-team', 'worktrees', 'T0001')
+  const taskEvents = []
+  created({
+    agent: {
+      session: {
+        header: { agentPreset: 'superteam-worker' },
+        append(type, data) {
+          taskEvents.push({ type, data })
+        },
+      },
+    },
+  })
+  assert.deepEqual(taskEvents, [{ type: 'sandbox/mode', data: { mode: 'workspace-write' } }])
   created({
     agent: {
       session: {

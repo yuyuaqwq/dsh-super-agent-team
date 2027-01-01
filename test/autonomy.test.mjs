@@ -6,22 +6,37 @@ import path from 'node:path'
 import { TeamStore } from '../src/team-store.mjs'
 import { apply as applyWorker } from '../worker.js'
 import { collectSessionMetrics, runEmployeeWakeScan } from '../index.js'
+import { initGitRepo } from './git-fixture.mjs'
 
 function makeWorkerTools(root) {
   const tools = new Map()
+  const state = { cwd: root, mode: null }
   const ctx = {
-    workingDirectory: { ensure: async () => root },
+    workingDirectory: {
+      ensure: async () => state.cwd,
+      get: () => state.cwd,
+      set: async (_agent, cwd) => {
+        state.cwd = cwd
+      },
+    },
+    get(service) {
+      return service === 'sandboxPolicy'
+        ? { overrideOf: () => state.mode }
+        : undefined
+    },
     tools: { register: (tool) => tools.set(tool.name, tool), guard: () => {} },
     on: () => {},
     effect: (effect) => effect(),
   }
   applyWorker(ctx)
+  tools.state = state
   return tools
 }
 
 test('employee names are unique and per-employee wake requires a direct chat', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-autonomy-names-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
 
@@ -82,6 +97,7 @@ test('employee names are unique and per-employee wake requires a direct chat', a
 test('working employees block direct chat creation while messages are stored until the employee reads them', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-autonomy-inbox-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   await store.taskCreate({
@@ -123,6 +139,7 @@ test('working employees block direct chat creation while messages are stored unt
 test('an autonomous role seat claims only its own next step and the PM cannot dispatch or complete it', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-autonomy-seat-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-tester' })
@@ -199,6 +216,7 @@ test('an autonomous role seat claims only its own next step and the PM cannot di
 test('worker role-work tool claims and completes only for its bound seat', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-autonomy-tool-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-tester' })
@@ -219,12 +237,28 @@ test('worker role-work tool claims and completes only for its bound seat', async
   const work = tools.get('superteam_employee_work')
   const roleChat = tools.get('superteam_employee_chat')
   assert.ok(work)
-  const exec = { agent: { session: { id: 'seat-tester' } } }
+  const modeEvents = []
+  const exec = {
+    agent: {
+      session: {
+        id: 'seat-tester',
+        append(type, data) {
+          if (type === 'sandbox/mode') {
+            tools.state.mode = data.mode
+            modeEvents.push(data.mode)
+          }
+        },
+      },
+    },
+  }
   const unbound = { agent: { session: { id: 'ordinary-worker' } } }
   await assert.rejects(() => work.execute({ action: 'claim' }, unbound), /NOT_EMPLOYEE_CHAT/)
   const claim = await work.execute({ action: 'claim' }, exec)
   assert.equal(claim.role, 'tester')
   assert.ok(claim.token)
+  assert.ok(claim.worktree_path)
+  assert.equal(tools.state.cwd, claim.worktree_path)
+  assert.equal(tools.state.mode, 'workspace-write')
   await store.addEmployeeChatMessage({ employee_uid: 'E0005', content: '这会后才处理。' })
   const autonomousRead = await roleChat.execute({ action: 'read', include_messages: false }, exec)
   assert.equal(autonomousRead.pending_messages.length, 0)
@@ -239,6 +273,9 @@ test('worker role-work tool claims and completes only for its bound seat', async
     expected_revision: claim.revision,
   }, exec)
   assert.equal(result.status, 'ready_delivery')
+  assert.equal(path.resolve(tools.state.cwd), path.resolve(root))
+  assert.equal(tools.state.mode, 'read-only')
+  assert.deepEqual(modeEvents, ['workspace-write', 'read-only'])
   const directRead = await roleChat.execute({ action: 'read' }, exec)
   assert.equal(directRead.unread_message_count, 1)
   assert.equal((await store.getEmployeeChat({ employee_uid: 'E0005' })).pending_message_count, 0)
@@ -247,6 +284,7 @@ test('worker role-work tool claims and completes only for its bound seat', async
 test('role wake scan is Host-gated, event-first and silent when no role step is ready', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-autonomy-wake-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-tester' })

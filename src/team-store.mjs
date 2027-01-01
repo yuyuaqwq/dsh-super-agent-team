@@ -2885,6 +2885,7 @@ export class TeamStore {
           throw new TeamError('DEPENDENCIES_PENDING', `task ${taskId} depends on undelivered task(s): ${pendingDependencies.join(', ')}`)
         }
         const readiness = await this._parallelReadiness(config, state)
+        const worktreeReadiness = await this._worktreeReadiness()
         let effectiveMax = readiness.available ? readiness.effective : 1
         if (running.length >= effectiveMax) {
           if (effectiveMax === 1) {
@@ -2897,18 +2898,18 @@ export class TeamStore {
         }
         this._checkWriteAndResourceLocks(config, state, task)
         let parallelFallback = readiness.reason
-        if (readiness.available && !task.worktree) {
-          try {
-            await this._ensureTaskWorktree(task, readiness)
-          } catch (error) {
-            if (running.length > 0) throw error
-            effectiveMax = 1
-            parallelFallback = error instanceof Error ? error.message : String(error)
-          }
+        const createdWorktree = !task.worktree
+        if (!worktreeReadiness.supported) {
+          throw new TeamError('WORKTREE_UNAVAILABLE', `task ${task.id} requires a git repository worktree: ${worktreeReadiness.reason ?? 'git worktree isolation is unavailable'}`)
         }
-        if (!task.worktree) effectiveMax = 1
-        if (running.length >= effectiveMax) {
-          throw new TeamError('ANOTHER_TASK_ACTIVE', `task ${running[0].id} is still ${running[0].status}; finish it before claiming ${taskId}`)
+        if (createdWorktree && !worktreeReadiness.available) {
+          throw new TeamError('WORKTREE_UNAVAILABLE', `task ${task.id} requires an isolated worktree, but ${worktreeReadiness.reason ?? 'git worktree isolation is unavailable'}`)
+        }
+        try {
+          await this._ensureTaskWorktree(task, worktreeReadiness)
+        } catch (error) {
+          if (error instanceof TeamError) throw error
+          throw new TeamError('WORKTREE_UNAVAILABLE', `task ${task.id} requires an isolated worktree: ${error instanceof Error ? error.message : String(error)}`)
         }
         const attempt = task.failures + 1
         const workerName = sanitizeWorkerName(roleId, task.id, attempt)
@@ -2936,8 +2937,14 @@ export class TeamStore {
         task.assignee_role = roleId
         task.assignee_employee_uid = employee.uid
         task.updatedAt = at
-        const instruction = await this._prepareWorkPacket(config, task)
-        await this._saveState(config, state)
+        let instruction
+        try {
+          instruction = await this._prepareWorkPacket(config, task)
+          await this._saveState(config, state)
+        } catch (error) {
+          if (createdWorktree) await this._discardTaskWorktree(task)
+          throw error
+        }
         await this._appendEvent({ event: 'claimed', taskId: task.id, role: roleId, employeeUid: employee.uid, stepIndex: task.currentIndex, attempt, workerName })
         return {
           kind: 'work',
@@ -3249,13 +3256,13 @@ export class TeamStore {
       }
       const head = await this._git(['rev-parse', 'HEAD'])
       const dirty = await this._git([
-        'status', '--porcelain', '--untracked-files=normal', '--', '.', ':(exclude).super-team',
+        'status', '--porcelain', '--untracked-files=no', '--', '.', ':(exclude).super-team',
       ])
       return {
         supported: true,
         head,
         clean: dirty === '',
-        ...(dirty ? { reason: `main worktree has uncommitted changes outside .super-team: ${stableOutput(dirty, 600)}` } : {}),
+        ...(dirty ? { reason: `main worktree has uncommitted tracked changes outside .super-team: ${stableOutput(dirty, 600)}` } : {}),
       }
     } catch (error) {
       return { supported: false, reason: error instanceof Error ? error.message : String(error) }
@@ -3276,6 +3283,13 @@ export class TeamStore {
     await fs.mkdir(path.dirname(excludeFile), { recursive: true })
     const separator = current && !current.endsWith('\n') ? '\n' : ''
     await fs.appendFile(excludeFile, `${separator}# dsh-super-agent-team task worktrees\n.super-team/worktrees/\n`, 'utf8')
+  }
+
+  async _worktreeReadiness() {
+    const repo = await this._repoState()
+    if (!repo.supported) return { supported: false, available: false, reason: repo.reason }
+    if (!repo.clean) return { supported: true, available: false, reason: repo.reason }
+    return { supported: true, available: true, reason: null, head: repo.head }
   }
 
   _worktreeHolders(state, excludeTaskId = null) {
@@ -3357,6 +3371,22 @@ export class TeamStore {
     return task.worktree
   }
 
+  async _discardTaskWorktree(task) {
+    const worktree = task.worktree
+    if (!worktree) return
+    try {
+      await this._git(['worktree', 'remove', '--force', worktree.path], { label: 'discard unclaimed task worktree' })
+    } catch {
+      // A leftover ignored directory is visible to the user and will not be treated as an active claim.
+    }
+    try {
+      await this._git(['branch', '-D', worktree.branch], { label: 'discard unclaimed task branch' })
+    } catch {
+      // The branch was never created or is already gone.
+    }
+    delete task.worktree
+  }
+
   _integrationReworkTarget(task, index) {
     return reworkTargetForIntegration(task.steps, index)
   }
@@ -3427,21 +3457,24 @@ export class TeamStore {
         wrapped.details = { stage: 'merge', main_before: mainBefore, merge_clean: false }
         throw wrapped
       }
-      let regression
-      try {
-        regression = await this._runIntegrationCommand(config.settings.integrationCommand, integrationPath, config.settings.integrationTimeoutMs)
-      } catch (error) {
-        regression = { ok: false, output: error instanceof Error ? error.message : String(error) }
-      }
-      if (!regression.ok) {
-        const wrapped = new TeamError('INTEGRATION_REGRESSION_FAILED', `integration regression failed for ${task.id} after merging ${worktree.branch}.`)
-        wrapped.details = {
-          stage: 'regression',
-          main_before: mainBefore,
-          merge_clean: true,
-          output: stableOutput(regression.output, 6000),
+      let regression = { ok: true, output: '' }
+      const integrationCommand = config.settings.integrationCommand?.trim() ?? ''
+      if (integrationCommand) {
+        try {
+          regression = await this._runIntegrationCommand(integrationCommand, integrationPath, config.settings.integrationTimeoutMs)
+        } catch (error) {
+          regression = { ok: false, output: error instanceof Error ? error.message : String(error) }
         }
-        throw wrapped
+        if (!regression.ok) {
+          const wrapped = new TeamError('INTEGRATION_REGRESSION_FAILED', `integration regression failed for ${task.id} after merging ${worktree.branch}.`)
+          wrapped.details = {
+            stage: 'regression',
+            main_before: mainBefore,
+            merge_clean: true,
+            output: stableOutput(regression.output, 6000),
+          }
+          throw wrapped
+        }
       }
       const mainNow = await this._git(['rev-parse', 'HEAD'])
       if (mainNow !== mainBefore) {
@@ -3466,7 +3499,7 @@ export class TeamStore {
         strategy: 'serial-worktree-ff',
         base_commit: worktree.baseCommit ?? null,
         merge_commit: task.worktree.integratedCommit,
-        command: config.settings.integrationCommand,
+        command: integrationCommand,
         output_path: artifact.path,
         output_bytes: artifact.bytes,
         at: task.worktree.integratedAt,
@@ -3516,12 +3549,10 @@ export class TeamStore {
       }
       const running = state.tasks.filter(task => ['active', 'delivering'].includes(task.status))
       const baseReadiness = await this._parallelReadiness(config, state)
-      const readiness = args.useWorktree === false
-        ? { ...baseReadiness, effective: 1, available: false, reason: 'this seat cannot switch to a task worktree' }
-        : baseReadiness
+      const worktreeReadiness = await this._worktreeReadiness()
       const iteration = await this._readIterationStateUnsafe(config)
       const versions = await this._listVersionsUnsafe()
-      const candidate = this._employeeCandidate(config, state, employee, readiness, (task) => this._versionPendingTaskAllowed(task, state, iteration, versions))
+      const candidate = this._employeeCandidate(config, state, employee, baseReadiness, (task) => this._versionPendingTaskAllowed(task, state, iteration, versions))
       if (!candidate.task) {
         if (iteration.state === 'paused' && state.tasks.some(task => task.status === 'pending' && task.version_id && this._employeeCanWorkTask(config, employee, task))) {
           throw new TeamError('ITERATION_PAUSED', 'iteration is paused; version-linked pending tasks cannot be claimed until the user resumes autonomy')
@@ -3539,17 +3570,19 @@ export class TeamStore {
       if (!config.roles[roleId]?.assignable) throw new TeamError('ROLE_NOT_ASSIGNABLE', `role ${roleId} cannot execute task steps`)
       await this._assertVersionTaskClaimableUnsafe(config, state, task)
       let effectiveMax = candidate.effectiveMax
-      if (readiness.available && !task.worktree) {
-        try {
-          await this._ensureTaskWorktree(task, readiness)
-        } catch (error) {
-          if (running.length > 0) {
-            throw new TeamError('WORKTREE_UNAVAILABLE', `cannot start parallel employee work: ${error instanceof Error ? error.message : String(error)}`)
-          }
-          effectiveMax = 1
-        }
+      const createdWorktree = !task.worktree
+      if (!worktreeReadiness.supported) {
+        throw new TeamError('WORKTREE_UNAVAILABLE', `employee task work requires a git repository worktree: ${worktreeReadiness.reason ?? 'git worktree isolation is unavailable'}`)
       }
-      if (!task.worktree) effectiveMax = 1
+      if (createdWorktree && !worktreeReadiness.available) {
+        throw new TeamError('WORKTREE_UNAVAILABLE', `employee task work requires an isolated worktree, but ${worktreeReadiness.reason ?? 'git worktree isolation is unavailable'}`)
+      }
+      try {
+        await this._ensureTaskWorktree(task, worktreeReadiness)
+      } catch (error) {
+        if (error instanceof TeamError) throw error
+        throw new TeamError('WORKTREE_UNAVAILABLE', `cannot start isolated employee work: ${error instanceof Error ? error.message : String(error)}`)
+      }
       if (running.length >= effectiveMax) {
         throw new TeamError('NO_EMPLOYEE_WORK', 'no parallel slot is available for this employee')
       }
@@ -3582,9 +3615,15 @@ export class TeamStore {
       task.assignee_role = roleId
       task.assignee_employee_uid = employee.uid
       task.updatedAt = at
-      const instructionBase = await this._prepareWorkPacket(config, task)
-      await this.ledger.rememberEmployeeSession(employee.uid, sessionId)
-      await this._saveState(config, state)
+      let instructionBase
+      try {
+        instructionBase = await this._prepareWorkPacket(config, task)
+        await this.ledger.rememberEmployeeSession(employee.uid, sessionId)
+        await this._saveState(config, state)
+      } catch (error) {
+        if (createdWorktree) await this._discardTaskWorktree(task)
+        throw error
+      }
       const instruction = `${instructionBase}\n\n【员工自主执行】\n你是员工「${employee.name}」（${employee.uid}）绑定的自主执行席位，不是 PM 派出的临时子代理。当前步骤岗位是「${roleId}」；请按上面的任务目标、验收标准、职责范围和反馈完成当前步骤。不创建任务、不改步骤、不改优先级、不替 PM 交付。完成后必须调用 superteam_employee_work(action="complete", task_id="${task.id}", token="${token}", expected_revision=${task.revision}, outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。summary/evidence 必须是你真实做过和验证过的内容；不要伪造测试结果。`
       await this._appendEvent({ event: 'employee_claimed', taskId: task.id, role: roleId, employeeUid: employee.uid, stepIndex: task.currentIndex, attempt, workerName })
       return {
@@ -5391,7 +5430,7 @@ export class TeamStore {
           available: parallel.available,
           ...(parallel.reason ? { reason: parallel.reason } : {}),
         },
-        note: 'Parallel work trees and integration apply to claims made after the setting is saved. Existing shared-workspace tasks must finish before new parallel work starts.',
+        note: 'maxParallelWorkers only controls concurrency. Every new work claim requires and uses a task worktree; legacy shared-workspace tasks from an older version must finish before parallel capacity is available.',
       }
     })
   }

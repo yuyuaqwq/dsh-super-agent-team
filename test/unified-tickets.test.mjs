@@ -6,10 +6,12 @@ import path from 'node:path'
 import { TeamError, TeamStore } from '../src/team-store.mjs'
 import { builtinTemplate } from '../src/team-templates.mjs'
 import { apply as applyWorker } from '../worker.js'
+import { initGitRepo } from './git-fixture.mjs'
 
 async function makeStore(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-unified-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   return { root, store }

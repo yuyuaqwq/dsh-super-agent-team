@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { TeamStore } from '../src/team-store.mjs'
 import { apply as applyWorker } from '../worker.js'
 import { readTaskLedgerText } from './storage-helpers.mjs'
+import { initGitRepo } from './git-fixture.mjs'
 
 function makeWorkerTool(root) {
   const tools = new Map()
@@ -25,6 +26,7 @@ function makeWorkerTool(root) {
 test('employee chat binding is persistent per employee and protects the primary PM and shared sessions', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-rolechat-binding-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
 
@@ -62,6 +64,7 @@ test('employee chat binding is persistent per employee and protects the primary 
 test('worker role-chat tool reads shared role records/memory, sees active work and writes only its own memory', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-rolechat-tool-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   const created = await store.taskCreate({

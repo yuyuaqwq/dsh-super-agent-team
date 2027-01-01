@@ -456,6 +456,8 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 
 ## 22. 员工账本守卫与工作区写限制（2027-01-01）
 
+> 后续修订：本节记录的是初次守卫版本。自 §23 起，所有任务统一使用任务 worktree，员工只有在任务 worktree 内才获得 `workspace-write`；直聊与项目根为 `read-only`，串行任务共享项目根的回退已移除。下文相关旧描述仅作历史记录。
+
 **把“不要直接改数据库”和“只在当前工作区改文件”从提示词推进到工具层与 DSH 沙箱。** 员工预设原本拥有 `pwsh`/`bash`、`fs`、`fs-search` 等通用工具，提示词虽然禁止直接改账本，但只要模型误用或绕过 Shell 就能读写 `ledger.sqlite`，也可以写当前工作区以外的目录。现在 PM 与员工预设都在 `apply` 中注册 `ctx.tools.guard`，员工预设还在 agent 创建/恢复时强制设置 DSH `workspace-write` 沙箱。
 
 - **共享守卫**：新增 `src/employee-guard.mjs`。对 `read` / `read_image` / `write` / `edit` / `apply_patch` / `grep` / `glob` 按真实路径（支持相对路径、`..`、绝对路径与 symbolic-link realpath）判断；对 `pwsh` / `bash` 检查命令文本和 `workdir`。
@@ -466,3 +468,14 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **边界**：守卫和 `workspace-write` 沙箱不依赖模型遵守提示词，也不会把规则再堆进上下文。文件工具按解析后的真实路径判断；Shell 命令文本检查仍是补充护栏。DSH 沙箱负责文件/进程写入边界，但读取仍可跨 cwd；要连读取也隔离，仍需独立 OS 账户、容器或独立数据库服务。
 - **验证**：新增 `test/employee-guard.test.mjs` 6 项测试，覆盖账本与控制文件拒绝、自身 worktree 放行/其他 worktree 与 cwd 外写入拒绝、Shell 命令与 workdir、团队工具不受影响、worker 预设注册及 `sandbox/mode: workspace-write` 事件，以及 PM 放行配置但拒绝账本；全量 `npm run check` **255 项**通过。无 schema 变更，无需迁移；需要完整重启 DSH 让新的 preset 守卫和沙箱设置生效。
 - **真实 DSH 运行时验证**：在临时 `DSH_HOME`、`link:` 安装本插件与临时验证插件后启动隔离 DSH Web（CLI 0.4.0-rc.1），用真实 `ctx.agents.create` + `agentPresets.mount('superteam-worker')` 创建会话并调用真实 DSH 工具。结果：`sandbox/mode: workspace-write` 事件一次；cwd 内 `write` 与 `pwsh` 写入成功；cwd 外 `write` 被守卫拒绝，cwd 外 `pwsh` 写入被 DSH 沙箱拒绝（exit 1、`denied=true`、`enforcement=partial`）；账本 `read` 与 `.super-team/config.json` 写入被守卫拒绝且文件未生成。验证后已停止临时 DSH、删除临时 profile 和工作区，未触碰用户的 desktop profile 或真实项目数据。 白名单复测中真实工具列表仍含 `cua_run_code`（20 项），调用被守卫拒绝；沙箱模式事件仍为一次，cwd 内写入成功、cwd 外写入和账本/控制文件访问被拒绝。
+
+## 23. 统一任务 worktree 隔离（2027-01-01）
+
+**把“只有并行任务才隔离”改成“所有工作步骤都隔离”，并用 DSH 沙箱把账本移出员工可写范围。** 此前串行任务和员工直聊在项目根目录执行，账本也在该 cwd 内；Shell 动态构造路径或硬链接时，文本/路径守卫不是完整边界。现在工作树归属任务分支，所有工作步骤都在 `.super-team/worktrees/<taskId>` 执行，账本留在主工作区。`maxParallelWorkers` 只控制同时运行的任务数，不再决定是否创建 worktree。
+
+- **统一领取**：PM 的 `claim` 和自主员工的 `employeeClaim` 在首次 claim 时为任务从当前主线 HEAD 建分支/worktree；后续步骤、重试和返工复用同一工作树。已集成的任务在交付成功时移除 worktree，分支与提交保留。`useWorktree` 参数与串行共享项目根的回退路径已删除。
+- **前置条件与失败**：任务领取要求项目根是 git 仓库根，且主工作区除 `.super-team` 外没有已跟踪文件的未提交改动；未跟踪文件不阻止创建，也不会被带进 worktree。非 git、已跟踪脏工作区或创建失败返回 `WORKTREE_UNAVAILABLE`，任务保持可领取状态。`_repoState` 使用 `--untracked-files=no`；`_worktreeReadiness` 独立于并发就绪判断。领取在写工作包/保存状态失败时调用 `_discardTaskWorktree` 回滚本次新建的 worktree 与分支；已存在的任务 worktree 若目录丢失会报错而不是继续领取。
+- **集成**：单并发任务也可以不配置 `integrationCommand`；最后一步 `done` 仍提交 worktree、在临时集成 worktree 中合并并 fast-forward 主线，只有配置了命令才运行回归。`maxParallelWorkers > 1` 的设置仍要求 `integrationCommand`。集成仍需主线干净，冲突/变脏/移动保留任务分支并进入 `needs_human`。
+- **员工沙箱**：`worker.js` 的 `agent/created` 监听器根据 cwd 判定：位于 `.super-team/worktrees/` 时 `sandbox/mode` 为 `workspace-write`，直聊席位、项目根和其他非任务 cwd 为 `read-only`。`superteam_employee_work(action="claim")` 成功切到任务 worktree 后再切 `workspace-write`；`complete` 成功后切回项目根并恢复 `read-only`；Host 的租约过期与强制中断也复位 cwd/mode。没有 `workingDirectory.set` 的员工席位在 claim 前直接拒绝，不退回共享根。
+- **测试**：所有使用 claim 的旧测试工作区改为临时 git 仓库；新增/改写测试覆盖单并发仍隔离、自主员工单并发领取、未配置回归命令时自动合并、未跟踪文件不阻止且不进入 worktree、已跟踪脏工作区拒绝、领取失败回滚 worktree/分支，以及 worker 工具 claim 后 cwd/mode 切换、complete 后复位。全量 `npm run check` **259 项**通过；无 schema 变更，需要完整重启 DSH 加载新的 worker 逻辑；没有提交未跟踪的 `pelican-bicycle.svg`。
+- **真实 DSH 运行时验证**：在临时 `DSH_HOME`、`link:` 安装本插件与临时验证插件后启动隔离 DSH Web（CLI 0.4.0-rc.2），用真实 `ctx.agents.create` + `agentPresets.mount('superteam-worker')` 创建员工会话，并通过 `ctx.tools.execute` 调用真实工具。初始 cwd 为项目根、最终模式 `read-only`，`write` 返回 `FS_SANDBOX_DENIED` 且文件未生成；`superteam_employee_work(action="claim")` 后 cwd 切到 `.super-team/worktrees/T0001`、模式 `workspace-write`，worktree 内 `write` 成功；随后向项目根写入被守卫拒绝；配置为空 `integrationCommand` 时 `complete` 仍完成提交/合并并进入 `ready_delivery`，cwd 回项目根、模式恢复 `read-only`，再次写项目根被 DSH 沙箱拒绝，合并后的文件存在于主工作区。验证后已停止临时 DSH 并删除临时 profile 与工作区，未触碰真实项目数据。

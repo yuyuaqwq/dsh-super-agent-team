@@ -28,6 +28,11 @@ async function resolveProjectRoot(ctx, agent, signal) {
   }
 }
 
+function isTaskWorktreeCwd(cwd) {
+  const normalized = String(cwd ?? '').replaceAll('\\', '/').toLowerCase()
+  return normalized.includes('/.super-team/worktrees/')
+}
+
 function objectSchema(properties, required = []) {
   return {
     type: 'object',
@@ -45,11 +50,18 @@ function toolOutput() {
 }
 
 export function apply(ctx) {
+  const setAgentSandboxMode = (agent, mode) => {
+    const session = agent?.session
+    if (!session || typeof session.append !== 'function') return
+    const current = ctx.get?.('sandboxPolicy')?.overrideOf?.(session)
+    if (current === mode) return
+    session.append('sandbox/mode', { mode })
+  }
   const getAgentCwd = agent => {
     try {
-      return agent?.session ? ctx.workingDirectory.get(agent.session) : undefined
+      return agent?.session ? (ctx.workingDirectory.get(agent.session) ?? agent.session.header?.cwd) : undefined
     } catch {
-      return undefined
+      return agent?.session?.header?.cwd
     }
   }
   ctx.effect(() => ctx.tools.guard(createEmployeeGuard({
@@ -60,9 +72,7 @@ export function apply(ctx) {
     const session = agent?.session
     if (!session) return
     if (session.header?.agentPreset !== 'superteam-worker') return
-    const sandboxPolicy = ctx.get?.('sandboxPolicy')
-    if (sandboxPolicy?.overrideOf?.(session) === 'workspace-write') return
-    session.append('sandbox/mode', { mode: 'workspace-write' })
+    setAgentSandboxMode(agent, isTaskWorktreeCwd(getAgentCwd(agent)) ? 'workspace-write' : 'read-only')
   })
 
   const chatTool = {
@@ -169,11 +179,14 @@ export function apply(ctx) {
           throw new TeamError('NOT_EMPLOYEE_CHAT', 'this session is not bound as a direct employee chat; task workers must not use this tool')
         }
         if (input.action === 'claim') {
-          const canSwitch = typeof ctx.workingDirectory.set === 'function'
-          const result = await store.employeeClaim({ employee_uid: binding.employee_uid, sessionId, useWorktree: canSwitch })
-          if (result.worktree_path && canSwitch) {
+          if (typeof ctx.workingDirectory.set !== 'function') {
+            throw new TeamError('WORKTREE_UNAVAILABLE', 'this employee seat cannot enter a task worktree')
+          }
+          const result = await store.employeeClaim({ employee_uid: binding.employee_uid, sessionId })
+          if (result.worktree_path) {
             try {
               await ctx.workingDirectory.set(agent, result.worktree_path, exec.signal)
+              setAgentSandboxMode(agent, 'workspace-write')
             } catch (error) {
               await store.interruptEmployeeWork({
                 employee_uid: binding.employee_uid,
@@ -205,6 +218,7 @@ export function apply(ctx) {
             if (path.resolve(current) !== path.resolve(root)) {
               await ctx.workingDirectory.set(agent, root, exec.signal)
             }
+            setAgentSandboxMode(agent, 'read-only')
           }
           return result
         }

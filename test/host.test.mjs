@@ -7,12 +7,14 @@ import { apply as applyHost } from '../index.js'
 import { TeamStore } from '../src/team-store.mjs'
 import { cloneBuiltinTemplates } from '../src/team-templates.mjs'
 import { readTaskHistory, snapshotLedger } from './storage-helpers.mjs'
+import { initGitRepo } from './git-fixture.mjs'
 
 async function makeHost(t, { preset = 'superteam', presetForSession = null, schedule = null, liveSessions = null, withWorkspaceRegistry = true, subagents = null, sessionQuery = null, sessionProjections = null } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-host-test-'))
   const templateDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-host-templates-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   t.after(() => fs.rm(templateDirectory, { recursive: true, force: true }))
+  initGitRepo(root)
   const templateFile = path.join(templateDirectory, 'templates.json')
 
   const renamed = []

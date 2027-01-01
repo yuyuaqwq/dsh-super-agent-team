@@ -36,7 +36,7 @@
 - **每员工自主唤醒**：员工可单独开启自主唤醒；Host 只在轮到他/她、席位空闲且确有可执行步骤时唤醒它，由它自己 claim/complete 自己有资格的步骤，不创建任务、不改步骤或交付。定时间隔只做冷却/补漏，空闲不调用模型。默认关闭，开启前需要该员工已有直聊席位；持有 pm 岗位的员工不能启用。
 - **版本计划与自主迭代**：用户可一次性授权“按版本队列自主推进”。版本只通过 `ticket_ids` 引用已经存在的真实工单；激活不创建也不复制工单，所有引用工单交付后 Host 自动创建唯一的发版门禁任务，门禁交付后进入待发版，PM 写发版记录并标记已发版，再继续下一版。取消版本只解除引用并取消未完成的 gate，不取消普通工单。默认 `queue_only`（只跑已排版本），可选 `goal_autonomous`（队列空时由 PM 在授权内提出下一版）；支持就绪即发、周更火车、里程碑门禁三套策略，人工审批发版、暂停/恢复、预算上限、看门狗与取消版本。插件内的“已发版”不等于 push/部署；外部动作仍需用户明确批准。详见 [设计稿](docs/ITERATION.md)。
 - **统一工单与类型**：需求、缺陷、任务、调研、杂项、史诗以及项目自定义类型都使用同一种工单实体；`type` 从项目 `ticket_types` 注册表读取，每种类型带一个默认流程和可配置的主题色 `color`（内置 bug 默认 `developer → tester → auditor`，特征/任务跟随项目默认流程；内置类型的默认色分别为 success/error/accent/violet/idle/warn，自定义类型默认 teal）。工单记录流程岗位 `reporter_role` / `assignee_role`，以及员工维度 `reporter_employee_uid` / `assignee_employee_uid` 和与 steps 对齐的 `step_assignees`（指定某步则仅该员工可领取；未指定时同岗位启用员工都可领取）。`co_assignee_roles` 仍保留为额外共同关注岗位（最多 8 个，不改变当前步骤领取资格）。可见的负责人列表同时按岗位和员工展示/筛选。模板会携带自己的工单类型、默认色和默认流程；主 PM 可在面板或通过 `superteam_ticket_types` 管理自定义类型。普通工单（包括被版本引用的）仍可编辑、关闭和重开，只有自动生成的发版门禁工单被版本层锁定。`superteam_task_create/update`、`superteam_ticket` 和员工直聊的 `superteam_employee_chat` / `superteam_ticket_submit` 共同构成工单入口：员工可以以本人 UID 提交需求单或 Bug 单，并在 `activity.assigned_tickets` / `reported_tickets` 中查看名下与提交的工单。
-- **可选并行安全**：默认仍是单 active。用户明确要求后可用 `superteam_team_settings` 开启 2–8 个 active；每个任务独立 git worktree/分支，写范围与测试/审计资源加锁，任务完成时串行合并并跑配置的回归命令，失败自动打回或停下来等你决定。非 git、主工作区不干净或未配置回归命令时自动回退单 active。
+- **任务隔离与可选并行**：所有任务步骤（PM 派发或自主员工领取，无论串行还是并行）都在各自的 git worktree/分支执行，后续步骤与返工复用同一任务工作树。`maxParallelWorkers` 只控制并发数：默认 1 时仍隔离、任务逐个执行；用户明确要求后可用 `superteam_team_settings` 开启 2–8 个 active，并配置串行回归命令。写范围与测试/审计资源加锁，任务最后一步完成时串行合并，失败自动打回或停下来等你决定。非 git 仓库或主工作区有未提交的已跟踪改动时拒绝领取，不再回退到共享项目根。
 
 ---
 
@@ -114,7 +114,7 @@ DSH 中始终只有 `superteam`（PM）和 `superteam-worker`（执行员工）�
 - **员工知道什么**：直聊会话读取该员工自己的 UID、姓名、全部岗位、职责、长期记忆、近期工作记录和未读留言；不会读取主 PM 或其他员工的私有记忆。员工可以跨岗位，但所有步骤都读同一份员工记忆。
 - **模型与旧会话修复**：直聊会话使用员工配置的模型；只有员工模型为空时才继承默认/PM 模型。新建直聊、重置直聊或打开空闲的已有直聊时会把员工模型应用到该会话，不中途切换已有运行会话。直聊绑定如果指向了错误 preset、被归档或丢失，打开时自动新建/改绑并按需归档旧会话。
 - **空闲与忙碌**：员工空闲时可直接聊。若该员工正在执行 PM 派发的 worker 步骤，员工自己的直聊席位仍可查看记录但输入区会被提示/留言替代：可以留言，或经确认「强制拉他开会」。若员工自主席位在跑，直聊输入区会被覆盖，只能留言或强制拉会。留言以 `immediate` 邮件进入统一信箱：员工正在执行时不打断当前步骤，空闲且开启自主唤醒时 Host 会唤醒处理；留言不会自动写入记忆，只有在员工 `ack` 并填写 `memory_note` 时才记下。
-- **强制拉会**：确认后把当前 active 步骤中断为 `needs_human`（记录原因与反馈），取消正在运行的子代理或员工席位，再打开直聊。会后在 PM 指挥台用 `superteam_resume` 重试/暂停。这是硬中断，不会回滚已写文件；并行任务的半截改动留在任务 worktree。
+- **强制拉会**：确认后把当前 active 步骤中断为 `needs_human`（记录原因与反馈），取消正在运行的子代理或员工席位，再打开直聊。会后在 PM 指挥台用 `superteam_resume` 重试/暂停。这是硬中断，不会回滚已写文件；任务 worktree 中的半截改动会保留。
 - **权限边界**：直聊不能领取、完成、交付或修改任务，也不能修改员工/岗位、值班或 PM 绑定。只有用户明确要求时才允许 `superteam_employee_chat(action="remember")` 追加员工记忆，或用 `replace_memory` 写回整理后的全文；两类操作都不改任务账本。
 - **重置上下文 & 整理记忆**：在 PM 指挥台或员工直聊会话的配置面板标题栏点击「重置上下文&整理记忆」并确认。先让对应员工读取完整记忆并写回整理结果，Host 确认写回后才新建空白会话并改绑；旧会话归档保留。员工直聊会新建 `superteam-worker` 会话并自动发【员工直聊开始】；主 PM 员工会新建 `superteam` 会话、迁移 PM 指挥台和原有值班，并自动发【PM 指挥台新会话】。PM 有 active/delivering 任务、会话仍回复、整理超时或未写回时拒绝/中止且不重置。
 - **会话丢失**：员工记忆、记录和直聊绑定在 SQLite 账本里仍在；窗口本身是 DSH 会话，手动删除后重新打开会重建绑定，旧会话归档记录保留。
@@ -139,23 +139,23 @@ DSH 中始终只有 `superteam`（PM）和 `superteam-worker`（执行员工）�
 
 每名员工可单独开启自主工作，默认全部关闭；开启前必须有该员工的直聊绑定（自主唤醒依赖该员工的长期直聊席位），否则拒绝并提示 `EMPLOYEE_CHAT_REQUIRED`。持有 pm 岗位的员工不能启用员工唤醒，PM 长效值班仍用 `superteam_tick`。
 
-- **领取范围**：员工席位收到【员工自主唤醒】后调用 `superteam_employee_work(action="claim")`，只能领取自己有资格领取且未被指派给别人的当前步骤。默认单 active 时遵守全局队列；开启并行后可在容量、写范围和资源锁允许时领取；一次唤醒只做一个步骤，完成后用 `superteam_employee_work(action="complete", expected_revision=...)` 提交真实 summary/evidence。它不能创建任务、改步骤/优先级、修改其他员工、或替 PM 交付。
+- **领取范围**：员工席位收到【员工自主唤醒】后调用 `superteam_employee_work(action="claim")`，只能领取自己有资格领取且未被指派给别人的当前步骤。默认单 active 时遵守全局队列，但仍进入该任务的独立 worktree；开启并行后可在容量、写范围和资源锁允许时领取。一次唤醒只做一个步骤，完成后用 `superteam_employee_work(action="complete", expected_revision=...)` 提交真实 summary/evidence。它不能创建任务、改步骤/优先级、修改其他员工、或替 PM 交付。
 - **PM 与新步骤**：若员工已开启自主唤醒且该步骤只能由该员工执行，PM 的 `superteam_claim` 会返回 `AUTONOMOUS_EMPLOYEE` 并拒绝代领；PM 仍负责建任务、处理 needs_human、最终交付及其他可派发步骤。
 - **唤醒与费用**：Host 每 15 秒扫描工作区（只读状态，不调用模型）；只有员工在线且空闲、有该员工可领取的步骤、通过并行容量/写范围/资源检查时才注入【员工自主唤醒】。事件变化（步骤轮到该员工、席位变闲）立即唤醒；`every_minutes`（5–1440，默认 30）只做重复唤醒冷却/补漏。空闲员工不消耗模型。
 - **当前边界**：Host 只能唤醒已经在线的员工直聊席位；DSH 重启后员工席位未恢复/未打开时不会自动上线，需要先打开一次该直聊。一个员工不能同时领取两个席位步骤；跨岗位员工的两个岗位步骤共用同一份记忆和并发上限。
 
-### 并行安全：worktree、多 active、资源锁与串行集成
+### 任务隔离、并行安全与串行集成
 
-并行能力默认关闭（`maxParallelWorkers=1`，保持原来的单 active 共享工作区流程）。用户在 PM 会话里明确要求并行时，用 `superteam_team_settings(action="set", max_parallel_workers=2..8, integration_command="...")` 开启；设置也可以直接写 `.super-team/config.json` 的 `settings`。
+隔离与并发分开：所有工作步骤都在独立 git worktree 中执行，`maxParallelWorkers` 只决定能同时运行多少任务。默认 `maxParallelWorkers=1` 时任务逐个执行但仍各自隔离；用户在 PM 会话里明确要求并行时，用 `superteam_team_settings(action="set", max_parallel_workers=2..8, integration_command="...")` 开启并行并配置串行回归命令；设置也可以直接写 `.super-team/config.json` 的 `settings`。
 
-- **启用条件**：`maxParallelWorkers > 1` 时必须配置 `integrationCommand`（否则拒绝/回退），项目根目录必须是 git 仓库根目录，且主工作区除 `.super-team` 账本外没有未提交改动。项目不是 git 仓库、主工作区脏、或仍有共享工作区的 active/delivering 任务时，新 claim 自动回退单 active 串行，不会硬开多 worker。
-- **任务隔离**：每个进入并行模式的任务在首次 claim 时从当前主线 HEAD 创建独立分支和 worktree（`.super-team/worktrees/<taskId>`，本地 `.git/info/exclude` 忽略该目录），同一任务后续步骤复用同一个 worktree/分支。PM worker 的 `subagent` 工具自动把子代理 cwd 设为该 worktree；自主岗位席位 claim 后由 worker 工具切换工作目录，完成后切回主工作区。任务步骤只在 worktree 改文件，主工作区在集成前保持干净。
+- **启用条件**：领取任何工作步骤都要求项目根目录是 git 仓库根目录，且主工作区除 `.super-team` 外没有未提交的已跟踪改动；未跟踪文件不妨碍创建 worktree，也不会被带进任务工作树。项目不是 git 仓库、主工作区有已跟踪脏改动或 worktree 创建失败时返回 `WORKTREE_UNAVAILABLE`，不再回退到共享项目根。`maxParallelWorkers > 1` 时还必须配置 `integrationCommand`，否则设置被拒绝；单并发不要求回归命令。
+- **任务隔离**：每个任务在首次 claim 时从当时主线 HEAD 创建独立分支和 worktree（`.super-team/worktrees/<taskId>`，本地 `.git/info/exclude` 忽略该目录），同一任务后续步骤与返工复用同一个 worktree/分支。PM worker 的 `subagent` 工具自动把子代理 cwd 设为该 worktree；自主岗位席位 claim 后由 worker 工具切换工作目录，完成后切回主工作区。任务步骤只在 worktree 改文件，主工作区在集成前保持干净。员工直聊席位不执行任务时是只读的，只有领取任务进入 worktree 后才可写。
 - **多 active**：`settings.maxParallelWorkers` 控制同时 active/delivering 的任务数（1–8，默认 1）；`settings.roleConcurrency` 可按岗位再收紧配额（如 `{"developer":2,"planner":1}`，未写岗位用全局上限）。PM 的 `superteam_claim` 在容量内可领取多个任务；`superteam_status` 的 `parallel` 给出 `effective_max` 和 `running_count`，`ready[].can_claim` 反映当前是否能领取（含依赖/配额/锁检查）。autonomous 岗位席位也走同一容量，且同一个席位不能同时领取两个步骤。
 - **任务依赖**：`superteam_task_create` 可传 `depends_on`（现有任务 id 列表）；依赖任务全部 delivered 前不能 claim。新任务只能依赖已有任务，因此依赖图天然无环；`superteam_status` 的 `ready[]` 带 `depends_on` 与 `dependencies_ready`。
 - **写范围锁**：`superteam_task_create` 的 `write_scopes` 现在是硬锁而不是建议。两个未集成任务的写范围重叠时不能同时 active；没有写范围视为锁整个项目，含通配符/绝对路径/`..` 也保守地视为整项目锁。任务完成后写范围在成功集成后释放；等待重做或待交付的任务继续持有，避免后续任务和它冲突。
 - **资源锁**：`settings.serialRoles`（默认 `tester`、`auditor`）的步骤一次只允许一个 active，避免构建/测试/审计资源并发。任务最后一步完成时若还有另一个 serial 步骤在跑，集成回归会返回 `RESOURCE_LOCKED`，PM 必须保留结果、等它结束后重试 `superteam_complete`。集成回归命令在 Host 串行集成流程中执行；任务自身的普通写步骤可在不同 worktree 并行。
-- **串行集成与回归**：任务最后一步 `done` 时，Host 自动提交该任务 worktree（`git add -A` + commit），在临时集成 worktree 中把任务分支合并到当前主线，再运行 `integrationCommand`（可写完整测试+审计链，超时 `integrationTimeoutMs`，默认 5 分钟）。只有回归通过且主线仍干净时才 fast-forward 主工作区，之后任务才进入 `ready_delivery`；交付流程不变。成功结果写入任务的 `integration`（命令、输出、base_commit、merge_commit）；任务 worktree 记录 `baseCommit`/`finalCommit`，每次步骤历史记录 base commit、claim/dispatch/finish 时间和耗时、实际 model。
-- **失败处理**：回归失败会把主线保持原样、把主线同步进任务分支（若可干净合并），任务自动回到最近 developer 步骤（`status=pending`，同一 worktree/branch）重做；达到 `maxFailures` 后进入 `needs_human`。合并冲突、主工作区变脏/被移动、集成环境错误会进入 `needs_human` 并保留任务分支，不污染主线。PM 不得绕过集成直接交付或手改主分支。
+- **串行集成与回归**：任务最后一步 `done` 时，Host 自动提交该任务 worktree（`git add -A` + commit），在临时集成 worktree 中把任务分支合并到当前主线；配置了 `integrationCommand` 时再运行它（可写完整测试+审计链，超时 `integrationTimeoutMs`，默认 5 分钟），未配置时跳过回归。只有合并完成、回归通过（若配置）且主线仍干净时才 fast-forward 主工作区，之后任务才进入 `ready_delivery`；交付流程不变。成功结果写入任务的 `integration`（命令、输出、base_commit、merge_commit）；任务 worktree 记录 `baseCommit`/`finalCommit`，每次步骤历史记录 base commit、claim/dispatch/finish 时间和耗时、实际 model。
+- **失败处理**：配置了回归命令时，回归失败会把主线保持原样、把主线同步进任务分支（若可干净合并），任务自动回到最近 developer 步骤（`status=pending`，同一 worktree/branch）重做；达到 `maxFailures` 后进入 `needs_human`。合并冲突、主工作区变脏/被移动、集成环境错误会进入 `needs_human` 并保留任务分支，不污染主线。PM 不得绕过集成直接交付或手改主分支。
 - **权限**：`superteam_team_settings` 只在主 PM 会话可用；只有用户明确要求并行时才开启。Host 的自动集成和强制拉会中断仍然只由用户/PM 状态机触发，普通直聊和岗位工具不能改配置或合并分支。
 - **Worker 控制与模型路由**：`superteam_worker_control` 可对运行中的 worker 执行 `status`、`heartbeat`（续租）、`steer`（发收束指令，不取消）、`stop`（中断并转 `needs_human`，保留 worktree/分支）和 `retry`（中断后重新排队同一步骤，计一次失败）。停止/重试会释放 active 容量和 serial 资源；未集成的任务写范围仍由该任务分支持有，避免别的任务写同一区域后产生冲突。任务可用 `model_overrides` 按 role id 或 `step:<index>` 指定更快模型/更低 reasoning；claim、dispatch 和 history 记录实际路由。
 - **资源租约与超时回收**：每次 active claim 写入 `leaseExpiresAt`（`lockLeaseMinutes`，默认 60 分钟）；PM 可用 `superteam_worker_control(action="heartbeat")` 续租。Host 每 15 秒扫描一次；租约过期会由 Host 将任务转 `needs_human`、取消仍存活的 worker/seat、释放 active 容量和 serial 资源，并保留任务分支/工作区现场（未集成的写范围仍由分支持有）。仍存活但卡住的 worker 不会被自动租约回收，PM 用 `stop`/`retry` 处理。
@@ -312,7 +312,7 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 - `.super-team/office.json`：长期 PM 指挥台会话绑定和值班调度信息；
 - `.super-team/ledger.sqlite`：除任务数据外还保存员工（永久 UID、唯一姓名、启用状态）、员工-岗位关系、员工长期记忆及最近 5 个历史版本、直聊绑定、统一信箱、员工文档/文件夹/只读共享和员工会话索引；
 - `.super-team/handoffs/<任务>/`：每次派发的完整上下文和 prompt，保留用于审计；
-- `.super-team/worktrees/<任务>/`：开启并行后该任务的独立 git worktree（主仓库 `.git/info/exclude` 会忽略此目录）；交付成功时自动移除已集成的 worktree，分支和提交仍保留。
+- `.super-team/worktrees/<任务>/`：该任务的独立 git worktree（主仓库 `.git/info/exclude` 会忽略此目录）；所有任务从首次 claim 起就在这里工作。交付成功时自动移除已集成的 worktree，分支和提交仍保留。
 
 完整设计见 [docs/STORAGE.md](docs/STORAGE.md)。
 
@@ -380,7 +380,7 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 - `defaultSteps` 决定 PM 不传 `steps` 时的默认流程；不认识的岗位会被忽略。
 - `maxFailures` 是同一任务连续失败多少次后升级给你，默认 3。
 - `memoryWarnChars` 超过后，PM 的团队状态会提醒压缩记忆；`memoryExcerptChars` 和 `pmMemoryExcerptChars` 分别控制员工工作包和按需返回的 PM 记忆 excerpt，默认 1600/1200 字符。员工 excerpt 配置上限为 5000 字符，PM excerpt 上限为 12000 字符。目标、验收、约束和员工职责完整保留，工作包长度随这些要求增长；辅助摘录共享 10000 字符预算，全文保存在本次派发的 handoff 文件中，供执行前按需读取。
-- `maxParallelWorkers` 默认 1（单 active）；设为 2–8 才启用并行任务 worktree。`integrationCommand` 是并行任务最后一步后必须串行执行的回归/审计命令（如 `npm test && python audit.py`），未配置时不能启用并行；`integrationTimeoutMs` 默认 300000，范围 1000–3600000。`serialRoles` 默认 `["tester","auditor"]`，这些岗位的步骤互斥执行。`roleConcurrency` 可按岗位设置 active 配额（如 `{"developer":2,"planner":1}`），未写岗位使用全局上限。`lockLeaseMinutes` 默认 60，控制 active worker 的租约时长。
+- `maxParallelWorkers` 默认 1（单 active），只控制同时运行的任务数；无论取值多少，所有任务都使用独立 worktree。设为 2–8 时要求配置 `integrationCommand`，它是任务最后一步后串行执行的回归/审计命令（如 `npm test && python audit.py`）；单并发可以不配置，此时集成只做提交与合并。`integrationTimeoutMs` 默认 300000，范围 1000–3600000。`serialRoles` 默认 `["tester","auditor"]`，这些岗位的步骤互斥执行。`roleConcurrency` 可按岗位设置 active 配额（如 `{"developer":2,"planner":1}`），未写岗位使用全局上限。`lockLeaseMinutes` 默认 60，控制 active worker 的租约时长。
 
 **不要手改 `.super-team/ledger.sqlite` 或 `BOARD.md`**：状态变化要经过 `superteam_*` 工具。迁移长期指挥台会话属于特殊情况，见下面的 `superteam_adopt_session`。
 
@@ -395,10 +395,10 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 | `superteam_status` | 读取团队状态（首次调用会绑定当前会话为项目主 PM 并初始化账本）；含多个 active、`parallel` 就绪信息、任务 `write_scopes/worktree/integration` 与 `ready[].can_claim` |
 | `superteam_task_create` | 在统一工单账本创建工单（需求/缺陷/任务等由 `type` 区分）；不传 `steps` 时使用该类型默认流程；支持 `reporter_role`（默认 pm）、`reporter_employee_uid`（提交员工，默认主 PM）、`assignee_roles`（额外共同关注岗位，最多 8 位可执行岗位）、`step_assignees`（与 `steps` 对齐的员工 UID 或 null，指定某步由谁执行）、`severity`、`labels`、`parent_id`、`relations`、`custom_fields`、`write_scopes`、`depends_on`、`model_overrides`（role id 或 `step:<index>`）；初始 `assignee_role` 是流程第一个岗位，具体负责员工为 `assignee_employee_uid` |
 | `superteam_task_update` | 带 `expected_revision` 修改 pending/needs_human 工单的目标、验收、类型、报告人、报告员工、负责员工、步骤员工指派、优先级、写范围、依赖、模型覆盖、预算等；版本引用的普通工单仍可编辑，只有发版门禁工单被锁定；`steps` 只允许在未开始的全新 pending 工单上改，依赖必须无环 |
-| `superteam_claim` | 领取一个工作步骤，要求任务当前 `expected_revision`；返回 token、revision、完整工作包、具体 `employee_uid` 与并行时的 `worktree_path/branch`；或领取待交付任务。员工解析顺序：显式 `employee_uid` → 步骤指定的 `step_assignees` → 同岗位第一个未开启自主唤醒的启用员工。并行受 `maxParallelWorkers`、写范围锁、串行资源锁限制 |
+| `superteam_claim` | 领取一个工作步骤，要求任务当前 `expected_revision`；返回 token、revision、完整工作包、具体 `employee_uid` 与该任务的 `worktree_path/branch`；或领取待交付任务。员工解析顺序：显式 `employee_uid` → 步骤指定的 `step_assignees` → 同岗位第一个未开启自主唤醒的启用员工。容量受 `maxParallelWorkers`、写范围锁、串行资源锁限制 |
 | `subagent` | 按 worker 名启动当前 active claim 的员工，自动读取保存的完整工作包并套用该员工的模型，防止重复启动 |
 | `superteam_worker_control` | 查看/控制一个 active worker：`status`、`steer` 收束指令、`stop` 中断并转 `needs_human`、`retry` 中断后重排队；heartbeat/stop/retry 需要 `expected_revision`，保留 worktree/分支现场 |
-| `superteam_complete` | 回报步骤结果：`done`、`changes`、`retry`、`blocked`；需要 claim token 与 `expected_revision`，并保存证据与执行员工的记忆；最后一步 `done` 时自动提交/合并 worktree 并跑 `integrationCommand`，失败会返回自动打回或 `needs_human` |
+| `superteam_complete` | 回报步骤结果：`done`、`changes`、`retry`、`blocked`；需要 claim token 与 `expected_revision`，并保存证据与执行员工的记忆；最后一步 `done` 时自动提交/合并 worktree，配置了 `integrationCommand` 时再跑回归，失败会返回自动打回或 `needs_human` |
 | `superteam_deliver` | 保存最终交付报告并标记任务完成；需要 delivery token 与 `expected_revision`，可同时写一条 PM 长期记忆 |
 | `superteam_escalate` | 将任务标记为需要你决定，记录问题与选项 |
 | `superteam_resume` | 记录你的回答并让任务继续 |
@@ -408,7 +408,7 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 | `superteam_tools` | 统一工具入口：`list` 返回已授权工具（含 kind）；`describe` 返回 kind、说明、输入 schema 与脚本契约或步骤模板；`call` 统一执行脚本或流水线并返回有界摘要、`data`、`artifacts`、`run_id`（流水线另含每步 run id）；`propose` 提交草稿（script 用 `source`/`entry_path`，pipeline 用 `steps` 数组）。草稿不可调用；发布、启停、删除草稿和授权只能在主 PM 面板由用户完成 |
 | `superteam_mailbox` | 检查和处理统一员工信箱：`list` 返回未读 / 待确认计数与最近 50 封；`read` 查看一封并标记已读；`ack` 标记已处理，只有传入 `memory_note` 才追加本人记忆。直聊 / 自主席位用绑定身份，任务 worker 带 `claim_token` |
 | `superteam_documents` | 管理员工自己的文档与文件夹：`list` 浏览当前文件夹或 `scope="shared"` 查看共享给我的文档；`read` 分页读取正文（共享只读）；`create` / `update` / `delete` 维护文档；`share` 设置只读共享员工；`folder_create` / `folder_update` / `folder_delete` 管理最多 5 层的文件夹 |
-| `superteam_team_settings` | 查看/修改并行与集成设置（`get` / `set`：`max_parallel_workers`、`integration_command`、`integration_timeout_ms`、`serial_roles`）；仅用户明确要求并行时开启 |
+| `superteam_team_settings` | 查看/修改并发与集成设置（`get` / `set`：`max_parallel_workers`、`integration_command`、`integration_timeout_ms`、`serial_roles`）；不影响任务是否隔离，只影响并发与回归；仅用户明确要求并行时提高并发 |
 | `superteam_team_template` | 查看、预览、套用团队模板（`list` / `preview` / `apply`），或在明确要求下把当前团队另存为模板（`save_current`） |
 | `superteam_tick` | 管理这个项目的后台值班：`ensure` 创建/更新/恢复、`status` 查看、`pause` 暂停、`disable` 取消 |
 | `superteam_autonomy` | 管理项目自主迭代授权：`status` / `enable` / `configure` / `pause` / `resume` / `disable` / `acknowledge`；`enable` 会确保唯一值班；`enable/configure/resume/disable` 仅在用户明确要求时调用 |
@@ -468,7 +468,7 @@ node scripts/seed-example-tools.mjs <project-root>
 
 - 自动创建 `.super-team/`，把主 PM 会话记录在 `office.json`，并在首次绑定时将 DSH 会话标题设为 `PM · 项目名`；
 - 拒绝在非主 PM 会话里修改团队账本；只有明确确认后才允许迁移指挥台；
-- 任务状态机、证据、失败预算、默认单活跃约束；并行开启后每任务独立 worktree/分支、写范围锁、串行检查资源和串行集成回归；
+- 任务状态机、证据、失败预算、默认单活跃约束；每个任务独立 worktree/分支、写范围锁、串行检查资源和串行集成回归；并发数只控制同时运行的任务数；
 - `superteam_tick` 只操作绑定到当前主 PM 会话的那一条值班调度；
 - 员工 worker 没有 PM 的 `superteam_*` 管理工具、定时任务和子代理派生工具；只注册员工侧 `superteam_employee_chat` / `work` / `ticket_submit` / `tools` / `mailbox` / `documents`，并在预设 scope 注册账本访问守卫；
 - PM 的步骤限制为当前项目账本、主 PM 会话、`maxParallelWorkers` 容量和任务写范围/资源锁；
@@ -476,9 +476,9 @@ node scripts/seed-example-tools.mjs <project-root>
 
 **当前版本不会强制做的事**
 
-- 工具守卫在工具层强制：PM 和员工预设都拒绝文件工具直接访问 `ledger.sqlite*`；员工预设还会在 agent 创建/恢复时把会话 `sandbox/mode` 设为 `workspace-write`，文件与 Shell 写入只能落在该员工当前会话 cwd 内（DSH 工作区限制，可能额外允许平台临时目录），文件工具写 cwd 外和 Shell `workdir` 指向 cwd 外都会被守卫拒绝。员工还拒绝 `.super-team` 控制文件（只允许读 `handoffs` 和当前 worktree、写当前 worktree）以及包含 `.super-team` 或 `ledger.sqlite` 的 Shell 命令；PM 仍可管理 `config.json` 等非账本配置。读取在 `workspace-write` 下仍可跨 cwd，但账本与 `.super-team` 控制文件被守卫拒绝。Shell 文本检查是补充护栏，不是完整 OS 隔离；并行任务各自 worktree，串行任务和员工直聊使用项目根目录作为 cwd。 员工工具采用显式白名单，未列出的工具默认拒绝：DSH 基座注入的 `cua_run_code` 仍可能出现在员工可见工具列表中，但调用时会返回员工工具不可用。`superteam_tools` 只执行用户审核发布的共享工具，仍按 Host 权限运行，是设计内的跨目录出口。
-- 插件限制了同一项目的主 PM 会话和 active 上限，但无法阻止你在别的会话或外部工具中同时改同一个仓库；并行模式下主工作区必须在开始前保持干净，外部并发修改会导致集成失败而不是被自动覆盖。
-- 并行任务完成时插件会自动提交该任务 worktree 并本地合并到主线（并运行配置的回归命令）；它不会 push、部署、发布、发消息、删除生产数据、付费或改密钥；按 PM 规则，这些需要你明确确认。
+- 工具守卫在工具层强制：PM 和员工预设都拒绝文件工具直接访问 `ledger.sqlite*`；员工预设会在 agent 创建/恢复时检查会话 cwd：cwd 是任务 worktree 时 `sandbox/mode` 为 `workspace-write`，直聊席位、项目根目录及其他非任务 cwd 一律 `read-only`。员工领取任务后切换 cwd 到任务 worktree 并切到 `workspace-write`；完成、租约过期或强制中断后切回项目根目录并恢复 `read-only`。文件与 Shell 写入只能落在该员工当前会话 cwd 内（DSH 工作区限制，可能额外允许平台临时目录），文件工具写 cwd 外和 Shell `workdir` 指向 cwd 外都会被守卫拒绝。员工还拒绝 `.super-team` 控制文件（只允许读 `handoffs` 和当前 worktree、写当前 worktree）以及包含 `.super-team` 或 `ledger.sqlite` 的 Shell 命令；PM 仍可管理 `config.json` 等非账本配置。读取在 `workspace-write` 下仍可跨 cwd，但账本与 `.super-team` 控制文件被守卫拒绝。Shell 文本检查是补充护栏，不是完整 OS 隔离；所有任务在各自 worktree 中工作，账本留在主工作区，非 git 项目或已跟踪脏工作区不能领取任务。员工工具采用显式白名单，未列出的工具默认拒绝：DSH 基座注入的 `cua_run_code` 仍可能出现在员工可见工具列表中，但调用时会返回员工工具不可用。`superteam_tools` 只执行用户审核发布的共享工具，仍按 Host 权限运行，是设计内的跨目录出口。
+- 插件限制了同一项目的主 PM 会话和 active 上限，但无法阻止你在别的会话或外部工具中同时改同一个仓库；任务开始前主工作区必须没有未提交的已跟踪改动，外部并发修改会影响集成，集成前主工作区变脏会失败而不是被自动覆盖。
+- 任务最后一步完成时插件会自动提交该任务 worktree 并本地合并到主线（配置了回归命令时再运行）；它不会 push、部署、发布、发消息、删除生产数据、付费或改密钥；按 PM 规则，这些需要你明确确认。
 - 仍未实现：`max_steps` 硬性截断和风险分级流程模板。这些在 mygame 的优化需求单中属于后续 P1/P2。
 - 后台值班依赖 DSH 进程运行；DSH 不在运行时不会触发。
 - 没有独立的 Web 仪表盘：左侧全局「超级团队」页是跨项目的只读总览，所有写操作仍只在项目主 PM 会话的配置面板里完成；看板仍是 `.super-team/BOARD.md`。
@@ -520,7 +520,7 @@ node scripts/seed-example-tools.mjs <project-root>
 https://github.com/yuyuaqwq/dsh-super-agent-team
 ```
 
-发布前运行检查。截至 2027-01-01 共 **255 项测试全部通过**，覆盖账本与状态机、自主迭代与版本队列（版本引用真实工单）、统一工单类型注册表与模板默认类型、类型与字段选项配色、默认色持久化、报告人/负责人流转与多负责人、员工提交工单工具、新员工入职信（首次领活 ack 与资源入口）、员工文档系统（员工归属、五层文件夹、分页读取、只读分享、共享/更新信箱通知、目录树浏览、树内标题直达正文、Markdown 渲染、文档信息与正文分层、员工账本守卫与工作区写限制、面板与 Host 权限）、统一工具（脚本/流水线统一 kind、嵌套、步骤传参、版本固定、草稿/发布/启停/授权/身份解析、执行契约、示例与面板）、版本工作台与工单卡片视觉结构、工单与版本折叠展开、插件 YAML 配置缩进保护、工单字段/自定义字段/评论/关闭重开、任务详情与保存视图/自定义字段筛选/跨项目共享视图、版本页与全局页跳转、工单页布局与视觉结构、Host RPC 与面板操作（含页签快速计数与只读信箱查看）、长期值班、模板、直聊与会议、统一员工信箱与上线闸门、员工信箱查看（含展开全文与附加数据）、员工自主唤醒、任务存储与迁移，以及真实临时 git 仓库上的并行/集成/模型覆盖/预算/租约测试；更细的旧分项见下方历史验证记录：
+发布前运行检查。截至 2027-01-01 共 **259 项测试全部通过**，覆盖账本与状态机、自主迭代与版本队列（版本引用真实工单）、统一工单类型注册表与模板默认类型、类型与字段选项配色、默认色持久化、报告人/负责人流转与多负责人、员工提交工单工具、新员工入职信（首次领活 ack 与资源入口）、员工文档系统（员工归属、五层文件夹、分页读取、只读分享、共享/更新信箱通知、目录树浏览、树内标题直达正文、Markdown 渲染、文档信息与正文分层、员工账本守卫与工作区写限制、面板与 Host 权限）、统一工具（脚本/流水线统一 kind、嵌套、步骤传参、版本固定、草稿/发布/启停/授权/身份解析、执行契约、示例与面板）、版本工作台与工单卡片视觉结构、工单与版本折叠展开、插件 YAML 配置缩进保护、工单字段/自定义字段/评论/关闭重开、任务详情与保存视图/自定义字段筛选/跨项目共享视图、版本页与全局页跳转、工单页布局与视觉结构、Host RPC 与面板操作（含页签快速计数与只读信箱查看）、长期值班、模板、直聊与会议、统一员工信箱与上线闸门、员工信箱查看（含展开全文与附加数据）、员工自主唤醒、任务存储与迁移，以及真实临时 git 仓库上的统一任务 worktree/单并发隔离/自主领取/空回归命令/未跟踪与脏工作区/失败回滚/并行集成/模型覆盖/预算/租约测试；更细的旧分项见下方历史验证记录：
 
 ```bash
 npm run check
@@ -623,5 +623,7 @@ git push
 - 文档信息与正文分层（2027-01-01）：文档阅读态拆成上下两个独立框：上方紧凑的信息框保留面包屑、标题、ID/版本、操作按钮、所有者、文件夹、共享与修改时间；下方是独占右栏宽度的 `.st-md` Markdown 阅读面板，不再嵌套在信息卡片内。移除 560px 内部高度上限，改由面板整体滚动；正文 14px / 1.8 行高，代码块和表格更宽松；文档树最大宽度从 270px 收窄到 240px，右侧阅读区更宽。扩展客户端文档断言，全量 **249 项**通过；无 schema 变更，需要完整重启 DSH。
 
 - 员工账本守卫与工作区写限制（2027-01-01）：PM 与员工预设都通过 `ctx.tools.guard` 拒绝文件工具访问 `ledger.sqlite*`；员工会话在创建/恢复时把 `sandbox/mode` 强制为 `workspace-write`，并用守卫要求文件工具写路径和 Shell `workdir` 都在当前会话 cwd 内；员工还拒绝 `.super-team` 控制文件、其他 worktree、handoffs/自身 worktree 之外的团队文件，以及包含 `.super-team`/`ledger.sqlite` 的 Shell 命令，只放行 handoffs 与当前 worktree。PM 仍可改 `config.json` 等非账本配置。读取在 workspace-write 下仍可跨 cwd，但账本与控制文件被守卫拒绝。并行任务各自 worktree；串行任务/员工直聊当前共用项目根目录 cwd。新增 6 项守卫测试（含 sandbox 模式事件断言）；全量 **255 项**通过；无 schema 变更，需完整重启 DSH。 已在隔离 DSH 运行时中用真实 `superteam-worker` agent 验证：`workspace-write` 生效、cwd 内文件/Shell 写入成功，cwd 外写入与账本/控制文件访问被拒绝；临时 profile 和工作区随后已清理。 员工工具已改为白名单，`cua_run_code` 等未列入工具调用默认拒绝（DSH 基座仍可能使其出现在工具列表）；隔离 DSH 真机复测确认 `cua_run_code` 调用被拒。
+
+- 统一任务工作区隔离（2027-01-01）：所有工作步骤——PM 派发的串行/并行任务以及自主员工席位的 claim——统一在任务自己的 git worktree（`.super-team/worktrees/<taskId>`）执行，后续步骤与返工复用同一工作树；`maxParallelWorkers` 只控制同时运行的任务数，默认 1 时仍隔离。非 git 仓库、主工作区有未提交的已跟踪改动或 worktree 创建失败时返回 `WORKTREE_UNAVAILABLE`，不再回退共享项目根；未跟踪文件不妨碍创建，也不会进入任务工作树。单并发时 `integrationCommand` 可省略，最后一步完成仍自动提交并合并，配置了命令才跑回归；`maxParallelWorkers > 1` 仍要求回归命令。员工 agent 创建/恢复时按 cwd 设沙箱：任务 worktree 为 `workspace-write`，直聊/项目根/其他 cwd 为 `read-only`；自主席位 claim 后进入 worktree 并切可写，complete、租约过期、强制中断后回项目根并恢复只读。领取在写工作包失败时回滚新建的 worktree 与分支。新增/改写真实 git 测试覆盖串行隔离、自主单并发领取、空回归命令、未跟踪文件、已跟踪脏工作区、领取回滚，以及 worker 工具切换 cwd/模式；全量 **259 项**通过；无 schema 变更，需完整重启 DSH。隔离 DSH 运行时复测确认：直聊根目录写入被 `read-only` 沙箱拒绝；claim 切到 worktree 并变为 `workspace-write` 后可写；空回归命令完成集成后切回根并恢复 `read-only`，再次写入被拒。
 
 更详细的设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。

@@ -26,7 +26,7 @@
   handoffs/Txxxx/                每次派发的完整上下文和 prompt
   deliveries/Txxxx.md            最终交付报告
   meetings/<meeting-id>.md       多员工会议原始发言
-  worktrees/Txxxx/               并行任务 git worktree
+worktrees/Txxxx/               每个任务工作步骤使用的 git worktree
   tasks/Txxxx/artifacts/         任务产物（集成日志等；任务元数据在 SQLite）
   versions/Vxxxx/release.md      版本发布记录（版本元数据在 SQLite）
   archive/

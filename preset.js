@@ -628,7 +628,7 @@ export function apply(ctx, options = {}) {
         write_scopes: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Workspace-relative paths the task may touch. In parallel mode these are hard write locks: overlapping scopes cannot be active at the same time, empty scopes lock the whole project, and wildcards are treated conservatively as whole-project locks.',
+          description: 'Workspace-relative paths the task may touch. These are hard write locks while the task is active: overlapping scopes cannot be active at the same time, empty scopes lock the whole project, and wildcards are treated conservatively as whole-project locks.',
         },
         depends_on: {
           type: 'array',
@@ -702,7 +702,7 @@ export function apply(ctx, options = {}) {
         write_scopes: {
           type: 'array',
           items: { type: 'string' },
-          description: 'New workspace-relative write scopes; these become hard locks in parallel mode.',
+          description: 'New workspace-relative write scopes; these become hard locks for active tasks.',
         },
         depends_on: {
           type: 'array',
@@ -743,7 +743,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_claim',
-      description: 'Claim the next ready work step of a task before dispatching exactly one worker. Requires expected_revision from the task status entry. The claim resolves one concrete employee: pass employee_uid, or the step employee assignment is used, or the first enabled non-autonomous employee holding that role is chosen. The worker receives that employee identity, charter, model and private memory; an autonomous employee is refused and must claim through its own seat. With the default maxParallelWorkers=1 only one task can be active; parallel mode requires a clean git root and integration command, then creates isolated task worktrees. For a ready-delivery task the primary PM employee delivers; do not spawn a worker for that kind.',
+      description: 'Claim the next ready work step of a task before dispatching exactly one worker. Requires expected_revision from the task status entry. The claim resolves one concrete employee: pass employee_uid, or the step employee assignment is used, or the first enabled non-autonomous employee holding that role is chosen. The worker receives that employee identity, charter, model and private memory; an autonomous employee is refused and must claim through its own seat. Every work claim requires the workspace to be a clean git repository root (tracked files outside .super-team) and creates or reuses this task\'s isolated worktree and branch; maxParallelWorkers=1 still isolates tasks but allows only one active task. Parallel mode (>1) additionally requires integration_command. For a ready-delivery task the primary PM employee delivers; do not spawn a worker for that kind.',
       parameters: objectSchema({
         task_id: stringParam('Task id returned by superteam_status or superteam_task_create.'),
         employee_uid: employeeUidParam,
@@ -753,7 +753,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_complete',
-      description: 'Record the result of the currently claimed work step. Requires the claim token and expected_revision returned by claim. outcome=done advances the flow; changes sends review feedback back to the most recent developer step (or the previous step); retry retries the same step; blocked turns the step into a user decision. On the final done step of an isolated task, the Host commits the task worktree, merges it serially into the main line, runs the configured integration regression command, and only then makes the task ready for delivery; if another serial tester/auditor step is active, complete returns RESOURCE_LOCKED and must be retried after it finishes without discarding the worker result. An integration failure returns status pending (automatic rework on the same branch) or needs_human for conflicts/environment failures. The history entry records both the employee UID and the role. Pass MEMORY as memory_note to append to the claiming employee\'s private memory. Call superteam_status afterwards when queue details or new ready work are needed.',
+      description: 'Record the result of the currently claimed work step. Requires the claim token and expected_revision returned by claim. outcome=done advances the flow; changes sends review feedback back to the most recent developer step (or the previous step); retry retries the same step; blocked turns the step into a user decision. On the final done step, the Host commits the task worktree, merges it serially into the main line, runs integration_command when configured, and only then makes the task ready for delivery; if another serial tester/auditor step is active, complete returns RESOURCE_LOCKED and must be retried after it finishes without discarding the worker result. An integration failure returns status pending (automatic rework on the same branch) or needs_human for conflicts/environment failures. The history entry records both the employee UID and the role. Pass MEMORY as memory_note to append to the claiming employee\'s private memory. Call superteam_status afterwards when queue details or new ready work are needed.',
       parameters: objectSchema({
         task_id: stringParam('Task id.'),
         token: stringParam('Claim token returned by superteam_claim.'),
@@ -906,10 +906,10 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_team_settings',
-      description: 'Inspect or change project-wide team execution settings, especially parallel safety. Use get to inspect. Use set only when the user explicitly asks for parallel workers / faster throughput. max_parallel_workers > 1 requires a non-empty integration_command and a clean git project whose root is the workspace; the Host creates one worktree and branch per task, enforces write scopes and serial tester/auditor resources, then merges each finished task serially into the main line and runs integration_command as the regression gate before delivery. Without these conditions new claims fall back to the original single-active shared-workspace flow. Never enable parallel mode on your own initiative.',
+      description: 'Inspect or change project-wide team execution settings, especially concurrency and integration. Use get to inspect. Use set only when the user explicitly asks for parallel workers / faster throughput. Task isolation is always on: every work claim requires a clean git project whose root is the workspace and creates or reuses that task\'s worktree and branch. maxParallelWorkers only caps how many tasks run at once; max_parallel_workers > 1 requires a non-empty integration_command. The Host enforces write scopes and serial tester/auditor resources, merges each finished task serially into the main line, and runs integration_command as the regression gate when configured. A single active task can integrate without integration_command. Without the git/worktree conditions new claims fail with WORKTREE_UNAVAILABLE instead of using the shared project root. Never raise concurrency on your own initiative.',
       parameters: objectSchema({
         action: { type: 'string', enum: ['get', 'set'], description: 'get = read current settings and whether parallel mode is currently usable; set = update the supplied settings.' },
-        max_parallel_workers: { type: 'integer', minimum: 1, maximum: 8, description: 'For action=set: maximum active/delivering tasks (1 keeps the original single-active mode; >1 enables isolated parallel tasks when the repo and integration command are ready).' },
+        max_parallel_workers: { type: 'integer', minimum: 1, maximum: 8, description: 'For action=set: maximum active/delivering tasks. 1 still isolates every task in its own worktree but runs one at a time; >1 allows concurrent isolated tasks when the repo and integration command are ready.' },
         integration_command: { type: 'string', description: 'For action=set: shell regression command run serially in a temporary integration worktree after merging a task branch and before delivery. Required when max_parallel_workers > 1. Example: npm test.' },
         integration_timeout_ms: { type: 'integer', minimum: 1000, maximum: 3600000, description: 'For action=set: regression command timeout in milliseconds (default 300000).' },
         lock_lease_minutes: { type: 'integer', minimum: 1, maximum: 1440, description: 'For action=set: minutes before an active worker lease expires without a heartbeat. The Host watchdog expires overdue leases into needs_human (releasing active/serial resources while preserving the task branch); default 60. PM can renew with superteam_worker_control(action="heartbeat").' },

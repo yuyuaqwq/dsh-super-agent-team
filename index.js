@@ -1433,6 +1433,7 @@ export async function runEmployeeWakeScan(ctx, wakeState = new Map(), now = Date
             } catch {
               // The lease is still reclaimed; a stale seat cwd can be reset by the next direct chat.
             }
+            if (typeof target.session?.append === 'function') target.session.append('sandbox/mode', { mode: 'read-only' })
           }
         }
         expiredLeases.push(expired)
@@ -2184,6 +2185,7 @@ export function apply(ctx, options = {}) {
             } catch {
               // The seat can still open the direct chat; its cwd may need one manual reset.
             }
+            if (typeof seat.session?.append === 'function') seat.session.append('sandbox/mode', { mode: 'read-only' })
           }
         }
         return success({ ...interrupted, cancellation, workspace_id: workspaceId ?? null })

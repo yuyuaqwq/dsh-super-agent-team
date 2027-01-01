@@ -5,10 +5,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { TeamError, TeamStore, createDefaultConfig, TEAM_DIR } from '../src/team-store.mjs'
 import { readEmployees, readEventsText, readTaskHistory, readTaskLedgerText, snapshotLedger, writeTaskHistory } from './storage-helpers.mjs'
+import { initGitRepo } from './git-fixture.mjs'
 
 async function makeStore(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-test-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
   return { root, store: new TeamStore(root) }
 }
 
