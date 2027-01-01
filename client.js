@@ -7283,11 +7283,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                             title: t('ticketOpen'),
                             onClick: () => setTicketTaskId(ticket.ticket_id),
                           }, ticket.ticket_id),
+                          ticketTypeTag(ticket.type, t, ticketTypeDefinitions),
                           h('span', { className: 'st-version-ticket-title' }, ticket.title ?? '-')),
                         h('div', { className: 'st-version-ticket-tags' },
-                          h('span', {
-                            className: `st-tone-pill st-tone-pill--${ticketTypeTone(ticket.type, ticketTypeDefinitions)}`,
-                          }, ticketTypeText(ticket.type, t, ticketTypeDefinitions)),
                           h('span', {
                             className: `st-version-priority-pill st-version-priority-pill--${priority}`,
                             'aria-label': `${t('versionTicketColumnPriority')}: ${priorityLabel(priority)}`,

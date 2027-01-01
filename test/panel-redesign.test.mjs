@@ -95,6 +95,8 @@ test('version tab is a ticket-reference workbench with ticket picker and pending
   assert.match(body, /versionSummaries\.flatMap\(\(version, index\) => \{[\s\S]*?return versionDetailCard && version\.id === selectedVersionId && versionExpanded[\s\S]*?\[row, versionDetailCard\][\s\S]*?: \[row\]/)
   assert.doesNotMatch(body, /items\.push\(h\('section', \{ key: 'version-detail'/)
   assert.match(body, /const ticketRows = ticketsOfVersion\.map\(ticket => \{/)
+  assert.match(body, /ticketTypeTag\(ticket\.type, t, ticketTypeDefinitions\),\s*\n\s*h\('span', \{ className: 'st-version-ticket-title'/)
+  assert.doesNotMatch(body, /st-version-ticket-tags[\s\S]{0,300}ticketTypeTone\(ticket\.type/)
   assert.match(body, /assigneeRoles\.map\(roleId => h\('span', \{[\s\S]*?\}, displayName\(roleId\)\)\)/)
   assert.match(body, /ticketAssigneeRoles\(task\)\.map\(displayName\)\.join\(' \/ '\)/)
   assert.match(body, /versionTicketRemoveConfirmTitle/)
