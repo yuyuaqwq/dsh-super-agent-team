@@ -52,7 +52,7 @@
 - **交付/协作**：`feedback`、`decisions`、`createdBy`（员工 UID）、`deliveredAt`、`deliveryPath`、`worktree`、`integration`。
 - **历史**：`task_history` 按 seq 追加，每条记录 `role`、`employee_uid`、`employee_name`、outcome、summary、evidence、risks、worker/seat 会话、模型与指标。worker 的 MEMORY 通过 memory_note 写给领取该步骤的员工。
 
-正常推进：claim 当前步骤 → worker/员工席位完成 → done 前进；changes 退回评审目标；retry 同步骤重试；blocked 进入 needs_human；最后一步 done 后做 worktree 集成，再进入 ready_delivery；PM 领取交付包并 deliver。所有工作步骤（串行、并行、自主员工领取）都先在 git 仓库的任务 worktree/分支中执行，同一任务后续步骤与返工复用该 worktree；`maxParallelWorkers` 只控制同时 active/delivering 的任务数，不改隔离。串行/并行沿用单活/多活、写范围锁、serial roles 和集成回归规则；`integrationCommand` 在单活时可选，`maxParallelWorkers > 1` 时必填。`state.roleConcurrency` 仍按岗位限制当前 active 步骤数。
+正常推进：claim 当前步骤 → worker/员工席位完成 → done 前进；changes 退回评审目标；retry 同步骤重试；blocked 进入 needs_human；最后一步 done 后做 worktree 集成，再进入 ready_delivery；PM 领取交付包并 deliver。所有工作步骤（串行、并行、自主员工领取）都先在 git 仓库的任务 worktree/分支中执行，同一任务后续步骤与返工复用该 worktree；`maxParallelWorkers` 只控制同时 active/delivering 的任务数，不改隔离。串行/并行沿用单活/多活、写范围锁、serial roles 和集成回归规则；`integrationCommand` 在单活时可选，`maxParallelWorkers > 1` 时必填。`state.roleConcurrency` 仍按岗位限制当前 active 步骤数。主 PM 可通过 `superteam_worktrees` 查看任务 worktree 的目录/脏改动/集成/清理状态，并按任务 revision 回收目录；清理拒绝 active/delivering，脏工作树必须显式归档到任务分支或丢弃，分支与提交始终保留，非终态任务下次 claim 会从分支恢复 worktree。
 
 ## 4. 员工层
 
@@ -145,13 +145,14 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 - **账本访问守卫与员工工作区。** PM 与 worker 预设在 `apply` 时注册 `ctx.tools.guard`：文件、搜索与补丁工具按解析后的真实路径拒绝访问 `ledger.sqlite*`；PM 仍可读写 `config.json` 等非账本配置。worker 在 `agent/created`（含恢复）时按 cwd 决定沙箱：cwd 位于任务 worktree 时为 `workspace-write`，直聊席位、项目根和其他非任务 cwd 为 `read-only`；文件工具写路径和 Shell `workdir` 必须位于该会话 cwd 内；worker 还拒绝 `.super-team` 控制文件（只允许读 `handoffs` 和当前 worktree、写当前 worktree）以及包含 `.super-team` 或 `ledger.sqlite` 的 Shell 命令。自主席位 claim 后进入任务 worktree 并切到 `workspace-write`，complete/租约过期/强制中断后回项目根并恢复 `read-only`；PM worker 启动时 cwd 直接设为任务 worktree。所有任务（包括串行和自主领取）因此都在独立 worktree，账本与 `.super-team` 留在主工作区，不在员工 cwd 内。DSH `workspace-write` 限制文件与进程写（可能允许平台临时目录），读取仍可跨 cwd，但账本与控制文件被守卫拒绝。Shell 文本检查是护栏；真正 OS 隔离仍需独立账户、容器或独立数据库服务。 员工工具另有显式白名单，未列出的工具默认拒绝；DSH 基座注入的 `cua_run_code` 仍可能在可见列表中出现，但调用会被拒绝。`superteam_tools` 执行用户审核发布的共享工具（Host 权限），是设计内跨目录出口。非 git 项目、主工作区存在未提交的已跟踪改动或 worktree 创建失败时，工作步骤领取返回 `WORKTREE_UNAVAILABLE`，不回退共享根目录。
 - 员工领取/完成后仍校验 seat session、员工 UID、token、revision；不信任 worker 口头结果。
 - 任务集成仍按 worktree、write_scopes、serial roles 和可选 integration_command 执行（并发 >1 时必填）；冲突/主工作区脏进入 needs_human。领取失败时回滚本次新建的 worktree 与分支。
+- 工作树回收只通过主 PM 的 `superteam_worktrees` 执行：需要 `task_id` 与 `expected_revision`，活动/交付中任务拒绝；脏工作树默认拒绝，`archive_changes` 先把改动提交到任务分支后再删除目录，`discard_changes` 才会丢弃未提交改动（需用户明确确认）。交付时若 worktree 已被清理则跳过删除并返回 `already_removed`；缺失目录的清理会标记 `removedAt` 并在重新领取时尝试从原分支恢复。
 - 未获用户明确批准，不得 push、部署、重发布、重启生产、删除生产数据、花钱、修改凭据/密钥、绕过测试或改冻结验收。
 - 不读取或泄漏其他员工/主 PM 的私有记忆或私有文档；不把密钥、隐私原文或隐藏推理写入记忆、文档或邮件。长期记忆是单人一条账本记录，不是可自由读写的文件，禁止用文件工具创建/修改记忆文件或目录；文档分享只读，文档通知不含正文；私有文档被非所有者访问时返回 `DOCUMENT_NOT_FOUND`。
 - 共享工具默认零授权；模型侧没有发布、启用/禁用、删除草稿或授权动作。工具运行前校验员工绑定/claim token、授权、发布状态和输入 schema；脚本不继承密钥环境变量，输出有上限，审计不保存输入原文。
 
 ## 9. 验证与测试
 
-当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/统一员工信箱/自主 wake、Host 信箱闸门、新员工入职信（首次领活 ack）、员工文档系统（归属、五层文件夹、分页读取、只读共享、信箱通知、面板/Host、树内标题直达正文、Markdown 渲染、文档信息与正文分层、员工账本守卫与工作区写限制）、信箱查看、状态筛选与展开全文、上下文注入与模型应用、会议、统一任务 worktree（串行/单并发/自主领取隔离、空回归命令、未跟踪与已跟踪脏工作区、领取失败回滚）、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、统一工具（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）、流水线（顺序执行、步骤传参、授权、版本固定、失败与禁用、worker 身份、工作包注入、Host 与面板）。当前 result 见 README 变更记录。
+当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/统一员工信箱/自主 wake、Host 信箱闸门、新员工入职信（首次领活 ack）、员工文档系统（归属、五层文件夹、分页读取、只读共享、信箱通知、面板/Host、树内标题直达正文、Markdown 渲染、文档信息与正文分层、员工账本守卫与工作区写限制）、信箱查看、状态筛选与展开全文、上下文注入与模型应用、会议、统一任务 worktree（串行/单并发/自主领取隔离、空回归命令、未跟踪与已跟踪脏工作区、领取失败回滚、列表/清理/归档与分支恢复）、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、统一工具（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）、流水线（顺序执行、步骤传参、授权、版本固定、失败与禁用、worker 身份、工作包注入、Host 与面板）。当前 result 见 README 变更记录。
 
 ## 10. 二次开发指引
 

@@ -3348,9 +3348,25 @@ export class TeamStore {
     if (task.worktree) {
       try {
         await fs.access(task.worktree.path)
+        delete task.worktree.removedAt
+        delete task.worktree.cleanupError
         return task.worktree
-      } catch {
-        throw new TeamError('WORKTREE_MISSING', `task ${task.id} worktree is missing: ${task.worktree.path}`)
+      } catch (error) {
+        if (error?.code !== 'ENOENT' || !task.worktree.removedAt) {
+          throw new TeamError('WORKTREE_MISSING', `task ${task.id} worktree is missing: ${task.worktree.path}`)
+        }
+        try {
+          await this._git(['rev-parse', '--verify', `refs/heads/${task.worktree.branch}`], { code: 'WORKTREE_BRANCH_MISSING' })
+          await this._ensureWorktreeExclude()
+          await fs.mkdir(path.dirname(task.worktree.path), { recursive: true })
+          await this._git(['worktree', 'add', task.worktree.path, task.worktree.branch], { label: 'git worktree restore' })
+        } catch (restoreError) {
+          throw new TeamError('WORKTREE_RESTORE_FAILED', `task ${task.id} worktree ${task.worktree.path} could not be restored from branch ${task.worktree.branch}: ${errorText(restoreError, 1200)}`)
+        }
+        delete task.worktree.removedAt
+        delete task.worktree.cleanupError
+        task.worktree.restoredAt = nowIso()
+        return task.worktree
       }
     }
     if (!readiness.available) {
@@ -3369,6 +3385,53 @@ export class TeamStore {
       createdAt: nowIso(),
     }
     return task.worktree
+  }
+
+  async _describeTaskWorktree(task) {
+    const worktree = task.worktree
+    const exists = await fileExists(worktree.path)
+    let dirty = null
+    let changes = []
+    let changesTruncated = false
+    let inspectError = null
+    if (exists) {
+      try {
+        const top = path.resolve(await this._git(['rev-parse', '--show-toplevel'], { cwd: worktree.path }))
+        const expected = path.resolve(worktree.path)
+        const same = process.platform === 'win32'
+          ? top.toLowerCase() === expected.toLowerCase()
+          : top === expected
+        if (!same) throw new Error(`worktree directory is not a git worktree root: ${worktree.path}`)
+        const raw = await this._git(['status', '--porcelain', '--untracked-files=all'], { cwd: worktree.path })
+        const lines = raw ? raw.split(/\r?\n/).filter(Boolean) : []
+        dirty = lines.length > 0
+        changes = lines.slice(0, 50)
+        changesTruncated = lines.length > 50
+      } catch (error) {
+        inspectError = errorText(error, 1200)
+      }
+    }
+    return {
+      task_id: task.id,
+      title: task.title,
+      task_status: task.status,
+      revision: task.revision,
+      path: worktree.path,
+      branch: worktree.branch,
+      base_commit: worktree.baseCommit ?? null,
+      directory_exists: exists,
+      dirty,
+      ...(changes.length > 0 ? { changes } : {}),
+      changes_truncated: changesTruncated,
+      integrated: Boolean(worktree.integratedAt),
+      integrated_at: worktree.integratedAt ?? null,
+      removed: Boolean(worktree.removedAt),
+      removed_at: worktree.removedAt ?? null,
+      cleanup_error: worktree.cleanupError ?? null,
+      cleanup_commit: worktree.cleanupCommit ?? null,
+      can_cleanup: !['active', 'delivering'].includes(task.status),
+      ...(inspectError ? { inspect_error: inspectError } : {}),
+    }
   }
 
   async _discardTaskWorktree(task) {
@@ -3391,7 +3454,7 @@ export class TeamStore {
     return reworkTargetForIntegration(task.steps, index)
   }
 
-  async _commitTaskWorktree(task) {
+  async _commitTaskWorktree(task, message = `superteam: ${task.id} ${task.title}`) {
     const worktree = task.worktree
     await this._git(['add', '-A'], { cwd: worktree.path, label: 'git add task worktree' })
     const staged = await this._git(['status', '--porcelain'], { cwd: worktree.path })
@@ -3399,7 +3462,7 @@ export class TeamStore {
     await this._git([
       '-c', 'user.name=Superteam',
       '-c', 'user.email=superteam@local',
-      'commit', '--no-verify', '-m', `superteam: ${task.id} ${task.title}`,
+      'commit', '--no-verify', '-m', message,
     ], { cwd: worktree.path, label: 'git commit task worktree' })
     return true
   }
@@ -4353,19 +4416,24 @@ export class TeamStore {
       })
       await this._saveState(config, state)
       let worktreeCleanup = null
-      if (task.worktree?.integratedAt) {
+      let worktreeCleanupChanged = false
+      if (task.worktree?.integratedAt && task.worktree.removedAt && !(await fileExists(task.worktree.path))) {
+        worktreeCleanup = { removed: true, already_removed: true, path: task.worktree.path }
+      } else if (task.worktree?.integratedAt) {
         try {
           await this._git(['worktree', 'remove', task.worktree.path], { label: 'remove delivered task worktree' })
           task.worktree.removedAt = at
           delete task.worktree.cleanupError
+          worktreeCleanupChanged = true
           worktreeCleanup = { removed: true, path: task.worktree.path }
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           task.worktree.cleanupError = message
+          worktreeCleanupChanged = true
           worktreeCleanup = { removed: false, path: task.worktree.path, error: message }
         }
       }
-      if (worktreeCleanup) await this._saveState(config, state)
+      if (worktreeCleanupChanged) await this._saveState(config, state)
       await this._appendEvent({ event: 'delivered', taskId: task.id, role: 'pm', employeeUid: pmEmployeeUid ?? null, deliveryPath: task.deliveryPath, worktree_cleanup: worktreeCleanup })
       const iterationContext = await this._reconcileIterationUnsafe(config, state)
       return {
@@ -5431,6 +5499,154 @@ export class TeamStore {
           ...(parallel.reason ? { reason: parallel.reason } : {}),
         },
         note: 'maxParallelWorkers only controls concurrency. Every new work claim requires and uses a task worktree; legacy shared-workspace tasks from an older version must finish before parallel capacity is available.',
+      }
+    })
+  }
+
+  async worktreeList(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      if (args.include_removed !== undefined && typeof args.include_removed !== 'boolean') {
+        throw new TeamError('INVALID_ARGS', 'include_removed must be a boolean')
+      }
+      const taskId = args.task_id === undefined || args.task_id === null || args.task_id === ''
+        ? null
+        : assertString(args.task_id, 'task_id', { max: 40 })
+      const worktrees = []
+      for (const task of state.tasks) {
+        if (!task.worktree) continue
+        if (taskId && task.id !== taskId) continue
+        if (args.include_removed !== true && task.worktree.removedAt && !(await fileExists(task.worktree.path))) continue
+        worktrees.push(await this._describeTaskWorktree(task))
+      }
+      return {
+        total: worktrees.length,
+        worktrees,
+        note: 'Branches and commits are retained after cleanup. A later claim restores a cleaned task worktree from its existing branch.',
+      }
+    })
+  }
+
+  async worktreeCleanup(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const taskId = assertString(args.task_id, 'task_id', { max: 40 })
+      if (!Number.isInteger(args.expected_revision) || args.expected_revision < 1) {
+        throw new TeamError('INVALID_ARGS', 'expected_revision is required for worktree cleanup')
+      }
+      for (const [key, value] of [['archive_changes', args.archive_changes], ['discard_changes', args.discard_changes]]) {
+        if (value !== undefined && typeof value !== 'boolean') {
+          throw new TeamError('INVALID_ARGS', `${key} must be a boolean`)
+        }
+      }
+      const archiveChanges = args.archive_changes === true
+      const discardChanges = args.discard_changes === true
+      if (archiveChanges && discardChanges) {
+        throw new TeamError('INVALID_ARGS', 'archive_changes and discard_changes cannot both be true')
+      }
+      const task = state.tasks.find(item => item.id === taskId)
+      if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      this._assertTaskRevision(task, args.expected_revision)
+      const worktree = task.worktree
+      if (!worktree) throw new TeamError('WORKTREE_NOT_FOUND', `task ${taskId} has no recorded worktree`)
+      if (['active', 'delivering'].includes(task.status)) {
+        throw new TeamError('WORKTREE_IN_USE', `task ${taskId} is ${task.status}; finish or stop its active work before cleaning its worktree`)
+      }
+      const at = nowIso()
+      if (!(await fileExists(worktree.path))) {
+        try {
+          await this._git(['worktree', 'prune'], { label: 'git worktree prune' })
+        } catch {
+          // Recording the missing directory is still useful; git can prune a stale registration later.
+        }
+        if (worktree.removedAt) {
+          return {
+            removed: true,
+            already_removed: true,
+            task_id: task.id,
+            task_status: task.status,
+            task_revision: task.revision,
+            worktree_path: worktree.path,
+            worktree_branch: worktree.branch,
+            directory_existed: false,
+            archived_changes: false,
+            archived_commit: null,
+            discarded_changes: false,
+            integrated: Boolean(worktree.integratedAt),
+          }
+        }
+        worktree.removedAt = at
+        delete worktree.cleanupError
+        task.updatedAt = at
+        await this._saveState(config, state)
+        await this._appendEvent({ event: 'worktree_cleaned', taskId: task.id, role: 'pm', branch: worktree.branch, path: worktree.path, directory_existed: false, archived_commit: null })
+        return {
+          removed: true,
+          already_removed: false,
+          task_id: task.id,
+          task_status: task.status,
+          task_revision: task.revision,
+          worktree_path: worktree.path,
+          worktree_branch: worktree.branch,
+          directory_existed: false,
+          archived_changes: false,
+          archived_commit: null,
+          discarded_changes: false,
+          integrated: Boolean(worktree.integratedAt),
+        }
+      }
+      const described = await this._describeTaskWorktree(task)
+      if (described.inspect_error) {
+        throw new TeamError('WORKTREE_INSPECT_FAILED', `cannot safely inspect worktree ${worktree.path} for ${task.id}: ${described.inspect_error}`)
+      }
+      if (described.dirty && !archiveChanges && !discardChanges) {
+        throw new TeamError('WORKTREE_DIRTY', `worktree ${worktree.path} for ${task.id} has uncommitted or untracked changes (${described.changes?.length ?? 'some'} shown); commit/clean them, or pass archive_changes=true to commit a cleanup snapshot to the task branch, or discard_changes=true to delete them`)
+      }
+      let archivedCommit = null
+      if (described.dirty && archiveChanges) {
+        const committed = await this._commitTaskWorktree(task, `superteam: ${task.id} cleanup snapshot`)
+        if (!committed) throw new TeamError('WORKTREE_DIRTY', `worktree ${worktree.path} for ${task.id} reported changes but nothing could be committed`)
+        archivedCommit = await this._git(['rev-parse', 'HEAD'], { cwd: worktree.path })
+      }
+      try {
+        await this._git(['worktree', 'remove', '--force', worktree.path], { label: 'remove task worktree' })
+      } catch (error) {
+        throw new TeamError('WORKTREE_CLEANUP_FAILED', `could not remove worktree ${worktree.path} for ${task.id}: ${errorText(error, 1200)}`)
+      }
+      worktree.removedAt = at
+      delete worktree.cleanupError
+      if (archivedCommit) worktree.cleanupCommit = archivedCommit
+      else delete worktree.cleanupCommit
+      task.updatedAt = at
+      await this._saveState(config, state)
+      await this._appendEvent({
+        event: 'worktree_cleaned',
+        taskId: task.id,
+        role: 'pm',
+        branch: worktree.branch,
+        path: worktree.path,
+        directory_existed: true,
+        dirty_before: described.dirty === true,
+        archived_commit: archivedCommit,
+        discarded_changes: described.dirty === true && discardChanges,
+        integrated: Boolean(worktree.integratedAt),
+      })
+      return {
+        removed: true,
+        already_removed: false,
+        task_id: task.id,
+        task_status: task.status,
+        task_revision: task.revision,
+        worktree_path: worktree.path,
+        worktree_branch: worktree.branch,
+        directory_existed: true,
+        dirty_before: described.dirty === true,
+        archived_changes: Boolean(archivedCommit),
+        archived_commit: archivedCommit,
+        discarded_changes: described.dirty === true && discardChanges,
+        integrated: Boolean(worktree.integratedAt),
       }
     })
   }

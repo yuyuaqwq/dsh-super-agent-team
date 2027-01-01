@@ -595,6 +595,15 @@ test('the PM subagent tool launches an isolated worker with its task worktree as
   const settingsResult = await settingsTool.execute({ action: 'get' }, { agent: { session: { id: 'pm-session' } } })
   assert.equal(settingsResult.settings.maxParallelWorkers, 2)
   assert.equal(settingsResult.settings.integrationCommand, 'node -e "process.exit(0)"')
+  const worktreesTool = tools.get('superteam_worktrees')
+  assert.ok(worktreesTool)
+  const worktreesResult = await worktreesTool.execute({ action: 'list' }, { agent: { session: { id: 'pm-session' } } })
+  assert.equal(worktreesResult.total, 1)
+  assert.equal(worktreesResult.worktrees[0].task_id, 'T0001')
+  await assert.rejects(
+    () => worktreesTool.execute({ action: 'cleanup', task_id: 'T0001' }, { agent: { session: { id: 'pm-session' } } }),
+    /expected_revision is required for worktree cleanup/,
+  )
   const dispatch = tools.get('subagent')
   await dispatch.execute({
     name: claim.worker_name,
@@ -785,4 +794,156 @@ test('task memory_filter narrows the packet excerpt while the handoff keeps the 
   const handoff = await readText(path.join(root, claim.handoff_path))
   assert.match(handoff, /真实线上按钮验证必须走线上流程/)
   assert.match(handoff, /无关的数值平衡笔记/)
+})
+
+test('worktree list reports task worktrees and cleanup lets delivery skip an already removed directory', async (t) => {
+  const root = await makeRepo(t, 'superteam-worktree-list-')
+  const store = new TeamStore(root)
+  await store.status({ sessionId: 'pm-session' })
+  const created = await createTask(store, 'Reclaim after integration', ['developer'], ['admin.txt'])
+  const claim = await store.claim({ sessionId: 'pm-session', task_id: created.task_id })
+
+  let list = await store.worktreeList({ sessionId: 'pm-session' })
+  assert.equal(list.total, 1)
+  let entry = list.worktrees[0]
+  assert.equal(entry.task_id, 'T0001')
+  assert.equal(entry.path, claim.worktree_path)
+  assert.equal(entry.branch, claim.worktree_branch)
+  assert.equal(entry.task_status, 'active')
+  assert.equal(entry.directory_exists, true)
+  assert.equal(entry.dirty, false)
+  assert.equal(entry.can_cleanup, false)
+  await assert.rejects(
+    () => store.worktreeList({ sessionId: 'secondary-session' }),
+    (error) => /NOT_PRIMARY_PM|not-primary|primary PM/i.test(error.message),
+  )
+  await assert.rejects(
+    () => store.worktreeCleanup({ sessionId: 'secondary-session', task_id: 'T0001', expected_revision: entry.revision }),
+    (error) => /NOT_PRIMARY_PM|not-primary|primary PM/i.test(error.message),
+  )
+  await assert.rejects(
+    () => store.worktreeCleanup({ sessionId: 'pm-session', task_id: 'T0001', expected_revision: entry.revision }),
+    (error) => error.code === 'WORKTREE_IN_USE',
+  )
+
+  await fs.writeFile(path.join(claim.worktree_path, 'admin.txt'), 'admin work\n', 'utf8')
+  const done = await store.complete({
+    sessionId: 'pm-session',
+    task_id: 'T0001',
+    token: claim.token,
+    outcome: 'done',
+    summary: 'Worktree admin test done.',
+    evidence: 'File written in the task worktree.',
+  })
+  assert.equal(done.integration.merged, true)
+  list = await store.worktreeList({ sessionId: 'pm-session' })
+  entry = list.worktrees[0]
+  assert.equal(entry.task_status, 'ready_delivery')
+  assert.equal(entry.integrated, true)
+  assert.equal(entry.dirty, false)
+  assert.equal(entry.can_cleanup, true)
+
+  const cleaned = await store.worktreeCleanup({ sessionId: 'pm-session', task_id: 'T0001', expected_revision: entry.revision })
+  assert.equal(cleaned.removed, true)
+  assert.equal(cleaned.archived_changes, false)
+  assert.equal(await fs.access(claim.worktree_path).then(() => true, () => false), false)
+  assert.match(git(root, ['branch', '--list', claim.worktree_branch]), new RegExp(claim.worktree_branch))
+  assert.equal((await store.worktreeList({ sessionId: 'pm-session' })).total, 0)
+  const withRemoved = await store.worktreeList({ sessionId: 'pm-session', include_removed: true })
+  assert.equal(withRemoved.total, 1)
+  assert.equal(withRemoved.worktrees[0].removed, true)
+  assert.equal(withRemoved.worktrees[0].cleanup_commit, null)
+
+  const delivery = await store.claim({ sessionId: 'pm-session', task_id: 'T0001' })
+  const delivered = await store.deliver({
+    sessionId: 'pm-session',
+    task_id: 'T0001',
+    token: delivery.token,
+    report: 'Delivered after manual worktree cleanup.',
+  })
+  assert.equal(delivered.delivered, true)
+  assert.equal(delivered.worktree_cleanup.removed, true)
+  assert.equal(delivered.worktree_cleanup.already_removed, true)
+  assert.equal(await readText(path.join(root, 'admin.txt')), 'admin work\n')
+})
+
+test('dirty worktrees require an explicit cleanup choice and can be restored from their archived branch', async (t) => {
+  const root = await makeRepo(t, 'superteam-worktree-archive-')
+  const store = new TeamStore(root)
+  await store.status({ sessionId: 'pm-session' })
+  const created = await createTask(store, 'Archive before cleanup', ['developer'], ['src-archived.txt'])
+  const claim = await store.claim({ sessionId: 'pm-session', task_id: created.task_id })
+  await fs.writeFile(path.join(claim.worktree_path, 'src-archived.txt'), 'preserve this work\n', 'utf8')
+  const interrupted = await store.interruptEmployeeWork({
+    sessionId: 'pm-session',
+    employee_uid: 'E0004',
+    reason: 'Pause this step for worktree cleanup.',
+  })
+  assert.equal(interrupted.status, 'needs_human')
+
+  let list = await store.worktreeList({ sessionId: 'pm-session' })
+  let entry = list.worktrees[0]
+  assert.equal(entry.task_status, 'needs_human')
+  assert.equal(entry.dirty, true)
+  assert.equal(entry.can_cleanup, true)
+  assert.ok(entry.changes.some(line => line.includes('src-archived.txt')))
+  await assert.rejects(
+    () => store.worktreeCleanup({ sessionId: 'pm-session', task_id: 'T0001', expected_revision: entry.revision }),
+    (error) => error.code === 'WORKTREE_DIRTY',
+  )
+  assert.equal(await readText(path.join(claim.worktree_path, 'src-archived.txt')), 'preserve this work\n')
+
+  const cleaned = await store.worktreeCleanup({
+    sessionId: 'pm-session',
+    task_id: 'T0001',
+    expected_revision: entry.revision,
+    archive_changes: true,
+  })
+  assert.equal(cleaned.archived_changes, true)
+  assert.match(cleaned.archived_commit, /^[0-9a-f]{40}$/)
+  assert.equal(await fs.access(claim.worktree_path).then(() => true, () => false), false)
+  assert.match(git(root, ['log', '-1', '--format=%s', claim.worktree_branch]), /cleanup snapshot/)
+  assert.match(git(root, ['branch', '--list', claim.worktree_branch]), new RegExp(claim.worktree_branch))
+
+  const resumed = await store.resume({
+    sessionId: 'pm-session',
+    task_id: 'T0001',
+    answer: 'Continue after the worktree snapshot.',
+    expected_revision: cleaned.task_revision,
+  })
+  assert.equal(resumed.status, 'pending')
+  const again = await store.claim({ sessionId: 'pm-session', task_id: 'T0001' })
+  assert.equal(again.worktree_path, claim.worktree_path)
+  assert.equal(await readText(path.join(again.worktree_path, 'src-archived.txt')), 'preserve this work\n')
+  list = await store.worktreeList({ sessionId: 'pm-session' })
+  assert.equal(list.total, 1)
+  assert.equal(list.worktrees[0].directory_exists, true)
+  assert.equal(list.worktrees[0].removed, false)
+
+  await fs.writeFile(path.join(again.worktree_path, 'src-archived.txt'), 'discard this second edit\n', 'utf8')
+  await store.interruptEmployeeWork({
+    sessionId: 'pm-session',
+    employee_uid: 'E0004',
+    reason: 'Test destructive cleanup flags.',
+  })
+  entry = (await store.worktreeList({ sessionId: 'pm-session' })).worktrees[0]
+  assert.equal(entry.dirty, true)
+  await assert.rejects(
+    () => store.worktreeCleanup({
+      sessionId: 'pm-session',
+      task_id: 'T0001',
+      expected_revision: entry.revision,
+      archive_changes: true,
+      discard_changes: true,
+    }),
+    (error) => error.code === 'INVALID_ARGS',
+  )
+  const discarded = await store.worktreeCleanup({
+    sessionId: 'pm-session',
+    task_id: 'T0001',
+    expected_revision: entry.revision,
+    discard_changes: true,
+  })
+  assert.equal(discarded.discarded_changes, true)
+  assert.equal(await fs.access(again.worktree_path).then(() => true, () => false), false)
 })

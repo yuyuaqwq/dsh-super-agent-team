@@ -150,7 +150,7 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
 
 - 任务定义：`title / objective / acceptance / context / priority / write_scopes / steps / depends_on / model_overrides / budget / memory_filter / custom_fields`
 - 员工与岗位：`reporter_role / reporter_employee_uid / assignee_role / assignee_employee_uid / step_assignees / co_assignee_roles`
-- 当前流程：`currentIndex / status / active / failures / gate / worktree / integration / integrationFailures / interruptions`
+- 当前流程：`currentIndex / status / active / failures / gate / worktree / integration / integrationFailures / interruptions`；`worktree` 保存 `path / branch / baseCommit / integratedAt / removedAt / cleanupCommit / cleanupError` 等生命周期状态，清理目录不会删除分支或提交。
 - 交互记录：`feedback / decisions`
 - 交付信息：`deliveredAt / deliveryPath / createdAt / updatedAt / createdBy`（`createdBy` 为新员工 UID；旧任务迁移时按旧岗位补默认员工）
 - 工单元数据：`type / severity / labels / parent_id / relations / resolution / closed_by / closed_gate / version_id / version_gate`
@@ -208,7 +208,7 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
 | 集成日志 | 永久保留在任务 `artifacts/` |
 | handoffs | 保留用于审计，当前不自动删除 |
 | deliveries | 保留最终交付报告 |
-| worktrees | 已集成任务在 deliver 成功时自动 `git worktree remove`；分支和 commit 保留 |
+| worktrees | 已集成任务在 deliver 成功时自动 `git worktree remove`；主 PM 也可用 `superteam_worktrees` 查看并按任务 revision 手动清理（拒绝活动任务，脏目录需归档或显式丢弃）；分支和 commit 始终保留，非终态任务下次 claim 会从分支恢复目录 |
 
 ## 锁与一致性
 

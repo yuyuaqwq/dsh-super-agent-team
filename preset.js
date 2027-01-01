@@ -951,6 +951,43 @@ export function apply(ctx, options = {}) {
       },
     }),
     makeTool(ctx, {
+      name: 'superteam_worktrees',
+      description: 'Inspect and reclaim task worktrees. Use action="list" to see recorded task worktrees, including whether the directory exists, whether it has uncommitted/untracked changes, what task status it belongs to, its revision, integration state and any cleanup error. Use action="cleanup" only when the user explicitly asks to reclaim a specific task worktree or confirms the cleanup; never clean an active/delivering task. Cleanup keeps the task branch and commits: a clean worktree is removed outright; a dirty worktree is refused unless archive_changes=true (commit a cleanup snapshot to the task branch first) or discard_changes=true (destructive, only with explicit user confirmation). A later claim restores a cleaned task worktree from its existing branch. action="list" includes removed records only when include_removed=true.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['list', 'cleanup'], description: 'list = inspect task worktrees; cleanup = remove one task worktree while retaining its branch and commits.' },
+        task_id: stringParam('Task id such as T0001. Required for cleanup; optional filter for list.'),
+        expected_revision: revisionParam('Required for cleanup: the task revision from superteam_status or superteam_worktrees(action="list").'),
+        include_removed: { type: 'boolean', description: 'For action=list: include tasks whose worktree was already cleaned/removed (default false).' },
+        archive_changes: { type: 'boolean', description: 'For action=cleanup: if the worktree is dirty, commit its tracked/untracked changes to the task branch before removing the directory. Preserves the changes on the branch.' },
+        discard_changes: { type: 'boolean', description: 'For action=cleanup: if the worktree is dirty, delete those uncommitted/untracked changes with the directory. Destructive; require explicit user confirmation.' },
+      }, ['action']),
+      run: async (store, args) => {
+        if (args.action === 'list') {
+          return store.worktreeList({
+            sessionId: args.sessionId,
+            ...(args.task_id !== undefined ? { task_id: args.task_id } : {}),
+            ...(args.include_removed !== undefined ? { include_removed: args.include_removed } : {}),
+          })
+        }
+        if (args.action === 'cleanup') {
+          if (typeof args.task_id !== 'string' || !args.task_id.trim()) {
+            throw new TeamError('INVALID_ARGS', 'task_id is required for worktree cleanup')
+          }
+          if (!Number.isInteger(args.expected_revision) || args.expected_revision < 1) {
+            throw new TeamError('INVALID_ARGS', 'expected_revision is required for worktree cleanup')
+          }
+          return store.worktreeCleanup({
+            sessionId: args.sessionId,
+            task_id: args.task_id,
+            expected_revision: args.expected_revision,
+            ...(args.archive_changes !== undefined ? { archive_changes: args.archive_changes } : {}),
+            ...(args.discard_changes !== undefined ? { discard_changes: args.discard_changes } : {}),
+          })
+        }
+        throw new TeamError('INVALID_ARGS', 'action must be list or cleanup')
+      },
+    }),
+    makeTool(ctx, {
       name: 'superteam_team_template',
       description: 'Inspect and apply reusable team templates for this project. Templates define role rosters, charters, assignable flags and default workflow; they do not add DSH presets. Use action="list" when the user asks what team types exist, action="preview" before proposing a template, and action="apply" only after the user explicitly asks for or confirms that template. Applying is performed by the primary PM session: a project with tasks merges new roles and updates same-id roles while keeping old roles, history, memory, existing task steps and existing role models; a project without tasks replaces the initial roster. action="save_current" creates a custom template from the current team only when the user explicitly asks to save it. Never create or apply a template on your own initiative.',
       parameters: objectSchema({

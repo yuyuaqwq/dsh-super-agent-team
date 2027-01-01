@@ -150,6 +150,7 @@ DSH 中始终只有 `superteam`（PM）和 `superteam-worker`（执行员工）�
 
 - **启用条件**：领取任何工作步骤都要求项目根目录是 git 仓库根目录，且主工作区除 `.super-team` 外没有未提交的已跟踪改动；未跟踪文件不妨碍创建 worktree，也不会被带进任务工作树。项目不是 git 仓库、主工作区有已跟踪脏改动或 worktree 创建失败时返回 `WORKTREE_UNAVAILABLE`，不再回退到共享项目根。`maxParallelWorkers > 1` 时还必须配置 `integrationCommand`，否则设置被拒绝；单并发不要求回归命令。
 - **任务隔离**：每个任务在首次 claim 时从当时主线 HEAD 创建独立分支和 worktree（`.super-team/worktrees/<taskId>`，本地 `.git/info/exclude` 忽略该目录），同一任务后续步骤与返工复用同一个 worktree/分支。PM worker 的 `subagent` 工具自动把子代理 cwd 设为该 worktree；自主岗位席位 claim 后由 worker 工具切换工作目录，完成后切回主工作区。任务步骤只在 worktree 改文件，主工作区在集成前保持干净。员工直聊席位不执行任务时是只读的，只有领取任务进入 worktree 后才可写。
+- **工作树查询与回收**：`superteam_worktrees(action="list")` 列出任务 worktree 的目录是否存在、是否有未提交/未跟踪改动、任务状态、revision、集成状态、已清理标记和清理错误；默认省略已清理记录，可用 `include_removed=true` 查看历史。`action="cleanup"` 按 `task_id` 与 `expected_revision` 回收目录并保留分支和提交；活动/交付中任务拒绝，脏工作树必须先 `archive_changes=true`（把当前改动提交为该任务分支上的清理快照）或 `discard_changes=true`（丢弃改动，需用户明确确认）。交付仍会尝试清理已集成的 worktree；若已清理，交付会跳过删除并记录 `already_removed=true`。清理过的非终态任务再次 claim 时，会从保留的分支恢复同一路径的 worktree。
 - **多 active**：`settings.maxParallelWorkers` 控制同时 active/delivering 的任务数（1–8，默认 1）；`settings.roleConcurrency` 可按岗位再收紧配额（如 `{"developer":2,"planner":1}`，未写岗位用全局上限）。PM 的 `superteam_claim` 在容量内可领取多个任务；`superteam_status` 的 `parallel` 给出 `effective_max` 和 `running_count`，`ready[].can_claim` 反映当前是否能领取（含依赖/配额/锁检查）。autonomous 岗位席位也走同一容量，且同一个席位不能同时领取两个步骤。
 - **任务依赖**：`superteam_task_create` 可传 `depends_on`（现有任务 id 列表）；依赖任务全部 delivered 前不能 claim。新任务只能依赖已有任务，因此依赖图天然无环；`superteam_status` 的 `ready[]` 带 `depends_on` 与 `dependencies_ready`。
 - **写范围锁**：`superteam_task_create` 的 `write_scopes` 现在是硬锁而不是建议。两个未集成任务的写范围重叠时不能同时 active；没有写范围视为锁整个项目，含通配符/绝对路径/`..` 也保守地视为整项目锁。任务完成后写范围在成功集成后释放；等待重做或待交付的任务继续持有，避免后续任务和它冲突。
@@ -409,6 +410,7 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 | `superteam_mailbox` | 检查和处理统一员工信箱：`list` 返回未读 / 待确认计数与最近 50 封；`read` 查看一封并标记已读；`ack` 标记已处理，只有传入 `memory_note` 才追加本人记忆。直聊 / 自主席位用绑定身份，任务 worker 带 `claim_token` |
 | `superteam_documents` | 管理员工自己的文档与文件夹：`list` 浏览当前文件夹或 `scope="shared"` 查看共享给我的文档；`read` 分页读取正文（共享只读）；`create` / `update` / `delete` 维护文档；`share` 设置只读共享员工；`folder_create` / `folder_update` / `folder_delete` 管理最多 5 层的文件夹 |
 | `superteam_team_settings` | 查看/修改并发与集成设置（`get` / `set`：`max_parallel_workers`、`integration_command`、`integration_timeout_ms`、`serial_roles`）；不影响任务是否隔离，只影响并发与回归；仅用户明确要求并行时提高并发 |
+| `superteam_worktrees` | 列出或回收任务 worktree（`list` / `cleanup`）：清理要求 `task_id` 与 `expected_revision`，拒绝 active/delivering，脏工作树需 `archive_changes` 或 `discard_changes`；保留分支与提交，后续 claim 可从分支恢复 |
 | `superteam_team_template` | 查看、预览、套用团队模板（`list` / `preview` / `apply`），或在明确要求下把当前团队另存为模板（`save_current`） |
 | `superteam_tick` | 管理这个项目的后台值班：`ensure` 创建/更新/恢复、`status` 查看、`pause` 暂停、`disable` 取消 |
 | `superteam_autonomy` | 管理项目自主迭代授权：`status` / `enable` / `configure` / `pause` / `resume` / `disable` / `acknowledge`；`enable` 会确保唯一值班；`enable/configure/resume/disable` 仅在用户明确要求时调用 |
@@ -520,7 +522,7 @@ node scripts/seed-example-tools.mjs <project-root>
 https://github.com/yuyuaqwq/dsh-super-agent-team
 ```
 
-发布前运行检查。截至 2027-01-01 共 **259 项测试全部通过**，覆盖账本与状态机、自主迭代与版本队列（版本引用真实工单）、统一工单类型注册表与模板默认类型、类型与字段选项配色、默认色持久化、报告人/负责人流转与多负责人、员工提交工单工具、新员工入职信（首次领活 ack 与资源入口）、员工文档系统（员工归属、五层文件夹、分页读取、只读分享、共享/更新信箱通知、目录树浏览、树内标题直达正文、Markdown 渲染、文档信息与正文分层、员工账本守卫与工作区写限制、面板与 Host 权限）、统一工具（脚本/流水线统一 kind、嵌套、步骤传参、版本固定、草稿/发布/启停/授权/身份解析、执行契约、示例与面板）、版本工作台与工单卡片视觉结构、工单与版本折叠展开、插件 YAML 配置缩进保护、工单字段/自定义字段/评论/关闭重开、任务详情与保存视图/自定义字段筛选/跨项目共享视图、版本页与全局页跳转、工单页布局与视觉结构、Host RPC 与面板操作（含页签快速计数与只读信箱查看）、长期值班、模板、直聊与会议、统一员工信箱与上线闸门、员工信箱查看（含展开全文与附加数据）、员工自主唤醒、任务存储与迁移，以及真实临时 git 仓库上的统一任务 worktree/单并发隔离/自主领取/空回归命令/未跟踪与脏工作区/失败回滚/并行集成/模型覆盖/预算/租约测试；更细的旧分项见下方历史验证记录：
+发布前运行检查。截至 2027-01-01 共 **261 项测试全部通过**，覆盖账本与状态机、自主迭代与版本队列（版本引用真实工单）、统一工单类型注册表与模板默认类型、类型与字段选项配色、默认色持久化、报告人/负责人流转与多负责人、员工提交工单工具、新员工入职信（首次领活 ack 与资源入口）、员工文档系统（员工归属、五层文件夹、分页读取、只读分享、共享/更新信箱通知、目录树浏览、树内标题直达正文、Markdown 渲染、文档信息与正文分层、员工账本守卫与工作区写限制、面板与 Host 权限）、统一工具（脚本/流水线统一 kind、嵌套、步骤传参、版本固定、草稿/发布/启停/授权/身份解析、执行契约、示例与面板）、版本工作台与工单卡片视觉结构、工单与版本折叠展开、插件 YAML 配置缩进保护、工单字段/自定义字段/评论/关闭重开、任务详情与保存视图/自定义字段筛选/跨项目共享视图、版本页与全局页跳转、工单页布局与视觉结构、Host RPC 与面板操作（含页签快速计数与只读信箱查看）、长期值班、模板、直聊与会议、统一员工信箱与上线闸门、员工信箱查看（含展开全文与附加数据）、员工自主唤醒、任务存储与迁移，以及真实临时 git 仓库上的统一任务 worktree/单并发隔离/自主领取/空回归命令/未跟踪与脏工作区/失败回滚/工作树查询与回收/分支恢复/并行集成/模型覆盖/预算/租约测试；更细的旧分项见下方历史验证记录：
 
 ```bash
 npm run check
@@ -625,5 +627,7 @@ git push
 - 员工账本守卫与工作区写限制（2027-01-01）：PM 与员工预设都通过 `ctx.tools.guard` 拒绝文件工具访问 `ledger.sqlite*`；员工会话在创建/恢复时把 `sandbox/mode` 强制为 `workspace-write`，并用守卫要求文件工具写路径和 Shell `workdir` 都在当前会话 cwd 内；员工还拒绝 `.super-team` 控制文件、其他 worktree、handoffs/自身 worktree 之外的团队文件，以及包含 `.super-team`/`ledger.sqlite` 的 Shell 命令，只放行 handoffs 与当前 worktree。PM 仍可改 `config.json` 等非账本配置。读取在 workspace-write 下仍可跨 cwd，但账本与控制文件被守卫拒绝。并行任务各自 worktree；串行任务/员工直聊当前共用项目根目录 cwd。新增 6 项守卫测试（含 sandbox 模式事件断言）；全量 **255 项**通过；无 schema 变更，需完整重启 DSH。 已在隔离 DSH 运行时中用真实 `superteam-worker` agent 验证：`workspace-write` 生效、cwd 内文件/Shell 写入成功，cwd 外写入与账本/控制文件访问被拒绝；临时 profile 和工作区随后已清理。 员工工具已改为白名单，`cua_run_code` 等未列入工具调用默认拒绝（DSH 基座仍可能使其出现在工具列表）；隔离 DSH 真机复测确认 `cua_run_code` 调用被拒。
 
 - 统一任务工作区隔离（2027-01-01）：所有工作步骤——PM 派发的串行/并行任务以及自主员工席位的 claim——统一在任务自己的 git worktree（`.super-team/worktrees/<taskId>`）执行，后续步骤与返工复用同一工作树；`maxParallelWorkers` 只控制同时运行的任务数，默认 1 时仍隔离。非 git 仓库、主工作区有未提交的已跟踪改动或 worktree 创建失败时返回 `WORKTREE_UNAVAILABLE`，不再回退共享项目根；未跟踪文件不妨碍创建，也不会进入任务工作树。单并发时 `integrationCommand` 可省略，最后一步完成仍自动提交并合并，配置了命令才跑回归；`maxParallelWorkers > 1` 仍要求回归命令。员工 agent 创建/恢复时按 cwd 设沙箱：任务 worktree 为 `workspace-write`，直聊/项目根/其他 cwd 为 `read-only`；自主席位 claim 后进入 worktree 并切可写，complete、租约过期、强制中断后回项目根并恢复只读。领取在写工作包失败时回滚新建的 worktree 与分支。新增/改写真实 git 测试覆盖串行隔离、自主单并发领取、空回归命令、未跟踪文件、已跟踪脏工作区、领取回滚，以及 worker 工具切换 cwd/模式；全量 **259 项**通过；无 schema 变更，需完整重启 DSH。隔离 DSH 运行时复测确认：直聊根目录写入被 `read-only` 沙箱拒绝；claim 切到 worktree 并变为 `workspace-write` 后可写；空回归命令完成集成后切回根并恢复 `read-only`，再次写入被拒。
+
+- 任务工作树查询与回收（2027-01-01）：新增主 PM 工具 `superteam_worktrees`。`action="list"` 返回任务 worktree 的目录是否存在、未提交/未跟踪改动、任务状态、revision、集成/清理状态和清理错误，默认隐藏已清理记录，可用 `include_removed=true` 查看；`action="cleanup"` 要求 `task_id` 与 `expected_revision`，拒绝 active/delivering，干净工作树直接移除；脏工作树需 `archive_changes=true`（提交清理快照到任务分支）或 `discard_changes=true`（丢弃，需用户明确确认）。清理只删除目录，分支与提交保留；再次 claim 非终态任务时从保留分支恢复 worktree；交付遇到已清理目录会返回 `already_removed` 而不再重复删除。新增真实 git 测试覆盖列表、活动任务拒绝、已清理后的交付、worktree 归档与恢复；全量 **261 项**通过；无 schema 变更。
 
 更详细的设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
