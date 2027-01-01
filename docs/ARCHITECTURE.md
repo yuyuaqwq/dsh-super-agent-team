@@ -71,11 +71,12 @@
 
 ### 4.3 长期记忆、直聊和统一信箱
 
-- 员工记忆在 SQLite `employee_memory`；`replace` 前把旧版本写入 `employee_memory_history`（最多 5 版），`append` / `remember` 不写历史。
+- 员工记忆在 SQLite `employee_memory`，每名员工只有一条逻辑记录，不是可自由读写的文件或目录；`replace` 前把旧版本写入 `employee_memory_history`（最多 5 版），`append` / `remember` 不写历史。员工只能通过 `superteam_employee_chat`、`superteam_memory`、`superteam_complete` 等工具更新；提示词、入职信和工作包禁止创建/读取/修改 `memory.md` 或记忆目录，较长、分类或可分享的内容写入文档。
 - 员工直聊绑定在 `employee_chats`，一个员工最多一条当前直聊、一个会话只绑定一个员工；绑定/读取/重置都按员工 UID，不再按岗位。
-- `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。邮件有 `source`（`user` / `system`）、`type`（`user_message` / `tool_granted` / `tool_updated` / `tool_revoked` / `doc_shared` / `doc_updated`）、`resource_type` / `resource_id` / `resource_version`、标题、摘要、可选小 payload、`wake_policy`（`immediate` / `digest` / `silent`）、`requires_ack`、可选去重键和 `read_at` / `acked_at`。信箱只放摘要和引用，不放工具源码、文档正文或完整 payload。
+- `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。邮件有 `source`（`user` / `system`）、`type`（`user_message` / `employee_joined` / `tool_granted` / `tool_updated` / `tool_revoked` / `doc_shared` / `doc_updated`）、`resource_type` / `resource_id` / `resource_version`、标题、摘要、可选小 payload、`wake_policy`（`immediate` / `digest` / `silent`）、`requires_ack`、可选去重键和 `read_at` / `acked_at`。信箱只放摘要和引用，不放工具源码、文档正文或完整 payload。
 - 用户留言是 `source=user`、`type=user_message`、`wake_policy=immediate`、`requires_ack=true` 的邮件；成员工具授权、更新、撤销是 `source=system` 的工具邮件。`tool_granted` / `tool_revoked` 为 `digest` 且需要 ack；`tool_updated` 为 `digest`、无需 ack，并用 `(uid, dedupe_key)` 唯一索引防止同一版本的发布通知重复投递。授权只通知获得或被撤销的人，不群发全员。
 - 直聊 `read` 通过 `consumeEmployeeChatMessages` 消费 `source=user` 的未读邮件并同时标记已读、已确认；自主工作读取时传 `include_messages=false`，用户留言留在统一信箱。员工用 `superteam_mailbox` 逐封 `read` / `ack`；只有 `ack` 带 `memory_note` 才追加到员工长期记忆，不带就不写。`silent` 不主动打扰，只出现在信箱列表。
+- 后续新增员工（显式新增，以及新增岗位时自动补的默认员工）收到一封 `employee_joined` 入职信：`source=system`、`resource_type=employee`、`digest`、`requires_ack=true`、去重键 `employee_joined:<uid>`。信里写明姓名、UID、岗位、主 PM、资源查询入口和记忆边界；没有工作时不会单独唤醒，首次领取工作前必须先 ack。初始建团队和模板批量创建不发这一批空信。
 - `employee_sessions` 记录员工会话，Host 按员工聚合任务、直聊和席位会话的模型用量。
 
 ### 4.4 自主唤醒
@@ -100,7 +101,7 @@
 - 任务目标、验收、上下文、写范围、步骤、预算、评审反馈、前序结果和员工身份；
 - 员工职责（employee.charter）与员工私有记忆节选；完整内容在只读 handoff 文件；
 - 岗位能力提示（开发/评审/策划等差异）仍按当前步骤 role 生成；
-- 工作包只带未读信箱摘要和“需要时调用 `superteam_tools(action="list")`”的提示，不再列出该员工已授权的全部工具，也不自动加载文档正文；告诉员工不要创建/修改任务、不要越权联系用户，只按 OUTCOME / SUMMARY / EVIDENCE / RISKS / MEMORY 回复。
+- 工作包只带未读信箱摘要和“需要时调用 `superteam_tools(action="list")`”的提示，不再列出该员工已授权的全部工具，也不自动加载文档正文；同时明确长期记忆是单条账本记录、禁止创建/编辑记忆文件或目录，较长内容用文档。告诉员工不要创建/修改任务、不要越权联系用户，只按 OUTCOME / SUMMARY / EVIDENCE / RISKS / MEMORY 回复。
 
 PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Host 注入并随 presets 更新。PM 不再单方面修改角色的私有字段；所有员工信息经工具或面板。
 
@@ -141,12 +142,12 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 - 员工领取/完成后仍校验 seat session、员工 UID、token、revision；不信任 worker 口头结果。
 - 集成/并行仍按 worktree、write_scopes、serial roles 和 integration_command 执行；冲突/主工作区脏进入 needs_human。
 - 未获用户明确批准，不得 push、部署、重发布、重启生产、删除生产数据、花钱、修改凭据/密钥、绕过测试或改冻结验收。
-- 不读取或泄漏其他员工/主 PM 的私有记忆或私有文档；不把密钥、隐私原文或隐藏推理写入记忆、文档或邮件。文档分享只读，文档通知不含正文；私有文档被非所有者访问时返回 `DOCUMENT_NOT_FOUND`。
+- 不读取或泄漏其他员工/主 PM 的私有记忆或私有文档；不把密钥、隐私原文或隐藏推理写入记忆、文档或邮件。长期记忆是单人一条账本记录，不是可自由读写的文件，禁止用文件工具创建/修改记忆文件或目录；文档分享只读，文档通知不含正文；私有文档被非所有者访问时返回 `DOCUMENT_NOT_FOUND`。
 - 共享工具默认零授权；模型侧没有发布、启用/禁用、删除草稿或授权动作。工具运行前校验员工绑定/claim token、授权、发布状态和输入 schema；脚本不继承密钥环境变量，输出有上限，审计不保存输入原文。
 
 ## 9. 验证与测试
 
-当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/统一员工信箱/自主 wake、Host 信箱闸门、员工文档系统（归属、五层文件夹、分页读取、只读共享、信箱通知、面板/Host）、上下文注入与模型应用、会议、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、共享工具库（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）、流水线（顺序执行、步骤传参、授权、版本固定、失败与禁用、worker 身份、工作包注入、Host 与面板）。当前 result 见 README 变更记录。
+当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/统一员工信箱/自主 wake、Host 信箱闸门、新员工入职信（首次领活 ack）、员工文档系统（归属、五层文件夹、分页读取、只读共享、信箱通知、面板/Host）、上下文注入与模型应用、会议、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、共享工具库（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）、流水线（顺序执行、步骤传参、授权、版本固定、失败与禁用、worker 身份、工作包注入、Host 与面板）。当前 result 见 README 变更记录。
 
 ## 10. 二次开发指引
 

@@ -389,3 +389,12 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **信箱通知。** 新增共享对象投递 `doc_shared`，共享文档实际更新投递 `doc_updated`；两者均为 `source=system`、`resource_type=document`、`resource_id=document_id`、`resource_version=version`、`digest`、`requires_ack=false`。摘要和 payload 只含标题、所有者、版本、文件夹路径和资源引用，不含正文；`doc_updated` 按 `doc_updated:<document_id>:v<version>:<uid>` 去重。文档通知不单独唤醒，只进入下一次工作唤醒的信箱摘要；更新同一内容不重复发通知。
 - **面板与 Host。** 主 PM 面板新增「文档」页签：按员工和文件夹浏览、查看正文与共享对象；主 PM 可代任意员工创建/编辑/删除文档、管理文件夹并设置只读共享，其他会话和副 PM 只读。Host 新增 `getDocumentLibrary` / `getDocumentDetail` 只读、`saveDocument` / `deleteDocument` / `setDocumentShares` / `saveDocumentFolder` / `deleteDocumentFolder` 写入（写入仍要求 `requireWritable` 主 PM）。全局页不新增文档写入入口。
 - **测试与迁移。** 新增 `test/documents.test.mjs` 3 项（归属与文件夹/CRUD/分页、只读共享与信箱通知/不单独唤醒、主 PM 面板代管）、Host 文档 RPC 1 项、客户端文档页断言 1 项；`npm run check` 全量 **240 项**通过。当前项目账本先备份到 `Desktop\superteam-backups\20270101-140241-before-documents`（134 个文件、`ledger.sqlite` 哈希一致、迁移前 schema=6），再用新代码打开：schema=7、三张文档表已建且为空；6 名员工 / 6 工具 / 14 授权 / 3 运行 / 14 工单 / 182 事件 / 0 邮件保留。旧 Host 可能临时重建旧表或写回 schema_version=6，新代码再次打开会恢复；需完整重启 DSH 后使用文档和信箱。
+
+## 15. 新员工入职信与记忆边界（2027-01-01）
+
+**入职信不是历史邮件补发，而是新员工资源入口。** 后续新员工收到一封 `employee_joined` 邮件，告诉他自己是谁、主 PM 是谁、如何查已授权工具和共享文档，以及今后授权/共享会进入信箱；具体资源仍通过实时 `list` 获取，不把全量工具/文档清单塞进信里。
+
+- **触发。** 显式新增员工（`configureEmployee` 创建）和新增岗位时自动补的默认员工会发入职信；首次建团队的六个默认员工、模板批量创建的新员工不发。入职信是 `source=system`、`resource_type=employee`、`resource_id=uid`、`title=入职：姓名（UID）`、`wake_policy=digest`、`requires_ack=true`、`dedupe_key=employee_joined:<uid>`。后续更新同一员工不重发。没有工作时不会单独唤醒；首次领取工作前必须先 ack，避免跳过资源入口和规则。
+- **内容。** 姓名/UID/岗位/主 PM；先读 `superteam_employee_chat(action="read")`；工具看 `superteam_tools(action="list")`；自己的文档看 `superteam_documents(action="list")`，共享文档看 `superteam_documents(action="list", scope="shared")`；新授权、共享、留言会进信箱；没有权限的工具/他人的私有文档不会出现，需要时找 PM 或所有者；明确禁止创建/修改记忆文件，长期记忆只通过工具更新。
+- **记忆边界。** 长期记忆是 SQLite `employee_memory` 中每名员工一条逻辑记录（不是文件），历史版本在 `employee_memory_history`；只能通过 `superteam_employee_chat`、`superteam_memory`、`superteam_complete` 等工具读写。提示词、入职信、任务 handoff 和工作包都明确禁止员工直接创建/读取/修改 `memory.md`、记忆目录或其他自建记忆文件；需要更长、分类或分享的内容写入 `superteam_documents`。
+- **验证。** 新增 `test/onboarding.test.mjs` 1 项，覆盖初始默认员工不发、显式新增发一封且内容包含资源入口、员工更新不重发、新增岗位默认员工发入职信、入职信阻止首次自主 claim、ack 后可 claim，以及工作包含记忆文件禁令。`npm run check` 全量 **241 项**通过。本次无 schema 变更（仍为 v7），无需数据迁移；当前项目已有 schema v7 和空文档库，重启 DSH 后新员工创建路径生效。

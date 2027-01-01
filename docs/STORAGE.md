@@ -112,10 +112,11 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
 - `employees.name_key` 是去除首尾空格、NFKC 归一化并转小写后的唯一键；改名只更新 `name` / `name_key`，不改变 `uid`。
 - `ledger_meta.next_employee_number` 保证 `E0001` 递增且不复用；新员工由账本事务分配 UID。
 - `employee_roles` 是员工-岗位多对多关系；一名员工可以有多个岗位，一个岗位也可以有多名员工。岗位定义（`config.roles`）只有 `name` / `assignable`。
-- `employee_memory` 是员工长期记忆；`employee_memory_history` 最多保留最近 5 个覆盖前版本。`replace`（PM `memory(action="replace")` 或直聊 `replace_memory`）会先写历史行；`append` / `remember` 不写历史。`organized_at` / `organized_chars` 是最近一次整理回执。
+- `employee_memory` 是员工长期记忆，每名员工只有一条逻辑记录，不是可读写的 `memory.md` 或记忆目录；`employee_memory_history` 最多保留最近 5 个覆盖前版本。`replace`（PM `memory(action="replace")` 或直聊 `replace_memory`）会先写历史行；`append` / `remember` 不写历史。`organized_at` / `organized_chars` 是最近一次整理回执。记忆只能通过工具更新，提示词、入职信和工作包禁止员工直接创建或修改记忆文件；更长、分类或分享内容进入文档。
 - `employee_chats` 是员工直聊绑定；`session_id` 全局唯一。主 PM 员工不建立普通 employee_chat，使用 `office.pmSessionId`；`office.pmEmployeeUid` 指定主 PM。
-- `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。`source` 区分 `user` / `system`；`type` 是 `user_message` / `tool_granted` / `tool_updated` / `tool_revoked` / `doc_shared` / `doc_updated`；`resource_type` / `resource_id` / `resource_version` 指向工具或文档，`payload` 只放小型结构化摘要，不放源码或文档正文。`wake_policy` 为 `immediate` / `digest` / `silent`；`requires_ack` 标记是否必须确认；`dedupe_key` 防止重复投递。
+- `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。`source` 区分 `user` / `system`；`type` 是 `user_message` / `employee_joined` / `tool_granted` / `tool_updated` / `tool_revoked` / `doc_shared` / `doc_updated`；`resource_type` / `resource_id` / `resource_version` 指向员工、工具或文档，`payload` 只放小型结构化摘要，不放源码或文档正文。`wake_policy` 为 `immediate` / `digest` / `silent`；`requires_ack` 标记是否必须确认；`dedupe_key` 防止重复投递。
 - 用户留言创建为 `source=user`、`type=user_message`、`wake_policy=immediate`、`requires_ack=true`。工具授权 / 撤销通知是 `digest` + `requires_ack=true`；工具发布新版本通知是 `digest` + `requires_ack=false`，去重键为 `tool_updated:<tool_id>:v<version>:<uid>`。通知只投递给实际新增 / 撤销授权的员工，不群发全员。
+- 入职信：后续显式新增员工和新增岗位自动补的默认员工创建时，写入 `type=employee_joined`、`source=system`、`resource_type=employee`、`digest`、`requires_ack=true`、`dedupe_key=employee_joined:<uid>` 的邮件；摘要包含入库身份、岗位、主 PM、查询工具和文档的入口，并提醒长期记忆不能写成文件。初始团队初始化和模板批量创建不写。没有工作时不单独唤醒；首次领活前必须 ack。
 - `read` 只写 `read_at`；`ack` 同时写 `read_at` 和 `acked_at`。`mailboxAck` 只有在参数带 `memory_note` 时才追加员工记忆，否则不写。旧 `roles/<role>/inbox.json` 的员工数据迁移会写入 `employee_mail`（用户留言语义），旧 SQLite `employee_inbox` 表在 schema v6 打开时直接删除，不迁移其中数据。
 - 上线闸门：非 `silent` 邮件中，`requires_ack=true` 且未 `acked_at`，或 `immediate` 且未 `read_at`，视为待处理并阻止 `employeeClaim`（`MAILBOX_PENDING`）。Host 唤醒只对“有可领取工作”或“有未处理的 `immediate` 邮件”触发；`digest` 邮件只在工作唤醒时优先显示，`silent` 不主动打扰。
 - `employee_sessions` 记录员工 -> 历史或当前会话 id，供用量统计和归属查询。

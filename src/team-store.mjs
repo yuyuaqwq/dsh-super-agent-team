@@ -1024,7 +1024,8 @@ function taskHandoff(config, task, memoryText = '', employee = null) {
       `- Roles: ${employee.roles.join(', ')}`,
       `- Charter: ${employee.charter}`)
   }
-  sections.push('', '## Private long-term memory for this employee', memoryText || '无。')
+  sections.push('', '## Private long-term memory for this employee', memoryText || '无。',
+    'Memory policy: this is one ledger record per employee, not a file. Do not create, edit, or organize memory files or directories; update memory only through employee tools. Use employee documents for longer, classified, or shareable notes.')
   return sections.join('\n')
 }
 
@@ -1142,6 +1143,7 @@ function workPacket(config, task, root, memoryText, handoffPath, employee = null
     '',
     '## Rules for this assignment',
     `- ${roleHint}`,
+    '- Long-term memory is one ledger record per employee, not a file. Never create or edit memory files or directories; memory is updated only through employee tools. Use superteam_documents for longer, classified, or shareable notes.',
     '- Complete only this assignment. Do not create, claim, complete, or otherwise manage team tasks; the PM owns the ledger.',
     '- Do not talk to the human directly or ask them questions. If human input is needed, finish with OUTCOME: blocked and explain exactly what is needed.',
     '',
@@ -1720,7 +1722,7 @@ export class TeamStore {
     return true
   }
 
-  async _ensureEmployeesUnsafe(config, { roleIds = null, onlyIfEmpty = false, seeds = {} } = {}) {
+  async _ensureEmployeesUnsafe(config, { roleIds = null, onlyIfEmpty = false, seeds = {}, notifyJoined = false, office = null } = {}) {
     const employees = await this.ledger.readAllEmployees()
     if (onlyIfEmpty && employees.length > 0) return { employees, created: false }
     const used = employeeNamesInUse(employees)
@@ -1745,6 +1747,7 @@ export class TeamStore {
         memoryContent: (uid) => this._memoryHeader({ uid, name, roles: [roleId] }),
       })
       employees.push(employee)
+      if (notifyJoined) await this._notifyEmployeeJoinedUnsafe(employee, config, office, employees)
       created = true
     }
     return { employees, created }
@@ -5088,7 +5091,7 @@ export class TeamStore {
       config.settings.defaultSteps = defaultSteps.length > 0 ? defaultSteps : remainingAssignable.slice(0, MAX_STEPS)
       config.ticket_types = repairTicketTypesForRoles(config.ticket_types, config.roles, config.settings.defaultSteps)
       await this._writeJson(this.configFile, config)
-      if (isNew) await this._ensureEmployeesUnsafe(config, { roleIds: [roleId] })
+      if (isNew) await this._ensureEmployeesUnsafe(config, { roleIds: [roleId], notifyJoined: true, office })
       await this._writeBoard(config, state)
       await this._appendEvent({
         event: 'role_configured',
@@ -5279,6 +5282,7 @@ export class TeamStore {
         employeeUid: created.uid,
         actorEmployeeUid: office.pmEmployeeUid ?? null,
       })
+      await this._notifyEmployeeJoinedUnsafe(created, config, office, [...employees, created])
       return {
         action: 'set',
         employee: this._publicEmployee(created, config, office),
@@ -8732,6 +8736,43 @@ export class TeamStore {
       ...mail,
       id: mail.id ?? randomUUID(),
       createdAt: mail.createdAt ?? nowIso(),
+    })
+  }
+
+  async _notifyEmployeeJoinedUnsafe(employee, config, office, employees = []) {
+    const allEmployees = employees.some(item => item.uid === employee.uid) ? employees : [...employees, employee]
+    const primaryUid = this._primaryPmUid(allEmployees, office)
+    const primary = allEmployees.find(item => item.uid === primaryUid) ?? null
+    const roleNames = this._employeeRoleNames(employee, config)
+    const primaryText = primary
+      ? `${primary.name}（${primary.uid}${primary.uid === employee.uid ? '，你自己' : ''}）`
+      : '尚未指定'
+    const summary = [
+      `你已加入「${config.project.name}」项目，员工 UID ${employee.uid}，姓名 ${employee.name}，岗位：${roleNames.join('、') || '未配置'}。主 PM：${primaryText}。`,
+      '先调用 superteam_employee_chat(action="read") 读取你的职责、初始记忆和近期记录。',
+      '需要资源时：当前已授权工具用 superteam_tools(action="list") 查看；自己的文档用 superteam_documents(action="list")，共享给你的文档用 superteam_documents(action="list", scope="shared") 查看。',
+      '后续工具授权、文档共享和用户留言都会进入统一信箱；未授权的工具和他人的私有文档不会出现，需要时联系主 PM 或文档所有者。',
+      '长期记忆只通过员工工具读写，不要在项目里新建或修改记忆文件或记忆目录；需要长期保存、分类或分享的内容写入 superteam_documents 的文档。',
+    ].join('')
+    return this._addEmployeeMailUnsafe(employee.uid, {
+      source: 'system',
+      type: 'employee_joined',
+      resourceType: 'employee',
+      resourceId: employee.uid,
+      resourceVersion: null,
+      title: `入职：${employee.name}（${employee.uid}）`,
+      summary,
+      payload: {
+        employee_uid: employee.uid,
+        name: employee.name,
+        roles: [...employee.roles],
+        primary_pm_uid: primaryUid ?? null,
+      },
+      wakePolicy: 'digest',
+      requiresAck: true,
+      dedupeKey: `employee_joined:${employee.uid}`,
+      readAt: null,
+      ackedAt: null,
     })
   }
 
