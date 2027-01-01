@@ -79,6 +79,7 @@ test('version tab is a ticket-reference workbench with ticket picker and pending
     'versionTicketFlow',
     'versionActivate',
     'versionCancelPlan',
+    'versionCleanup',
     'st-version-row',
     'st-version-item-row',
     'versionActivatePausedHint',
@@ -92,6 +93,8 @@ test('version tab is a ticket-reference workbench with ticket picker and pending
   assert.match(body, /const isEditable = !\['released', 'cancelled'\]\.includes\(version\.status\)/)
   assert.match(body, /const canManage = isPrimary && canWrite && isEditable/)
   assert.match(body, /const planHint = !isEditable/)
+  assert.match(body, /version\.status === 'cancelled'[\s\S]*?kind: 'cleanup-version'[\s\S]*?t\('versionCleanup'\)/)
+  assert.match(body, /versionConfirm\.kind === 'cleanup-version'[\s\S]*?cleanupVersion\(version\)/)
   assert.match(body, /const versionListSection = h\('section', \{ key: 'version-list-section', className: 'st-card' \}/)
   assert.match(body, /const versionRowButtons = versionSummaries\.map\(version => \{/)
   assert.match(body, /versionSummaries\.flatMap\(\(version, index\) => \{[\s\S]*?return versionDetailCard && version\.id === selectedVersionId && versionExpanded[\s\S]*?\[row, versionDetailCard\][\s\S]*?: \[row\]/)
@@ -117,12 +120,13 @@ test('version tab is a ticket-reference workbench with ticket picker and pending
   assert.match(source, /call\('approveVersionRelease', \{[\s\S]*?version_id: version\.id,[\s\S]*?expected_revision: version\.revision/)
   assert.match(source, /activeTab !== 'versions'\) return[\s\S]*?void loadVersions\(\)/)
   assert.match(source, /call\('versionAction', \{ sessionId, action, \.\.\.payload \}\)/)
-  for (const handler of ['createVersionPlan', 'saveVersionPlanEdit', 'addVersionTickets', 'removeVersionTicket', 'activateVersionPlan', 'cancelVersionPlan']) {
+  for (const handler of ['createVersionPlan', 'saveVersionPlanEdit', 'addVersionTickets', 'removeVersionTicket', 'activateVersionPlan', 'cancelVersionPlan', 'cleanupVersion']) {
     assert.match(source, new RegExp(`async function ${handler}\\(`), `${handler} should exist`)
   }
   assert.match(source, /versionActionRequest\('update_plan', \{[\s\S]*?expected_revision: version\.revision,[\s\S]*?ticket_ids: nextIds,/)
   assert.match(source, /versionActionRequest\('activate', \{[\s\S]*?version_id: version\.id,[\s\S]*?expected_revision: version\.revision/)
   assert.match(source, /versionActionRequest\('cancel', \{[\s\S]*?version_id: version\.id,[\s\S]*?reason: t\('versionCancelPlanReason'\)/)
+  assert.match(source, /versionActionRequest\('cleanup', \{[\s\S]*?expected_revision: version\.revision,[\s\S]*?confirm: true,[\s\S]*?reason: t\('versionCleanupReason'\)/)
   const meta = extractFunction('ticketMetaItems')
   assert.ok(meta.includes("task.version_id"))
   assert.match(meta, /className: 'st-version-tag'/)

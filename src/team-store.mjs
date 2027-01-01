@@ -7493,7 +7493,10 @@ export class TeamStore {
 
   async _nextVersionIdUnsafe() {
     const versions = await this._listVersionsUnsafe()
-    const nextNumber = versions.reduce((max, version) => Math.max(max, versionIdNumber(version.id)), 0) + 1
+    const nextNumber = Math.max(
+      versions.reduce((max, version) => Math.max(max, versionIdNumber(version.id)), 0) + 1,
+      await this.ledger.versionNumberFloor(),
+    )
     return `V${String(nextNumber).padStart(4, '0')}`
   }
 
@@ -8608,6 +8611,78 @@ export class TeamStore {
         cancelled_gate_task_id: cancelledGateTaskId,
         ticket_ids: [...version.ticket_ids],
         iteration: after.summary,
+      }
+    })
+  }
+
+  async versionCleanup(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      if (args.confirm !== true) {
+        throw new TeamError('CONFIRMATION_REQUIRED', 'cleaning a version record is irreversible; it requires explicit user confirmation and confirm=true')
+      }
+      const versionId = this._assertVersionId(args.version_id)
+      const versions = await this._listVersionsUnsafe()
+      const version = versions.find(item => item.id === versionId)
+      if (!version) throw new TeamError('VERSION_NOT_FOUND', `no version ${versionId}`)
+      this._assertVersionRevision(version, args.expected_revision)
+      if (version.status !== 'cancelled') {
+        throw new TeamError('VERSION_NOT_CANCELLED', `version ${versionId} is ${version.status}; only a cancelled version record can be cleaned`)
+      }
+      const reason = args.reason === undefined ? 'cleaned up by PM' : assertString(args.reason, 'reason', { max: 1000 })
+      const linked = state.tasks.filter(task => task.version_id === version.id)
+      const liveTasks = linked.filter(task => !task.version_gate || !['cancelled', 'delivered'].includes(task.status))
+      if (liveTasks.length > 0) {
+        throw new TeamError('VERSION_IN_USE', `version ${versionId} is still referenced by tasks ${liveTasks.map(task => task.id).join(', ')}; only terminal release-gate tickets may be detached automatically`)
+      }
+      const iteration = await this._readIterationStateUnsafe(config)
+      const iterationRefs = [iteration?.watchdog?.version_id, iteration?.notify_pending?.version_id].filter(Boolean)
+      if (iterationRefs.includes(versionId)) {
+        throw new TeamError('VERSION_IN_USE', `version ${versionId} is still referenced by iteration state; finish or clear its watchdog or notice before cleanup`)
+      }
+      const at = nowIso()
+      const detachedGateTaskIds = []
+      for (const task of linked) {
+        task.version_id = null
+        task.updatedAt = at
+        detachedGateTaskIds.push(task.id)
+      }
+      if (detachedGateTaskIds.length > 0) await this._saveState(config, state)
+      const cleanedMarkers = Array.isArray(iteration.cleaned_versions) ? iteration.cleaned_versions : []
+      if (version.activated_at && !cleanedMarkers.some(item => item?.id === versionId)) {
+        iteration.cleaned_versions = [...cleanedMarkers, { id: versionId, activated_at: version.activated_at }]
+        await this._writeIterationStateUnsafe(iteration)
+      }
+      const snapshot = structuredClone(version)
+      const cleanedEvent = {
+        at,
+        event: 'version_cleaned',
+        role: 'pm',
+        versionId,
+        reason,
+        ticketIds: [...version.ticket_ids],
+        detachedGateTaskIds,
+        snapshot,
+      }
+      const deleted = await this.ledger.cleanupVersion(versionId, cleanedEvent)
+      if (!deleted) throw new TeamError('VERSION_NOT_FOUND', `no version ${versionId}`)
+      const remaining = versions.filter(item => item.id !== versionId)
+      const summary = buildIterationSummary({
+        policy: config.iteration,
+        iteration,
+        versions: remaining,
+        tasks: state.tasks,
+      })
+      return {
+        cleaned: true,
+        version_id: versionId,
+        revision: version.revision,
+        ticket_ids: [...version.ticket_ids],
+        detached_gate_task_ids: detachedGateTaskIds,
+        audit_event: 'version_cleaned',
+        iteration: summary,
+        note: 'The version record was removed from active listings; its full snapshot is preserved in the append-only version_cleaned audit event.',
       }
     })
   }

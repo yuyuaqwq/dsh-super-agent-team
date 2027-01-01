@@ -526,6 +526,89 @@ test('editing goal or release criteria while verifying rebuilds the gate with th
   assert.equal(gate.ticket.acceptance, 'Revised release criteria')
 })
 
+test('cleaning a cancelled version keeps an audit snapshot, grant accounting and version id monotonicity', async (t) => {
+  const { store } = await makeStore(t)
+  await store.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 2 })
+  const created = await createSimpleVersion(store)
+  await store.versionActivate({ version_id: 'V0001', expected_revision: created.revision })
+  await finishTask(store, 'T0001')
+  const withGate = await store.versionGet({ version_id: 'V0001' })
+  const gateTaskId = withGate.version.progress.gate_task_id
+  assert.ok(gateTaskId)
+  const cancelled = await store.versionCancel({
+    version_id: 'V0001',
+    expected_revision: withGate.version.revision,
+    reason: 'cleanup test',
+  })
+  assert.equal(cancelled.cancelled_gate_task_id, gateTaskId)
+  const before = await store.versionGet({ version_id: 'V0001' })
+  await assert.rejects(
+    () => store.versionCleanup({ version_id: 'V0001', expected_revision: before.version.revision }),
+    (error) => error instanceof TeamError && error.code === 'CONFIRMATION_REQUIRED',
+  )
+  await assert.rejects(
+    () => store.versionCleanup({ version_id: 'V0001', expected_revision: before.version.revision - 1, confirm: true }),
+    (error) => error instanceof TeamError && error.code === 'VERSION_STALE_REVISION',
+  )
+  const cleaned = await store.versionCleanup({
+    version_id: 'V0001',
+    expected_revision: before.version.revision,
+    confirm: true,
+    reason: 'old cancelled attempt',
+  })
+  assert.equal(cleaned.cleaned, true)
+  assert.deepEqual(cleaned.detached_gate_task_ids, [gateTaskId])
+  assert.equal(cleaned.audit_event, 'version_cleaned')
+  await assert.rejects(
+    () => store.versionGet({ version_id: 'V0001' }),
+    (error) => error instanceof TeamError && error.code === 'VERSION_NOT_FOUND',
+  )
+  const listed = await store.versionList()
+  assert.equal(listed.versions.some(version => version.id === 'V0001'), false)
+  assert.equal(listed.iteration.grant.versions_started, 1)
+  assert.equal(listed.iteration.grant.remaining, 1)
+  const gate = await store.ticketDetail({ task_id: gateTaskId })
+  assert.equal(gate.ticket.status, 'cancelled')
+  assert.equal(gate.ticket.version_id, null)
+  assert.equal(gate.ticket.version_gate, true)
+  const events = await store.ledger.readEvents()
+  const cleanedEvent = events.find(event => event.event === 'version_cleaned' && event.versionId === 'V0001')
+  assert.ok(cleanedEvent)
+  assert.equal(cleanedEvent.snapshot.id, 'V0001')
+  assert.equal(cleanedEvent.snapshot.status, 'cancelled')
+  assert.equal(cleanedEvent.reason, 'old cancelled attempt')
+  assert.deepEqual(cleanedEvent.snapshot.ticket_ids, ['T0001'])
+  assert.ok(events.some(event => event.event === 'version_cancelled' && event.versionId === 'V0001'))
+  const next = await createSimpleVersion(store, { title: 'Next version' })
+  assert.equal(next.version_id, 'V0002')
+})
+
+test('version cleanup refuses non-cancelled versions and live task references', async (t) => {
+  const { store } = await makeStore(t)
+  await store.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 2 })
+  const created = await createSimpleVersion(store)
+  await assert.rejects(
+    () => store.versionCleanup({ version_id: 'V0001', expected_revision: created.revision, confirm: true }),
+    (error) => error instanceof TeamError && error.code === 'VERSION_NOT_CANCELLED',
+  )
+  await store.versionActivate({ version_id: 'V0001', expected_revision: created.revision })
+  const active = await store.versionGet({ version_id: 'V0001' })
+  await store.versionCancel({ version_id: 'V0001', expected_revision: active.version.revision })
+  const cancelled = await store.versionGet({ version_id: 'V0001' })
+  await store._lock(async () => {
+    const { config, state } = await store._initUnsafe()
+    const task = state.tasks.find(item => item.id === 'T0001')
+    task.version_id = 'V0001'
+    await store._saveState(config, state)
+  })
+  await assert.rejects(
+    () => store.versionCleanup({ version_id: 'V0001', expected_revision: cancelled.version.revision, confirm: true }),
+    (error) => error instanceof TeamError && error.code === 'VERSION_IN_USE',
+  )
+  const still = await store.versionGet({ version_id: 'V0001' })
+  assert.equal(still.version.status, 'cancelled')
+})
+
 test('active version gate roles are protected from deletion or disabling', async (t) => {
   const { store } = await makeStore(t)
   await store.autonomyEnable({ mode: 'queue_only', preset: 'on_ready', max_versions: 2 })

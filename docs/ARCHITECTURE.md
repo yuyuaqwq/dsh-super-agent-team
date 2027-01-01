@@ -115,6 +115,7 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 
 - SQLite 文件 `.super-team/ledger.sqlite`（WAL）。表：`tasks`、`task_history`、`task_comments`、`versions`、`events`、`employees`、`employee_roles`、`employee_memory`、`employee_memory_history`、`employee_chats`、`employee_mail`、`employee_document_folders`、`employee_documents`、`employee_document_shares`、`employee_sessions`、`team_tools`、`team_tool_grants`、`team_tool_runs`、`ledger_meta`。
 - 任务与历史在 `BEGIN IMMEDIATE` 事务中提交；任务列表/状态缓存按账本数据版本失效。详见 [STORAGE.md](STORAGE.md)。
+- 已取消版本可由主 PM 的 `superteam_version(action="cleanup", confirm=true)` 清理：在同一 SQLite 事务删除 `versions` 行并写入含完整删除前快照的 `version_cleaned` 事件；遗留终态门禁工单自动解绑，其它引用拒绝清理；迭代状态 `cleaned_versions` 保留授权激活计数，`ledger_meta.next_version_number` 防止版本 ID 复用。详见 [ITERATION.md](ITERATION.md) §3.6.1。
 - `config.json`（项目设置、岗位能力、ticket_types、iteration 策略）、`task-views.json`、`ticket-fields.json`、`office.json`、`iteration/state.json` 仍是文件；`office.json` 含 `pmEmployeeUid`。
 - 交付报告、handoff、meeting 记录、worktree 和 `versions/Vxxxx/release.md` 保持文件形态。
 - `BOARD.md` 仍是生成物；每次保存重写，任务量大时应改为按需/防抖生成。

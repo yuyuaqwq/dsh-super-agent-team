@@ -2301,6 +2301,29 @@ test('Host version plan RPCs create, edit, activate and cancel only for the prim
   assert.equal(cancelledUpdate.ok, false)
   assert.equal(cancelledUpdate.error.code, 'superteam/version-plan-locked')
 
+  const unconfirmedCleanup = await host.call('versionAction', {
+    sessionId: 'session-pm-a',
+    action: 'cleanup',
+    version_id: versionId,
+    expected_revision: cancelled.value.version_result.revision,
+  })
+  assert.equal(unconfirmedCleanup.ok, false)
+  assert.equal(unconfirmedCleanup.error.code, 'superteam/confirmation-required')
+
+  const cleaned = await host.call('versionAction', {
+    sessionId: 'session-pm-a',
+    action: 'cleanup',
+    version_id: versionId,
+    expected_revision: cancelled.value.version_result.revision,
+    confirm: true,
+    reason: 'Host cleanup test',
+  })
+  assert.equal(cleaned.ok, true, JSON.stringify(cleaned.error ?? null))
+  assert.equal(cleaned.value.version_result.cleaned, true)
+  const versionsAfterCleanup = await host.call('getVersions', { sessionId: 'session-pm-a' })
+  assert.equal(versionsAfterCleanup.ok, true, JSON.stringify(versionsAfterCleanup.error ?? null))
+  assert.equal(versionsAfterCleanup.value.versions.some(version => version.id === versionId), false)
+
   const invalid = await host.call('versionAction', {
     sessionId: 'session-pm-a',
     action: 'delete',

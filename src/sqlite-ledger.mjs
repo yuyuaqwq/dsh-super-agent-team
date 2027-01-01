@@ -1110,6 +1110,14 @@ export class SqliteLedger {
       .map(row => parseJson(row.data, 'VERSION_INVALID', 'version data is malformed')), [])
   }
 
+  async versionNumberFloor() {
+    return this._withReadDb(db => {
+      const row = db.prepare("SELECT value FROM ledger_meta WHERE key = 'next_version_number'").get()
+      const value = Number(row?.value ?? 1)
+      return Number.isInteger(value) && value >= 1 ? value : 1
+    }, 1)
+  }
+
   async writeVersion(version) {
     return this._withDb(db => {
       db.prepare(`
@@ -1122,6 +1130,29 @@ export class SqliteLedger {
           data = excluded.data
       `).run(version.id, version.revision ?? null, version.status ?? null, version.updated_at ?? null, JSON.stringify(version))
     })
+  }
+
+  async cleanupVersion(versionId, event) {
+    const result = await this._writeTransaction(db => {
+      const row = db.prepare('SELECT data FROM versions WHERE id = ?').get(versionId)
+      if (!row) return false
+      const number = Number(String(versionId).slice(1))
+      db.prepare('DELETE FROM versions WHERE id = ?').run(versionId)
+      if (Number.isInteger(number) && number > 0) {
+        const meta = db.prepare("SELECT value FROM ledger_meta WHERE key = 'next_version_number'").get()
+        const current = Number(meta?.value ?? 1)
+        const reserved = Number.isInteger(current) && current >= 1 ? current : 1
+        db.prepare("INSERT INTO ledger_meta (key, value) VALUES ('next_version_number', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+          .run(String(Math.max(reserved, number + 1)))
+      }
+      if (event) {
+        db.prepare('INSERT INTO events (at, event, task_id, role, data) VALUES (?, ?, ?, ?, ?)')
+          .run(event?.at ?? null, event?.event ?? null, event?.taskId ?? null, event?.role ?? null, JSON.stringify(event))
+      }
+      return true
+    })
+    if (result) bumpDataVersion(this.root)
+    return result
   }
 
   async appendEvent(event) {

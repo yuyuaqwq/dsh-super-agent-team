@@ -2742,8 +2742,17 @@ export function apply(ctx, options = {}) {
           }
           if (payload.reason !== undefined) args.reason = payload.reason
           result = await store.versionCancel(args)
+        } else if (action === 'cleanup') {
+          const args = {
+            sessionId,
+            version_id: payload.version_id,
+            expected_revision: payload.expected_revision,
+          }
+          if (payload.confirm !== undefined) args.confirm = payload.confirm
+          if (payload.reason !== undefined) args.reason = payload.reason
+          result = await store.versionCleanup(args)
         } else {
-          return failure('superteam/invalid-args', 'versionAction supports create, update_plan, activate, or cancel')
+          return failure('superteam/invalid-args', 'versionAction supports create, update_plan, activate, cancel, or cleanup')
         }
         const panel = await panelValue(ctx, store, sessionId, preset)
         return success({ version_result: result, panel })

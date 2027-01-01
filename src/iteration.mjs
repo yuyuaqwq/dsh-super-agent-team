@@ -412,10 +412,18 @@ export function countVersionsStartedInGrant(versions, iteration) {
   if (!iteration?.granted_at) return 0
   const startedAt = Date.parse(iteration.granted_at)
   if (!Number.isFinite(startedAt)) return 0
-  return versions.filter(version => {
+  const cleaned = Array.isArray(iteration.cleaned_versions) ? iteration.cleaned_versions : []
+  const seen = new Set()
+  let count = 0
+  for (const version of [...versions, ...cleaned]) {
+    if (!version || typeof version !== 'object') continue
+    const id = typeof version.id === 'string' ? version.id : null
+    if (id && seen.has(id)) continue
+    if (id) seen.add(id)
     const at = version.activated_at ? Date.parse(version.activated_at) : NaN
-    return Number.isFinite(at) && at >= startedAt
-  }).length
+    if (Number.isFinite(at) && at >= startedAt) count += 1
+  }
+  return count
 }
 
 export function priorReleasedAt(version, versions) {

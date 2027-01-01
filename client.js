@@ -840,6 +840,12 @@ window.__ModuleLoader__.load({
       versionCancelPlanConfirm: '确认取消计划',
       versionCancelPlanNotice: '版本计划已取消。',
       versionCancelPlanReason: '在版本面板取消计划',
+      versionCleanup: '清理记录',
+      versionCleanupConfirmTitle: '清理这个已取消版本？',
+      versionCleanupConfirmText: '版本列表中的这条记录会被移除，终态发版门禁工单会解除版本引用；完整版本快照会保留在审计事件里，但该记录不再出现在列表，无法恢复。',
+      versionCleanupConfirm: '确认清理',
+      versionCleanupNotice: '已取消版本记录已清理，审计快照已保留。',
+      versionCleanupReason: '在版本面板清理已取消版本',
       versionConfirmCancel: '返回',
       versionSelectLabel: '选择要查看的版本',
       versionStatusColumn: '状态',
@@ -1812,6 +1818,12 @@ window.__ModuleLoader__.load({
       versionCancelPlanConfirm: 'Cancel plan',
       versionCancelPlanNotice: 'Version plan cancelled.',
       versionCancelPlanReason: 'Cancelled from the Versions panel',
+      versionCleanup: 'Clean up record',
+      versionCleanupConfirmTitle: 'Clean up this cancelled version?',
+      versionCleanupConfirmText: 'The record is removed from the version list and terminal release-gate tickets lose their version reference. The full snapshot stays in the audit event, but the record no longer appears and cannot be restored.',
+      versionCleanupConfirm: 'Clean up',
+      versionCleanupNotice: 'Cancelled version record cleaned up; the audit snapshot was kept.',
+      versionCleanupReason: 'Cleaned up from the Versions panel',
       versionConfirmCancel: 'Back',
       versionSelectLabel: 'Select a version to view',
       versionStatusColumn: 'Status',
@@ -6562,6 +6574,23 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           })
         }
 
+        async function cleanupVersion(version) {
+          if (!version) return
+          await versionActionRequest('cleanup', {
+            version_id: version.id,
+            expected_revision: version.revision,
+            confirm: true,
+            reason: t('versionCleanupReason'),
+          }, `cleanup:${version.id}`, 'versionCleanupNotice', () => {
+            setVersionConfirm(null)
+            setVersionPlanEditingId(null)
+            setVersionTicketPickerOpen(false)
+            setVersionTicketPickerIds([])
+            setVersionTicketPickerQuery('')
+            if (selectedVersionId === version.id) setSelectedVersionId(null)
+          })
+        }
+
         async function loadVersions(force = false) {
           if (!sessionId || (versionsLoading && !force)) return
           const requestSession = sessionId
@@ -8673,6 +8702,15 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     onClick: () => { void approveVersion(version) },
                   }, versionsBusy === `approve:${version.id}` ? t('versionApproving') : t('versionApprove')))
                 }
+                if (isPrimary && canWrite && version.status === 'cancelled') {
+                  versionActions.push(h('button', {
+                    key: 'cleanup-version',
+                    type: 'button',
+                    className: 'st-btn st-btn--danger-ghost st-btn--sm',
+                    disabled: Boolean(versionsBusy),
+                    onClick: () => setVersionConfirm({ kind: 'cleanup-version', versionId: version.id }),
+                  }, t('versionCleanup')))
+                }
                 const metaRows = [
                   metaItem(t('versionTarget'), version.target_at ? dateLabel(version.target_at) : t('versionNoTarget')),
                   metaItem(t('versionItems'), String(progress.tickets_total ?? ticketsOfVersion.length)),
@@ -8917,6 +8955,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     confirmLabel = t('versionTicketRemove')
                     confirmClass = 'st-btn st-btn--danger-ghost st-btn--sm'
                     onConfirm = () => { void removeVersionTicket(version, versionConfirm.ticketId) }
+                  } else if (versionConfirm.kind === 'cleanup-version') {
+                    title = t('versionCleanupConfirmTitle')
+                    text = `${version.id} · ${version.title} · ${t('versionCleanupConfirmText')}`
+                    confirmLabel = t('versionCleanupConfirm')
+                    confirmClass = 'st-btn st-btn--danger st-btn--sm'
+                    onConfirm = () => { void cleanupVersion(version) }
                   }
                   confirmCard = h('div', { className: 'st-confirm-card', role: 'alert' },
                     h('div', { className: 'st-confirm-title' }, title),
