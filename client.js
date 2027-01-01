@@ -4,6 +4,500 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const ReactDOM = require('react-dom')
     const h = React.createElement
+    function renderMarkdownDocument(source, labels = {}) {
+      const taskDoneLabel = labels.taskDone || 'Completed'
+      const taskOpenLabel = labels.taskOpen || 'Not completed'
+      let keyCounter = 0
+      const nextKey = prefix => `${prefix}-${keyCounter++}`
+      const listPattern = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(.*)$/
+      const wordChar = /[\p{L}\p{N}_]/u
+      const isBlank = line => !line || !line.trim()
+      const indentOf = line => (line.match(/^\s*/) ?? [''])[0].length
+      const unquote = value => {
+        const text = String(value ?? '').trim()
+        if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")) || (text.startsWith('(') && text.endsWith(')'))) return text.slice(1, -1)
+        return text
+      }
+      const parseTarget = value => {
+        const text = String(value ?? '').trim()
+        if (!text) return { url: '', title: '' }
+        if (text.startsWith('<')) {
+          const end = text.indexOf('>')
+          if (end !== -1) {
+            const rest = text.slice(end + 1).trim()
+            return { url: text.slice(1, end), title: rest ? unquote(rest) : '' }
+          }
+        }
+        const match = text.match(/^(\S+)(?:\s+([\s\S]+))?$/)
+        if (!match) return { url: text, title: '' }
+        return { url: match[1], title: match[2] ? unquote(match[2]) : '' }
+      }
+      const safeUrl = value => {
+        const text = String(value ?? '').trim()
+        if (!text) return ''
+        if (text.startsWith('#')) return /^#[^\s]*$/.test(text) ? text : ''
+        if (!/^(https?:\/\/|mailto:)/i.test(text)) return ''
+        try {
+          const parsed = new URL(text)
+          return ['http:', 'https:', 'mailto:'].includes(parsed.protocol) ? parsed.href : ''
+        } catch {
+          return ''
+        }
+      }
+      const safeImageUrl = value => {
+        const url = safeUrl(value)
+        return /^https?:\/\//i.test(url) ? url : ''
+      }
+      const findClosing = (text, start, open, close) => {
+        let depth = 0
+        for (let i = start; i < text.length; i++) {
+          const ch = text[i]
+          if (ch === '\\') {
+            i += 1
+            continue
+          }
+          if (ch === '`') {
+            let run = 1
+            while (text[i + run] === '`') run += 1
+            const fence = '`'.repeat(run)
+            const end = text.indexOf(fence, i + run)
+            if (end !== -1) {
+              i = end + run - 1
+              continue
+            }
+          }
+          if (ch === open) depth += 1
+          else if (ch === close) {
+            depth -= 1
+            if (depth === 0) return i
+          }
+        }
+        return -1
+      }
+      const findEmphasisClose = (text, from, marker) => {
+        let search = from
+        while (search < text.length) {
+          const candidate = text.indexOf(marker, search)
+          if (candidate === -1) return -1
+          const before = candidate > 0 ? text[candidate - 1] : ''
+          const after = text[candidate + marker.length] ?? ''
+          if (candidate > 0 && text[candidate - 1] === '\\') {
+            search = candidate + marker.length
+            continue
+          }
+          if (marker[0] === '_' && (wordChar.test(before) || wordChar.test(after))) {
+            search = candidate + marker.length
+            continue
+          }
+          if (/\s/.test(before)) {
+            search = candidate + marker.length
+            continue
+          }
+          return candidate
+        }
+        return -1
+      }
+      const renderInline = textInput => {
+        const text = String(textInput ?? '')
+        const nodes = []
+        let buffer = ''
+        const flush = () => {
+          if (buffer) {
+            nodes.push(buffer)
+            buffer = ''
+          }
+        }
+        const add = node => {
+          flush()
+          nodes.push(node)
+        }
+        let i = 0
+        while (i < text.length) {
+          const ch = text[i]
+          if (ch === '\n') {
+            if (buffer.endsWith('  ')) {
+              buffer = buffer.slice(0, -2)
+              add(h('br', { key: nextKey('md-br') }))
+            } else if (buffer.endsWith('\\')) {
+              buffer = buffer.slice(0, -1)
+              add(h('br', { key: nextKey('md-br') }))
+            } else {
+              buffer += ' '
+            }
+            i += 1
+            continue
+          }
+          if (ch === '\\' && i + 1 < text.length && /[\\`*_{}\[\]()#+\-.!>~|]/.test(text[i + 1])) {
+            buffer += text[i + 1]
+            i += 2
+            continue
+          }
+          if (ch === '`') {
+            let run = 1
+            while (text[i + run] === '`') run += 1
+            const fence = '`'.repeat(run)
+            const end = text.indexOf(fence, i + run)
+            if (end !== -1) {
+              let code = text.slice(i + run, end)
+              if (code.length >= 2 && code.startsWith(' ') && code.endsWith(' ') && code.trim() !== '') code = code.slice(1, -1)
+              add(h('code', { key: nextKey('md-code'), className: 'st-md-code' }, code))
+              i = end + run
+              continue
+            }
+          }
+          if (ch === '!' && text[i + 1] === '[') {
+            const labelEnd = findClosing(text, i + 1, '[', ']')
+            if (labelEnd !== -1 && text[labelEnd + 1] === '(') {
+              const targetEnd = findClosing(text, labelEnd + 1, '(', ')')
+              if (targetEnd !== -1) {
+                const alt = text.slice(i + 2, labelEnd)
+                const target = parseTarget(text.slice(labelEnd + 2, targetEnd))
+                const url = safeImageUrl(target.url)
+                if (url) {
+                  add(h('img', {
+                    key: nextKey('md-img'),
+                    src: url,
+                    alt,
+                    title: target.title || undefined,
+                    className: 'st-md-image',
+                    loading: 'lazy',
+                    referrerPolicy: 'no-referrer',
+                  }))
+                } else {
+                  add(h('span', { key: nextKey('md-img-alt'), className: 'st-md-image-fallback' }, alt || target.url))
+                }
+                i = targetEnd + 1
+                continue
+              }
+            }
+          }
+          if (ch === '[') {
+            const labelEnd = findClosing(text, i, '[', ']')
+            if (labelEnd !== -1 && text[labelEnd + 1] === '(') {
+              const targetEnd = findClosing(text, labelEnd + 1, '(', ')')
+              if (targetEnd !== -1) {
+                const label = text.slice(i + 1, labelEnd)
+                const target = parseTarget(text.slice(labelEnd + 2, targetEnd))
+                const url = safeUrl(target.url)
+                if (url) {
+                  const external = !url.startsWith('#')
+                  add(h('a', {
+                    key: nextKey('md-a'),
+                    href: url,
+                    title: target.title || undefined,
+                    className: 'st-md-link',
+                    target: external ? '_blank' : undefined,
+                    rel: external ? 'noreferrer noopener' : undefined,
+                  }, ...renderInline(label)))
+                } else {
+                  add(h('span', { key: nextKey('md-link-text'), className: 'st-md-link-text' }, ...renderInline(label)))
+                }
+                i = targetEnd + 1
+                continue
+              }
+            }
+          }
+          if (ch === '<') {
+            const rest = text.slice(i)
+            const auto = rest.match(/^<((?:https?:\/\/|mailto:)[^<>\s]+)>/)
+            if (auto) {
+              const url = safeUrl(auto[1])
+              if (url) add(h('a', { key: nextKey('md-a'), href: url, className: 'st-md-link', target: '_blank', rel: 'noreferrer noopener' }, auto[1]))
+              else buffer += auto[0]
+              i += auto[0].length
+              continue
+            }
+            const email = rest.match(/^<([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)>/)
+            if (email) {
+              add(h('a', { key: nextKey('md-a'), href: `mailto:${email[1]}`, className: 'st-md-link' }, email[1]))
+              i += email[0].length
+              continue
+            }
+          }
+          if (ch === '*' || ch === '_' || ch === '~') {
+            if (ch === '~') {
+              if (text[i + 1] !== '~' || !text[i + 2] || /\s/.test(text[i + 2])) {
+                buffer += ch
+                i += 1
+                continue
+              }
+              const end = findEmphasisClose(text, i + 2, '~~')
+              if (end !== -1) {
+                add(h('del', { key: nextKey('md-del') }, ...renderInline(text.slice(i + 2, end))))
+                i = end + 2
+                continue
+              }
+              buffer += ch
+              i += 1
+              continue
+            }
+            if (ch === '_' && wordChar.test(text[i - 1] ?? '')) {
+              buffer += ch
+              i += 1
+              continue
+            }
+            const triple = ch.repeat(3)
+            let handled = false
+            if (text.startsWith(triple, i)) {
+              const end = findEmphasisClose(text, i + 3, triple)
+              if (end !== -1) {
+                add(h('strong', { key: nextKey('md-strong') }, h('em', { key: nextKey('md-em') }, ...renderInline(text.slice(i + 3, end)))))
+                i = end + 3
+                handled = true
+              }
+            }
+            if (handled) continue
+            const count = text[i + 1] === ch ? 2 : 1
+            const marker = ch.repeat(count)
+            if (!text[i + count] || /\s/.test(text[i + count])) {
+              buffer += ch
+              i += 1
+              continue
+            }
+            const end = findEmphasisClose(text, i + count, marker)
+            if (end !== -1) {
+              const tag = count === 2 ? 'strong' : 'em'
+              add(h(tag, { key: nextKey(`md-${tag}`) }, ...renderInline(text.slice(i + count, end))))
+              i = end + count
+              continue
+            }
+            buffer += ch
+            i += 1
+            continue
+          }
+          buffer += ch
+          i += 1
+        }
+        flush()
+        return nodes
+      }
+      const splitTableRow = line => {
+        let value = String(line ?? '').trim()
+        if (value.startsWith('|')) value = value.slice(1)
+        if (value.endsWith('|') && !value.endsWith('\\|')) value = value.slice(0, -1)
+        const cells = []
+        let current = ''
+        let inCode = false
+        for (let i = 0; i < value.length; i++) {
+          const ch = value[i]
+          if (ch === '\\' && i + 1 < value.length) {
+            current += ch + value[++i]
+            continue
+          }
+          if (ch === '`') inCode = !inCode
+          if (ch === '|' && !inCode) {
+            cells.push(current.trim())
+            current = ''
+            continue
+          }
+          current += ch
+        }
+        cells.push(current.trim())
+        return cells
+      }
+      const isTableStart = (lines, index) => {
+        const header = lines[index]
+        const separator = lines[index + 1]
+        if (!header || !separator || !header.includes('|') || !separator.includes('|')) return false
+        const headerCells = splitTableRow(header)
+        const separatorCells = splitTableRow(separator)
+        return headerCells.length > 0 && headerCells.length === separatorCells.length && separatorCells.every(cell => /^:?-{3,}:?$/.test(cell.trim()))
+      }
+      const isBlockStart = (lines, index) => {
+        const line = lines[index]
+        if (isBlank(line)) return true
+        if (/^ {0,3}(`{3,}|~{3,})/.test(line)) return true
+        if (/^ {0,3}#{1,6}[ \t]+/.test(line)) return true
+        if (/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line)) return true
+        if (/^ {0,3}>/.test(line)) return true
+        if (listPattern.test(line)) return true
+        return isTableStart(lines, index)
+      }
+      const parseBlocks = lines => {
+        const blocks = []
+        let i = 0
+        while (i < lines.length) {
+          const line = lines[i]
+          if (isBlank(line)) {
+            i += 1
+            continue
+          }
+          const fence = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
+          if (fence) {
+            const fenceMarker = fence[1]
+            const fenceChar = fenceMarker[0]
+            const fenceLength = fenceMarker.length
+            const language = fence[2].trim().split(/\s+/)[0] || ''
+            const code = []
+            i += 1
+            while (i < lines.length) {
+              const close = lines[i].match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/)
+              if (close && close[1][0] === fenceChar && close[1].length >= fenceLength) {
+                i += 1
+                break
+              }
+              code.push(lines[i])
+              i += 1
+            }
+            blocks.push(h('pre', { key: nextKey('md-pre'), className: 'st-md-pre' },
+              h('code', { key: nextKey('md-codeblock'), className: language ? `language-${language}` : undefined }, code.join('\n'))))
+            continue
+          }
+          const heading = line.match(/^ {0,3}(#{1,6})[ \t]+(.*)$/)
+          if (heading) {
+            const level = heading[1].length
+            const content = heading[2].replace(/[ \t]+#+[ \t]*$/, '').trim()
+            blocks.push(h(`h${level}`, { key: nextKey(`md-h${level}`), className: `st-md-h st-md-h${level}` }, ...renderInline(content)))
+            i += 1
+            continue
+          }
+          if (/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line)) {
+            blocks.push(h('hr', { key: nextKey('md-hr'), className: 'st-md-hr' }))
+            i += 1
+            continue
+          }
+          if (/^ {0,3}>/.test(line)) {
+            const quoted = []
+            while (i < lines.length) {
+              const quote = lines[i].match(/^ {0,3}> ?(.*)$/)
+              if (!quote) break
+              quoted.push(quote[1])
+              i += 1
+            }
+            blocks.push(h('blockquote', { key: nextKey('md-blockquote'), className: 'st-md-blockquote' }, ...parseBlocks(quoted)))
+            continue
+          }
+          const listMatch = line.match(listPattern)
+          if (listMatch) {
+            const baseIndent = listMatch[1].length
+            const ordered = /^\d/.test(listMatch[2])
+            const startNumber = ordered ? Number.parseInt(listMatch[2], 10) : 1
+            const items = []
+            let hasTasks = false
+            while (i < lines.length) {
+              const itemMatch = lines[i].match(listPattern)
+              if (!itemMatch) break
+              const indent = itemMatch[1].length
+              if (indent !== baseIndent) break
+              if (/^\d/.test(itemMatch[2]) !== ordered) break
+              const marker = itemMatch[2]
+              const contentIndent = indent + marker.length + itemMatch[3].length
+              const itemLines = [itemMatch[4]]
+              i += 1
+              while (i < lines.length) {
+                const next = lines[i]
+                if (isBlank(next)) {
+                  let j = i + 1
+                  while (j < lines.length && isBlank(lines[j])) j += 1
+                  if (j >= lines.length) {
+                    i = j
+                    break
+                  }
+                  const nextIndent = indentOf(lines[j])
+                  const nextList = lines[j].match(listPattern)
+                  if (nextList && nextIndent === baseIndent) {
+                    i = j
+                    break
+                  }
+                  if (nextIndent > baseIndent) {
+                    itemLines.push('')
+                    i += 1
+                    continue
+                  }
+                  i = j
+                  break
+                }
+                const nextIndent = indentOf(next)
+                const nextList = next.match(listPattern)
+                if (nextList && nextIndent === baseIndent) break
+                if (nextIndent <= baseIndent) break
+                itemLines.push(next.slice(Math.min(nextIndent, contentIndent)))
+                i += 1
+              }
+              items.push(itemLines)
+            }
+            const itemNodes = items.map(itemLines => {
+              let task = null
+              let linesForItem = itemLines
+              if (itemLines.length > 0) {
+                const taskMatch = itemLines[0].match(/^\[([ xX])\][ \t]+(.*)$/)
+                if (taskMatch) {
+                  task = taskMatch[1].toLowerCase() === 'x'
+                  hasTasks = true
+                  linesForItem = [taskMatch[2], ...itemLines.slice(1)]
+                }
+              }
+              const contentBlocks = parseBlocks(linesForItem)
+              const firstBlock = contentBlocks[0]
+              const content = firstBlock && firstBlock.type === 'p'
+                ? [...firstBlock.children, ...contentBlocks.slice(1)]
+                : contentBlocks
+              return h('li', { key: nextKey('md-li'), className: task === null ? undefined : 'st-md-task' },
+                task === null ? null : h('input', {
+                  key: nextKey('md-task-box'),
+                  type: 'checkbox',
+                  checked: task,
+                  readOnly: true,
+                  'aria-label': task ? taskDoneLabel : taskOpenLabel,
+                }),
+                ...content)
+            })
+            blocks.push(h(ordered ? 'ol' : 'ul', {
+              key: nextKey('md-list'),
+              className: `st-md-list${hasTasks ? ' st-md-task-list' : ''}`,
+              ...(ordered && startNumber > 1 ? { start: startNumber } : {}),
+            }, ...itemNodes))
+            continue
+          }
+          if (isTableStart(lines, i)) {
+            const header = splitTableRow(lines[i])
+            const alignments = splitTableRow(lines[i + 1]).map(cell => {
+              const value = cell.trim()
+              if (value.startsWith(':') && value.endsWith(':')) return 'center'
+              if (value.endsWith(':')) return 'right'
+              if (value.startsWith(':')) return 'left'
+              return undefined
+            })
+            i += 2
+            const rows = []
+            while (i < lines.length && !isBlank(lines[i]) && lines[i].includes('|')) {
+              const cells = splitTableRow(lines[i])
+              while (cells.length < header.length) cells.push('')
+              rows.push(cells.slice(0, header.length))
+              i += 1
+            }
+            blocks.push(h('div', { key: nextKey('md-table-wrap'), className: 'st-md-table-wrap' },
+              h('table', { key: nextKey('md-table'), className: 'st-md-table' },
+                h('thead', { key: nextKey('md-thead') },
+                  h('tr', { key: nextKey('md-tr') }, ...header.map((cell, index) => h('th', {
+                    key: nextKey('md-th'),
+                    style: alignments[index] ? { textAlign: alignments[index] } : undefined,
+                  }, ...renderInline(cell))))),
+                rows.length > 0
+                  ? h('tbody', { key: nextKey('md-tbody') },
+                      ...rows.map(row => h('tr', { key: nextKey('md-tr') }, ...row.map((cell, index) => h('td', {
+                        key: nextKey('md-td'),
+                        style: alignments[index] ? { textAlign: alignments[index] } : undefined,
+                      }, ...renderInline(cell))))))
+                  : null)))
+            continue
+          }
+          const paragraph = []
+          while (i < lines.length && !isBlank(lines[i]) && (paragraph.length === 0 || !isBlockStart(lines, i))) {
+            paragraph.push(lines[i])
+            i += 1
+          }
+          if (paragraph.length > 0) {
+            blocks.push(h('p', { key: nextKey('md-p') }, ...renderInline(paragraph.join('\n'))))
+          } else {
+            i += 1
+          }
+        }
+        return blocks
+      }
+      const lines = String(source ?? '').replace(/\r\n?/g, '\n').split('\n')
+      return h('div', { key: nextKey('md-root'), className: 'st-md' }, ...parseBlocks(lines))
+    }
 
     const NS = 'superteam.panel'
     const zh = {
@@ -661,9 +1155,11 @@ window.__ModuleLoader__.load({
       documentsShare: '共享',
       documentsDelete: '删除',
       documentsContentEmpty: '（空文档）',
+      markdownTaskDone: '已完成',
+      markdownTaskOpen: '未完成',
       documentsTitle: '标题',
       documentsContent: '正文',
-      documentsContentHelp: '正文上限 120000 字符；文档正文不会放进信箱邮件。',
+      documentsContentHelp: '支持 Markdown（标题、列表、待办、代码块、表格等）；正文上限 120000 字符；文档正文不会放进信箱邮件。',
       documentsFolderName: '文件夹名称',
       documentsFolderParent: '上级文件夹',
       documentsSaveDocument: '保存文档',
@@ -1601,9 +2097,11 @@ window.__ModuleLoader__.load({
       documentsShare: 'Share',
       documentsDelete: 'Delete',
       documentsContentEmpty: '(empty document)',
+      markdownTaskDone: 'Completed',
+      markdownTaskOpen: 'Not completed',
       documentsTitle: 'Title',
       documentsContent: 'Content',
-      documentsContentHelp: 'Up to 120,000 characters. Document bodies are never placed in mailbox mail.',
+      documentsContentHelp: 'Supports Markdown (headings, lists, task checkboxes, code blocks, tables and more). Up to 120,000 characters. Document bodies are never placed in mailbox mail.',
       documentsFolderName: 'Folder name',
       documentsFolderParent: 'Parent folder',
       documentsSaveDocument: 'Save document',
@@ -2524,7 +3022,33 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 .st-tool-pre{margin:8px 0 0;max-height:260px;overflow:auto;padding:10px 12px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
 .st-tool-grants{display:flex;flex-wrap:wrap;gap:8px 14px}
 .st-tool-grant{display:inline-flex;align-items:center;gap:6px;font-size:13px}
-.st-doc-content{margin:0;max-height:420px;overflow:auto;padding:14px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font-family:inherit;font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:break-word}
+.st-md{max-height:560px;overflow:auto;padding:14px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+.st-md>:first-child{margin-top:0}
+.st-md>:last-child{margin-bottom:0}
+.st-md-h{margin:16px 0 8px;font-weight:600;line-height:1.4}
+.st-md-h1{font-size:20px}
+.st-md-h2{font-size:17px}
+.st-md-h3{font-size:15px}
+.st-md-h4,.st-md-h5,.st-md-h6{font-size:14px}
+.st-md p{margin:8px 0}
+.st-md-list{margin:8px 0;padding-left:22px}
+.st-md-list li{margin:4px 0}
+.st-md-task-list{padding-left:4px}
+.st-md-task{list-style:none}
+.st-md-task input{margin:0 6px 0 0;vertical-align:middle;accent-color:var(--st-accent)}
+.st-md-code{padding:1px 5px;border-radius:5px;background:color-mix(in srgb,var(--st-text) 8%,transparent);font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+.st-md-pre{margin:10px 0;padding:12px;overflow:auto;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface);color:var(--st-text);font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre}
+.st-md-pre code{font:inherit;white-space:pre}
+.st-md-blockquote{margin:8px 0;padding:2px 12px;border-left:3px solid var(--st-accent);color:var(--st-sub)}
+.st-md-link{color:var(--st-accent);text-decoration:underline;text-underline-offset:2px}
+.st-md-link-text{color:var(--st-sub)}
+.st-md-image{display:block;max-width:100%;height:auto;margin:8px 0;border-radius:6px}
+.st-md-image-fallback{color:var(--st-sub)}
+.st-md-hr{margin:14px 0;border:0;border-top:1px solid var(--st-line)}
+.st-md-table-wrap{margin:10px 0;overflow-x:auto}
+.st-md-table{border-collapse:collapse;width:max-content;max-width:100%;font-size:12px}
+.st-md-table th,.st-md-table td{padding:6px 10px;border:1px solid var(--st-line);vertical-align:top;text-align:left;overflow-wrap:anywhere}
+.st-md-table th{background:var(--st-surface);font-weight:600}
 .st-doc-layout{display:grid;grid-template-columns:minmax(220px,270px) minmax(0,1fr);gap:14px;align-items:start}
 .st-doc-tree{display:flex;flex-direction:column;gap:2px;min-width:0;max-height:600px;overflow:auto}
 .st-doc-tree-row{display:flex;align-items:center;gap:2px;min-width:0;border-radius:7px}
@@ -11335,7 +11859,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 sharedNames.length > 0
                   ? sharedNames.map((name, index) => h('span', { key: `document-detail-share-${index}`, className: 'st-version-role-chip' }, name))
                   : h('span', { className: 'st-muted' }, t('documentsSharedNone'))),
-              h('pre', { className: 'st-doc-content' }, detail.content || t('documentsContentEmpty'))))
+              detail.content
+                ? renderMarkdownDocument(detail.content, { taskDone: t('markdownTaskDone'), taskOpen: t('markdownTaskOpen') })
+                : h('p', { className: 'st-muted' }, t('documentsContentEmpty'))))
           }
           if (!documentDetail && !documentDetailLoading) mainChildren.push(documentListSection)
           children.push(h('div', { key: 'document-workspace', className: 'st-doc-layout' },

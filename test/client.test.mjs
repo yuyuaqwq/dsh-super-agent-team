@@ -770,6 +770,12 @@ test('client exposes employee documents with folder browsing, sharing and primar
   assert.match(source, /className: 'st-doc-tree-select'/)
   assert.match(source, /st-doc-layout/)
   assert.match(source, /disabled: form\.mode === 'edit' \|\| Boolean\(documentBusy\)/)
+  assert.match(source, /function renderMarkdownDocument\(source, labels = \{\}\)/)
+  assert.match(source, /renderMarkdownDocument\(detail\.content, \{ taskDone: t\('markdownTaskDone'\), taskOpen: t\('markdownTaskOpen'\) \}\)/)
+  assert.match(source, /markdownTaskDone: '已完成'/)
+  assert.match(source, /markdownTaskOpen: '未完成'/)
+  assert.match(source, /documentsContentHelp: '支持 Markdown/)
+  assert.doesNotMatch(source, /dangerouslySetInnerHTML/)
 })
 
 test('client exposes a read-only team mailbox viewer with employee and status filters', () => {
