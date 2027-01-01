@@ -3,7 +3,7 @@ import { TeamError } from './team-errors.mjs'
 export const TICKET_TYPE_KEY_RE = /^[a-z][a-z0-9_-]{0,31}$/
 export const MAX_TICKET_TYPES = 24
 export const MAX_TICKET_TYPE_STEPS = 16
-export const TICKET_COLOR_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle']
+export const TICKET_COLOR_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle', 'teal', 'violet']
 
 const BUILTIN_TICKET_TYPES = [
   {
@@ -22,7 +22,7 @@ const BUILTIN_TICKET_TYPES = [
     key: 'task',
     label: '任务',
     description: '边界清晰的执行任务，使用当前团队的默认流程。',
-    color: 'neutral',
+    color: 'success',
   },
   {
     key: 'research',
@@ -40,14 +40,14 @@ const BUILTIN_TICKET_TYPES = [
     key: 'epic',
     label: '史诗',
     description: '可以容纳多个子工单的大主题。',
-    color: 'success',
+    color: 'violet',
   },
 ]
 
 export const BUILTIN_TICKET_TYPE_KEYS = BUILTIN_TICKET_TYPES.map(type => type.key)
 
 function defaultTicketTypeColor(key) {
-  return BUILTIN_TICKET_TYPES.find(def => def.key === key)?.color ?? 'accent'
+  return BUILTIN_TICKET_TYPES.find(def => def.key === key)?.color ?? 'teal'
 }
 
 function normalizeTicketColor(value, key, errorCode) {

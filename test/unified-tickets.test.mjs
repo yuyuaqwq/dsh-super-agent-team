@@ -35,7 +35,9 @@ test('ticket type registry controls default workflows and protects in-use types'
   assert.deepEqual(bug.steps, ['developer', 'tester', 'auditor'])
   assert.equal(feature.color, 'accent')
   assert.equal(bug.color, 'error')
+  assert.equal(initial.ticket_types.find(type => type.key === 'task').color, 'success')
   assert.equal(initial.ticket_types.find(type => type.key === 'chore').color, 'idle')
+  assert.equal(initial.ticket_types.find(type => type.key === 'epic').color, 'violet')
 
   const bugTicket = await store.taskCreate({
     title: 'Button does nothing',
@@ -274,6 +276,12 @@ test('ticket types and select field options store theme color tones', async (t) 
     steps: ['developer', 'tester'],
   })
   assert.equal(type.type.color, 'error')
+  const defaultColored = await store.saveTicketType({
+    key: 'ops',
+    label: '运维',
+    steps: ['developer'],
+  })
+  assert.equal(defaultColored.type.color, 'teal')
   const field = await store.saveTicketField({
     key: 'severity_tier',
     label: '影响层级',

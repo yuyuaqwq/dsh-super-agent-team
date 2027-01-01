@@ -55,7 +55,7 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
 | `write_scopes` / `budget` / `model_overrides` / `memory_filter` | 并行写锁范围、软预算、模型覆盖、记忆过滤，沿用任务执行规则；另有 `createdAt` / `updatedAt` / `deliveredAt` 等时间与交付字段。 |
 
 ### 2.2 工单类型注册表
-类型保存在 `config.ticket_types`，每项为 `{ key, label, description, color, steps }`。`key` 匹配 `^[a-z][a-z0-9_-]{0,31}$`；`label` 1–60 字符；`description` 0–500 字符；`color` 是主题色名（`neutral` / `accent` / `success` / `warn` / `error` / `idle`，缺省自定义类型为 `accent`，内置类型各有默认色）；`steps` 为 1–16 个可执行岗位、自动去重。项目最多 24 个类型，至少 1 个。颜色只保存主题名，不保存具体色值，由客户端映射到当前主题 token。
+类型保存在 `config.ticket_types`，每项为 `{ key, label, description, color, steps }`。`key` 匹配 `^[a-z][a-z0-9_-]{0,31}$`；`label` 1–60 字符；`description` 0–500 字符；`color` 是主题色名（`neutral` / `accent` / `success` / `warn` / `error` / `idle` / `teal` / `violet`，缺省自定义类型为 `teal`，内置类型各有默认色：需求 accent、缺陷 error、任务 success、调研 warn、杂项 idle、史诗 violet）；`steps` 为 1–16 个可执行岗位、自动去重。项目最多 24 个类型，至少 1 个。颜色只保存主题名，不保存具体色值，由客户端映射到当前主题 token。
 内置类型为 `feature`（需求）、`bug`（缺陷）、`task`（任务）、`research`（调研）、`chore`（杂项）、`epic`（史诗）。缺省流程规则：
 - 非 `bug` 类型：使用团队默认流程 `config.settings.defaultSteps` 中仍可执行的岗位；若一个都不剩，取团队中可执行岗位。工单流程在创建时写入工单，之后不再随类型/团队默认变化。
 - `bug`：默认 `developer → tester → auditor` / `reviewer`。只有 `developer` 与 `tester` 都是可执行岗位时才用这套特殊流程，并依次追加可执行的 `auditor`、`reviewer`；否则回退团队默认流程。

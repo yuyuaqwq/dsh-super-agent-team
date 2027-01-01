@@ -335,6 +335,8 @@ window.__ModuleLoader__.load({
       toneWarn: '橙色',
       toneError: '红色',
       toneIdle: '蓝灰色',
+      toneTeal: '青色',
+      toneViolet: '紫色',
       ticketTypeColor: '颜色',
       ticketTypeColorHint: '只保存主题色名，随浅色/深色主题自动适配。',
       ticketFieldOptionColors: '选项颜色',
@@ -1069,6 +1071,8 @@ window.__ModuleLoader__.load({
       toneWarn: 'Orange',
       toneError: 'Red',
       toneIdle: 'Blue-gray',
+      toneTeal: 'Teal',
+      toneViolet: 'Purple',
       ticketTypeColor: 'Color',
       ticketTypeColorHint: 'Store a theme tone name so the color adapts to light and dark themes.',
       ticketFieldOptionColors: 'Option colors',
@@ -1939,6 +1943,8 @@ textarea.st-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;r
 .st-tone-pill--warn{color:var(--st-warn-text);background:color-mix(in srgb,var(--st-warn) 11%,transparent);border-color:color-mix(in srgb,var(--st-warn) 24%,transparent)}
 .st-tone-pill--error{color:var(--st-error-text);background:color-mix(in srgb,var(--st-error) 11%,transparent);border-color:color-mix(in srgb,var(--st-error) 22%,transparent)}
 .st-tone-pill--idle{color:color-mix(in srgb,var(--st-idle) 65%,var(--st-text));background:color-mix(in srgb,var(--st-idle) 11%,transparent);border-color:color-mix(in srgb,var(--st-idle) 20%,transparent)}
+.st-tone-pill--teal{color:color-mix(in srgb,var(--st-success) 58%,var(--st-text));background:color-mix(in srgb,color-mix(in srgb,var(--st-success) 55%,var(--st-accent)) 12%,transparent);border-color:color-mix(in srgb,color-mix(in srgb,var(--st-success) 55%,var(--st-accent)) 24%,transparent)}
+.st-tone-pill--violet{color:color-mix(in srgb,var(--st-accent) 58%,var(--st-text));background:color-mix(in srgb,color-mix(in srgb,var(--st-accent) 55%,var(--st-error)) 12%,transparent);border-color:color-mix(in srgb,color-mix(in srgb,var(--st-accent) 55%,var(--st-error)) 24%,transparent)}
 .st-version-priority-pill--high{color:var(--st-error-text);background:color-mix(in srgb,var(--st-error) 13%,transparent);border-color:color-mix(in srgb,var(--st-error) 22%,transparent)}
 .st-version-priority-pill--normal{color:var(--st-sub);background:color-mix(in srgb,var(--st-text) 6%,transparent);border-color:var(--st-line-soft)}
 .st-version-priority-pill--low{color:color-mix(in srgb,var(--st-idle) 65%,var(--st-text));background:color-mix(in srgb,var(--st-idle) 10%,transparent);border-color:color-mix(in srgb,var(--st-idle) 18%,transparent)}
@@ -2321,7 +2327,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
       const fallbackText = (key) => zh[key] ?? en[key] ?? key
       const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'templates', 'watch']
       const DETAIL_TAB_IDS = ['overview', 'records', 'memory']
-      const TICKET_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle']
+      const TICKET_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle', 'teal', 'violet']
+      const TICKET_TYPE_DEFAULT_TONES = { feature: 'accent', bug: 'error', task: 'success', research: 'warn', chore: 'idle', epic: 'violet' }
       const ticketToneLabel = (tone, t) => {
         switch (tone) {
           case 'neutral': return t('toneNeutral')
@@ -2329,6 +2336,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           case 'warn': return t('toneWarn')
           case 'error': return t('toneError')
           case 'idle': return t('toneIdle')
+          case 'teal': return t('toneTeal')
+          case 'violet': return t('toneViolet')
           case 'accent':
           default: return t('toneAccent')
         }
@@ -2404,7 +2413,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
       function ticketTypeTone(type, ticketTypes = null) {
         const definition = Array.isArray(ticketTypes) ? ticketTypes.find(item => item.key === type) : null
-        return TICKET_TONES.includes(definition?.color) ? definition.color : 'accent'
+        return TICKET_TONES.includes(definition?.color)
+          ? definition.color
+          : (TICKET_TYPE_DEFAULT_TONES[type] ?? 'teal')
       }
 
       function ticketTypeTag(type, t, ticketTypes = null) {
@@ -4049,7 +4060,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [ticketCreateBusy, setTicketCreateBusy] = React.useState(false)
         const [ticketCreateError, setTicketCreateError] = React.useState('')
         const [ticketCreateNotice, setTicketCreateNotice] = React.useState('')
-        const [ticketTypeForm, setTicketTypeForm] = React.useState({ key: '', label: '', description: '', color: 'accent', steps: [] })
+        const [ticketTypeForm, setTicketTypeForm] = React.useState({ key: '', label: '', description: '', color: 'teal', steps: [] })
         const [ticketTypeEditingKey, setTicketTypeEditingKey] = React.useState('')
         const [ticketTypeBusy, setTicketTypeBusy] = React.useState(false)
         const [ticketTypeNotice, setTicketTypeNotice] = React.useState('')
@@ -4065,7 +4076,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setTicketCreateError('')
           setTicketCreateNotice('')
           setTicketTypeEditingKey('')
-          setTicketTypeForm({ key: '', label: '', description: '', color: 'accent', steps: [] })
+          setTicketTypeForm({ key: '', label: '', description: '', color: 'teal', steps: [] })
           setTicketTypeBusy(false)
           setTicketTypeNotice('')
           setTicketTypeError('')
@@ -5414,7 +5425,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             key: type?.key ?? '',
             label: type?.label ?? '',
             description: type?.description ?? '',
-            color: type?.color ?? 'accent',
+            color: type ? ticketTypeTone(type.key, ticketTypeDefinitions) : 'teal',
             steps: Array.isArray(type?.steps) ? [...type.steps] : [],
           })
           setTicketTypeError('')
@@ -5449,14 +5460,14 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               key,
               label,
               description: form.description.trim(),
-              color: form.color || 'accent',
+              color: form.color || 'teal',
               steps: form.steps,
             })
             if (currentSessionRef.current !== requestSession) return
             if (result?.panel) setData(result.panel)
             setTicketTypeNotice(t('ticketTypeSavedNotice'))
             setTicketTypeEditingKey('')
-            setTicketTypeForm({ key: '', label: '', description: '', color: 'accent', steps: [] })
+            setTicketTypeForm({ key: '', label: '', description: '', color: 'teal', steps: [] })
           } catch (err) {
             if (currentSessionRef.current === requestSession) {
               setTicketTypeError(friendlyHostError(err instanceof Error ? err.message : String(err), t))
@@ -5479,7 +5490,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             setTicketTypeNotice(t('ticketTypeDeletedNotice'))
             if (ticketTypeEditingKey === key) {
               setTicketTypeEditingKey('')
-              setTicketTypeForm({ key: '', label: '', description: '', color: 'accent', steps: [] })
+              setTicketTypeForm({ key: '', label: '', description: '', color: 'teal', steps: [] })
             }
           } catch (err) {
             if (currentSessionRef.current === requestSession) {
@@ -7603,7 +7614,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 : ticketTypeDefinitions.map(type => h('div', { key: type.key, className: 'st-field-row' },
                     h('div', { className: 'st-item-title' },
                       h('span', { className: 'st-id' }, type.key),
-                      h('span', { className: `st-tone-pill st-tone-pill--${TICKET_TONES.includes(type.color) ? type.color : 'accent'}` }, type.label)),
+                    h('span', { className: `st-tone-pill st-tone-pill--${ticketTypeTone(type.key, ticketTypeDefinitions)}` }, type.label)),
                     type.description ? h('span', { className: 'st-muted' }, type.description) : null,
                     h('div', { className: 'st-version-role-flow' },
                       ...type.steps.map((roleId, index) => h('span', { key: `${type.key}-${index}`, className: 'st-version-role-chip' }, versionRoleName(roleId)))),
@@ -8843,7 +8854,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   h('span', {}, `${t('ticketTypeManager')} ·`),
                   ...(template.ticket_types ?? []).map(type => h('span', {
                     key: type.key,
-                    className: `st-tone-pill st-tone-pill--${TICKET_TONES.includes(type.color) ? type.color : 'accent'}`,
+                    className: `st-tone-pill st-tone-pill--${ticketTypeTone(type.key, template.ticket_types)}`,
                   }, type.label)))
               : null,
             confirmDelete
