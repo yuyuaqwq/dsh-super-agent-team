@@ -476,7 +476,7 @@ node scripts/seed-example-tools.mjs <project-root>
 
 **当前版本不会强制做的事**
 
-- 工具守卫在工具层强制：PM 和员工预设都拒绝文件工具直接访问 `ledger.sqlite*`；员工预设还会在 agent 创建/恢复时把会话 `sandbox/mode` 设为 `workspace-write`，文件与 Shell 写入只能落在该员工当前会话 cwd 内（DSH 工作区限制，可能额外允许平台临时目录），文件工具写 cwd 外和 Shell `workdir` 指向 cwd 外都会被守卫拒绝。员工还拒绝 `.super-team` 控制文件（只允许读 `handoffs` 和当前 worktree、写当前 worktree）以及包含 `.super-team` 或 `ledger.sqlite` 的 Shell 命令；PM 仍可管理 `config.json` 等非账本配置。读取在 `workspace-write` 下仍可跨 cwd，但账本与 `.super-team` 控制文件被守卫拒绝。Shell 文本检查是补充护栏，不是完整 OS 隔离；并行任务各自 worktree，串行任务和员工直聊使用项目根目录作为 cwd。
+- 工具守卫在工具层强制：PM 和员工预设都拒绝文件工具直接访问 `ledger.sqlite*`；员工预设还会在 agent 创建/恢复时把会话 `sandbox/mode` 设为 `workspace-write`，文件与 Shell 写入只能落在该员工当前会话 cwd 内（DSH 工作区限制，可能额外允许平台临时目录），文件工具写 cwd 外和 Shell `workdir` 指向 cwd 外都会被守卫拒绝。员工还拒绝 `.super-team` 控制文件（只允许读 `handoffs` 和当前 worktree、写当前 worktree）以及包含 `.super-team` 或 `ledger.sqlite` 的 Shell 命令；PM 仍可管理 `config.json` 等非账本配置。读取在 `workspace-write` 下仍可跨 cwd，但账本与 `.super-team` 控制文件被守卫拒绝。Shell 文本检查是补充护栏，不是完整 OS 隔离；并行任务各自 worktree，串行任务和员工直聊使用项目根目录作为 cwd。 员工工具采用显式白名单，未列出的工具默认拒绝：DSH 基座注入的 `cua_run_code` 仍可能出现在员工可见工具列表中，但调用时会返回员工工具不可用。`superteam_tools` 只执行用户审核发布的共享工具，仍按 Host 权限运行，是设计内的跨目录出口。
 - 插件限制了同一项目的主 PM 会话和 active 上限，但无法阻止你在别的会话或外部工具中同时改同一个仓库；并行模式下主工作区必须在开始前保持干净，外部并发修改会导致集成失败而不是被自动覆盖。
 - 并行任务完成时插件会自动提交该任务 worktree 并本地合并到主线（并运行配置的回归命令）；它不会 push、部署、发布、发消息、删除生产数据、付费或改密钥；按 PM 规则，这些需要你明确确认。
 - 仍未实现：`max_steps` 硬性截断和风险分级流程模板。这些在 mygame 的优化需求单中属于后续 P1/P2。
@@ -622,6 +622,6 @@ git push
 
 - 文档信息与正文分层（2027-01-01）：文档阅读态拆成上下两个独立框：上方紧凑的信息框保留面包屑、标题、ID/版本、操作按钮、所有者、文件夹、共享与修改时间；下方是独占右栏宽度的 `.st-md` Markdown 阅读面板，不再嵌套在信息卡片内。移除 560px 内部高度上限，改由面板整体滚动；正文 14px / 1.8 行高，代码块和表格更宽松；文档树最大宽度从 270px 收窄到 240px，右侧阅读区更宽。扩展客户端文档断言，全量 **249 项**通过；无 schema 变更，需要完整重启 DSH。
 
-- 员工账本守卫与工作区写限制（2027-01-01）：PM 与员工预设都通过 `ctx.tools.guard` 拒绝文件工具访问 `ledger.sqlite*`；员工会话在创建/恢复时把 `sandbox/mode` 强制为 `workspace-write`，并用守卫要求文件工具写路径和 Shell `workdir` 都在当前会话 cwd 内；员工还拒绝 `.super-team` 控制文件、其他 worktree、handoffs/自身 worktree 之外的团队文件，以及包含 `.super-team`/`ledger.sqlite` 的 Shell 命令，只放行 handoffs 与当前 worktree。PM 仍可改 `config.json` 等非账本配置。读取在 workspace-write 下仍可跨 cwd，但账本与控制文件被守卫拒绝。并行任务各自 worktree；串行任务/员工直聊当前共用项目根目录 cwd。新增 6 项守卫测试（含 sandbox 模式事件断言）；全量 **255 项**通过；无 schema 变更，需完整重启 DSH。 已在隔离 DSH 运行时中用真实 `superteam-worker` agent 验证：`workspace-write` 生效、cwd 内文件/Shell 写入成功，cwd 外写入与账本/控制文件访问被拒绝；临时 profile 和工作区随后已清理。
+- 员工账本守卫与工作区写限制（2027-01-01）：PM 与员工预设都通过 `ctx.tools.guard` 拒绝文件工具访问 `ledger.sqlite*`；员工会话在创建/恢复时把 `sandbox/mode` 强制为 `workspace-write`，并用守卫要求文件工具写路径和 Shell `workdir` 都在当前会话 cwd 内；员工还拒绝 `.super-team` 控制文件、其他 worktree、handoffs/自身 worktree 之外的团队文件，以及包含 `.super-team`/`ledger.sqlite` 的 Shell 命令，只放行 handoffs 与当前 worktree。PM 仍可改 `config.json` 等非账本配置。读取在 workspace-write 下仍可跨 cwd，但账本与控制文件被守卫拒绝。并行任务各自 worktree；串行任务/员工直聊当前共用项目根目录 cwd。新增 6 项守卫测试（含 sandbox 模式事件断言）；全量 **255 项**通过；无 schema 变更，需完整重启 DSH。 已在隔离 DSH 运行时中用真实 `superteam-worker` agent 验证：`workspace-write` 生效、cwd 内文件/Shell 写入成功，cwd 外写入与账本/控制文件访问被拒绝；临时 profile 和工作区随后已清理。 员工工具已改为白名单，`cua_run_code` 等未列入工具调用默认拒绝（DSH 基座仍可能使其出现在工具列表）；隔离 DSH 真机复测确认 `cua_run_code` 调用被拒。
 
 更详细的设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。

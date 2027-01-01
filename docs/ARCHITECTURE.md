@@ -140,7 +140,7 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 ## 8. 安全边界
 
 - 所有写操作先校验 preset、PM 主会话绑定和权限；secondary 会话、错误 preset 和只读全局页不能改账本。
-- **账本访问守卫与员工工作区。** PM 与 worker 预设在 `apply` 时注册 `ctx.tools.guard`：文件、搜索与补丁工具按解析后的真实路径拒绝访问 `ledger.sqlite*`；PM 仍可读写 `config.json` 等非账本配置。worker 在 `agent/created`（含恢复）时把会话 `sandbox/mode` 设为 `workspace-write`，文件工具写路径和 Shell `workdir` 必须位于该会话 cwd 内；worker 还拒绝 `.super-team` 控制文件（只允许读 `handoffs` 和当前 worktree、写当前 worktree）以及包含 `.super-team` 或 `ledger.sqlite` 的 Shell 命令。并行任务各自 worktree，串行任务/员工直聊共用项目根 cwd。DSH `workspace-write` 限制文件与进程写（可能允许平台临时目录），读取仍可跨 cwd，但账本与控制文件被守卫拒绝。Shell 文本检查是护栏；真正 OS 隔离仍需独立账户、容器或独立数据库服务。
+- **账本访问守卫与员工工作区。** PM 与 worker 预设在 `apply` 时注册 `ctx.tools.guard`：文件、搜索与补丁工具按解析后的真实路径拒绝访问 `ledger.sqlite*`；PM 仍可读写 `config.json` 等非账本配置。worker 在 `agent/created`（含恢复）时把会话 `sandbox/mode` 设为 `workspace-write`，文件工具写路径和 Shell `workdir` 必须位于该会话 cwd 内；worker 还拒绝 `.super-team` 控制文件（只允许读 `handoffs` 和当前 worktree、写当前 worktree）以及包含 `.super-team` 或 `ledger.sqlite` 的 Shell 命令。并行任务各自 worktree，串行任务/员工直聊共用项目根 cwd。DSH `workspace-write` 限制文件与进程写（可能允许平台临时目录），读取仍可跨 cwd，但账本与控制文件被守卫拒绝。Shell 文本检查是护栏；真正 OS 隔离仍需独立账户、容器或独立数据库服务。 员工工具另有显式白名单，未列出的工具默认拒绝；DSH 基座注入的 `cua_run_code` 仍可能在可见列表中出现，但调用会被拒绝。`superteam_tools` 执行用户审核发布的共享工具（Host 权限），是设计内跨目录出口。
 - 员工领取/完成后仍校验 seat session、员工 UID、token、revision；不信任 worker 口头结果。
 - 集成/并行仍按 worktree、write_scopes、serial roles 和 integration_command 执行；冲突/主工作区脏进入 needs_human。
 - 未获用户明确批准，不得 push、部署、重发布、重启生产、删除生产数据、花钱、修改凭据/密钥、绕过测试或改冻结验收。

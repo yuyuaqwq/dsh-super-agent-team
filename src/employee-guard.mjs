@@ -2,6 +2,30 @@ import { existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 
 export const EMPLOYEE_GUARD_DENIAL = 'Employee sessions cannot access the team ledger or .super-team control files directly. Use the superteam_* tools instead.'
+export const EMPLOYEE_TOOL_DENIAL = 'This tool is not available to employee sessions.'
+export const EMPLOYEE_TOOL_ALLOWLIST = new Set([
+  'read',
+  'read_image',
+  'write',
+  'edit',
+  'apply_patch',
+  'glob',
+  'grep',
+  'pwsh',
+  'bash',
+  'job_output',
+  'job_list',
+  'job_kill',
+  'todo_write',
+  'web_fetch',
+  'web_search',
+  'superteam_employee_chat',
+  'superteam_employee_work',
+  'superteam_ticket_submit',
+  'superteam_tools',
+  'superteam_mailbox',
+  'superteam_documents',
+])
 
 const TEAM_DIR_NAME = '.super-team'
 const SHELL_TOOLS = new Set(['pwsh', 'bash'])
@@ -143,9 +167,15 @@ function checkShell(args, cwd, protectTeamControl) {
   return undefined
 }
 
-export function createEmployeeGuard({ getCwd = () => undefined, protectTeamControl = true } = {}) {
+export function createEmployeeGuard({
+  getCwd = () => undefined,
+  protectTeamControl = true,
+  enforceAllowlist = protectTeamControl,
+  allowedTools = EMPLOYEE_TOOL_ALLOWLIST,
+} = {}) {
   return execution => {
     const name = String(execution?.name ?? '')
+    if (enforceAllowlist && !allowedTools.has(name)) return EMPLOYEE_TOOL_DENIAL
     const args = execution?.arguments && typeof execution.arguments === 'object' ? execution.arguments : {}
     const cwd = execution?.agent ? getCwd(execution.agent) : undefined
     if (SHELL_TOOLS.has(name)) return checkShell(args, cwd, protectTeamControl)

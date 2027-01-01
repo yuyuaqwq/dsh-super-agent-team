@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { EMPLOYEE_GUARD_DENIAL, createEmployeeGuard } from '../src/employee-guard.mjs'
+import { EMPLOYEE_GUARD_DENIAL, EMPLOYEE_TOOL_ALLOWLIST, EMPLOYEE_TOOL_DENIAL, createEmployeeGuard } from '../src/employee-guard.mjs'
 import { apply as applyWorker } from '../worker.js'
 import { apply as applyPm } from '../preset.js'
 
@@ -105,6 +105,12 @@ test('employee guard leaves team tools and ordinary files alone', async t => {
   assert.equal(call(guard, 'read', { file_path: path.join(root, 'README.md') }), undefined)
   assert.equal(call(guard, 'write', { file_path: path.join(root, 'docs', 'note.md') }), undefined)
   assert.equal(call(guard, 'write', { file_path: path.join(root, '..', 'outside.js') }), EMPLOYEE_GUARD_DENIAL)
+  assert.equal(call(guard, 'cua_run_code', { code: 'process.exit()', description: 'blocked tool' }), EMPLOYEE_TOOL_DENIAL)
+  assert.equal(call(guard, 'some_future_tool', {}), EMPLOYEE_TOOL_DENIAL)
+  for (const tool of ['job_output', 'job_list', 'job_kill', 'todo_write', 'web_fetch', 'web_search', 'bash', 'read_image']) {
+    assert.equal(EMPLOYEE_TOOL_ALLOWLIST.has(tool), true, `${tool} should be explicitly allowlisted`)
+  }
+  assert.equal(EMPLOYEE_TOOL_ALLOWLIST.has('cua_run_code'), false)
 })
 
 test('employee worker plugin registers the file-access guard with the preset', async t => {
