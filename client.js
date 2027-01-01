@@ -2332,7 +2332,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
       const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'templates', 'watch']
       const DETAIL_TAB_IDS = ['overview', 'records', 'memory']
       const TICKET_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle', 'teal', 'violet']
-      const TICKET_TYPE_DEFAULT_TONES = { feature: 'accent', bug: 'error', task: 'success', research: 'warn', chore: 'idle', epic: 'violet' }
+      const TICKET_TYPE_DEFAULT_TONES = { feature: 'success', bug: 'error', task: 'accent', research: 'idle', chore: 'neutral', epic: 'violet', incident: 'warn' }
       const ticketToneLabel = (tone, t) => {
         switch (tone) {
           case 'neutral': return t('toneNeutral')
@@ -7551,7 +7551,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   onChange: (event) => setTicketFieldForm(prev => ({ ...prev, type: event.target.value })),
                 }, ...['text', 'number', 'date', 'checkbox', 'select'].map(type => h('option', { key: type, value: type }, ticketFieldTypeText(type, t))))),
               ticketFieldForm.type === 'select'
-                ? h('div', { className: 'st-move-field' },
+                ? h('div', { className: 'st-move-field st-field--full' },
                     h('span', { className: 'st-move-label' }, t('ticketFieldOptions')),
                     h('textarea', {
                       className: 'st-input',
@@ -7579,7 +7579,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                           h('p', { className: 'st-help' }, t('ticketFieldOptionColorsHint')))
                       : null)
                 : null,
-              h('label', { className: 'st-move-field' },
+              h('label', { className: 'st-move-field st-field--full' },
                 h('span', { className: 'st-move-label' }, t('ticketFieldDescription')),
                 h('input', {
                   className: 'st-input',
@@ -7589,7 +7589,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   placeholder: t('ticketFieldDescriptionPlaceholder'),
                   onChange: (event) => setTicketFieldForm(prev => ({ ...prev, description: event.target.value })),
                 }))),
-            h('div', { className: 'st-field-actions' },
+            h('div', { className: 'st-field-actions st-field--full' },
               h('button', {
                 type: 'button',
                 className: 'st-btn st-btn--secondary st-btn--sm',
@@ -7671,7 +7671,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   onChange: event => setTicketTypeForm(previous => ({ ...previous, color: event.target.value })),
                 }, ...TICKET_TONES.map(tone => h('option', { key: tone, value: tone }, ticketToneLabel(tone, t)))),
                 h('span', { className: 'st-mini-label' }, t('ticketTypeColorHint'))),
-              h('label', { className: 'st-move-field' },
+              h('label', { className: 'st-move-field st-field--full' },
                 h('span', { className: 'st-move-label' }, t('ticketTypeDescription')),
                 h('input', {
                   className: 'st-input',

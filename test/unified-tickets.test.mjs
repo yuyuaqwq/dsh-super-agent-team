@@ -33,10 +33,11 @@ test('ticket type registry controls default workflows and protects in-use types'
   const bug = initial.ticket_types.find(type => type.key === 'bug')
   assert.deepEqual(feature.steps, ['planner', 'developer', 'tester', 'auditor'])
   assert.deepEqual(bug.steps, ['developer', 'tester', 'auditor'])
-  assert.equal(feature.color, 'accent')
+  assert.equal(feature.color, 'success')
   assert.equal(bug.color, 'error')
-  assert.equal(initial.ticket_types.find(type => type.key === 'task').color, 'success')
-  assert.equal(initial.ticket_types.find(type => type.key === 'chore').color, 'idle')
+  assert.equal(initial.ticket_types.find(type => type.key === 'task').color, 'accent')
+  assert.equal(initial.ticket_types.find(type => type.key === 'research').color, 'idle')
+  assert.equal(initial.ticket_types.find(type => type.key === 'chore').color, 'neutral')
   assert.equal(initial.ticket_types.find(type => type.key === 'epic').color, 'violet')
 
   const bugTicket = await store.taskCreate({
@@ -322,11 +323,11 @@ test('missing default ticket type colors are persisted on config load', async (t
   const saved = JSON.parse(await fs.readFile(configFile, 'utf8'))
   const colors = Object.fromEntries(saved.ticket_types.map(type => [type.key, type.color]))
   assert.deepEqual(colors, {
-    feature: 'accent',
+    feature: 'success',
     bug: 'error',
-    task: 'success',
-    research: 'warn',
-    chore: 'idle',
+    task: 'accent',
+    research: 'idle',
+    chore: 'neutral',
     epic: 'violet',
   })
 })

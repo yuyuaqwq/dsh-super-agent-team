@@ -10,7 +10,7 @@ const BUILTIN_TICKET_TYPES = [
     key: 'feature',
     label: '需求',
     description: '用户或策划提出的功能/体验需求，通常按策划、开发、测试、审计流转。',
-    color: 'accent',
+    color: 'success',
   },
   {
     key: 'bug',
@@ -22,19 +22,19 @@ const BUILTIN_TICKET_TYPES = [
     key: 'task',
     label: '任务',
     description: '边界清晰的执行任务，使用当前团队的默认流程。',
-    color: 'success',
+    color: 'accent',
   },
   {
     key: 'research',
     label: '调研',
     description: '调研、方案或技术预研，产出结论与建议。',
-    color: 'warn',
+    color: 'idle',
   },
   {
     key: 'chore',
     label: '杂项',
     description: '维护、清理、文档和常规杂项工作。',
-    color: 'idle',
+    color: 'neutral',
   },
   {
     key: 'epic',

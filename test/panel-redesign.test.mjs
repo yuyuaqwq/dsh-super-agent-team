@@ -242,6 +242,7 @@ test('ticket creation and detail editing support multiple co-assignees', () => {
 
 test('ticket types and select field options support theme colors', () => {
   assert.match(source, /const TICKET_TONES = \['neutral', 'accent', 'success', 'warn', 'error', 'idle', 'teal', 'violet'\]/)
+  assert.match(source, /TICKET_TYPE_DEFAULT_TONES = \{ feature: 'success', bug: 'error', task: 'accent', research: 'idle', chore: 'neutral', epic: 'violet', incident: 'warn' \}/)
   assert.match(source, /function ticketTypeTone\(type, ticketTypes = null\)/)
   assert.match(source, /function ticketFieldValueTone\(field, value\)/)
   assert.match(source, /color: form\.color \|\| 'teal'/)

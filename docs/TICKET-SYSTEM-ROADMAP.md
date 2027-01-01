@@ -136,7 +136,7 @@
 
 ## 2.15 工单配色自定义（2027-01-01）
 
-- 类型颜色：`ticket_types` 新增 `color` 主题色名（`neutral` / `accent` / `success` / `warn` / `error` / `idle` / `teal` / `violet`），内置类型默认色为需求 accent、缺陷 error、任务 success、调研 warn、杂项 idle、史诗 violet，自定义类型缺省 `teal`；面板类型管理器、`superteam_ticket_types`、Host `saveTicketType` 和团队模板均可携带。类型标签在工单标题行、展开摘要、详情弹窗、看板/版本页和模板卡片使用配置色。
+- 类型颜色：`ticket_types` 新增 `color` 主题色名（`neutral` / `accent` / `success` / `warn` / `error` / `idle` / `teal` / `violet`），内置类型默认色为需求 success、缺陷 error、任务 accent、调研 idle、杂项 neutral、史诗 violet，自定义类型缺省 `teal`；面板类型管理器、`superteam_ticket_types`、Host `saveTicketType` 和团队模板均可携带。类型标签在工单标题行、展开摘要、详情弹窗、看板/版本页和模板卡片使用配置色。
 - 字段选项颜色：`select` 自定义字段新增 `option_colors`（选项名 → 主题色名），面板字段管理器、`superteam_ticket_fields` 和 Host `saveTicketField` 可配置；用于字段选项预览、工单行/展开摘要和详情弹窗。颜色只保存主题色名，浅色/深色主题自动适配；优先级与严重级保留固定语义色。
 - 测试：新增 1 项后端配色与字段选项颜色测试、1 项默认色持久化测试、1 项 Host 配色断言和 1 项客户端配色结构测试；`npm run check` 全量 214 项通过。
 
