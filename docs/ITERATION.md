@@ -489,3 +489,12 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **恢复与交付**：非终态任务清理后再次 claim 时，`_ensureTaskWorktree` 若发现目录缺失且 `removedAt` 已设置，会从原分支恢复同一路径并清除清理标记；分支不存在则返回 `WORKTREE_RESTORE_FAILED`。交付时若 worktree 已被手动清理，`deliver` 不再重复 `git worktree remove`，返回 `worktree_cleanup.already_removed=true` 并继续交付。
 - **权限与边界**：工具只在主 PM 预设注册，Store 方法同样校验主 PM 会话；普通员工工具、直聊席位和全局只读页不能清理工作树。清理是目录级运维动作，不会合并分支、不会把清理快照送入主线；会话正在运行时拒绝清理 active/delivering 任务。
 - **测试**：新增真实 git 测试覆盖列表字段/活动任务拒绝/清理后交付返回 `already_removed`、脏工作树拒绝且可归档到任务分支、清理后 resume + claim 从分支恢复工作树，以及 PM 工具映射；全量 `npm run check` **261 项**通过；无 schema 变更，需重启 DSH 加载新预设工具。
+
+## 25. 员工直聊标题改为岗位 + 姓名（2027-01-01）
+
+**员工已经是身份主实体，直聊标题却仍残留“岗位 · 项目名”的旧规则。** 旧 `employee_chats.title` 甚至已经落库为 `策划 / 架构 · mygame`，导致新建或打开员工直聊时看不出是哪名员工。现在标题统一由 `_employeeDisplayName()` 生成，即“岗位 + 员工姓名”，多岗位用 ` / ` 连接，例如 `测试 / 验收 · 山茶`，不再包含项目名；主 PM 指挥台的 `PM · 项目名` 保持不变。
+
+- **标题生成**：`_employeeChatTitle` 直接使用 `_employeeDisplayName(employee, config)`（岗位列表 + ` · ` + 姓名），并限制 80 字符；新建、重新绑定、重置会话以及员工改名/换岗位都使用该格式。
+- **已有直聊刷新**：`_publicEmployeeChat` 对真实员工直聊（`chat.uid` 存在）始终返回由当前员工岗位和姓名计算出的标题，避免旧库里的 `岗位 · 项目名` 继续出现在 API/面板。`ensureEmployeeChatStarted` 在打开已有直聊时调用 `sessionTitle.rename` 同步 DSH 会话标题；已开始的旧会话（例如 mygame 里已有的三个直聊）也会在下次打开时被纠正，不必重置会话或改 DSH 历史。
+- **PM 例外**：主 PM 使用项目指挥台，仍显示 `PM · 项目名`，不会被员工直聊标题规则覆盖。
+- **测试**：更新并扩展 `autonomy` / `host` / `rolechat` 断言，验证标题为“岗位 · 姓名”、不含项目名；Host 测试先向 `employee_chats` 写入旧 `岗位 · 项目名` 标题，再调用 `ensureEmployeeChatStarted`，验证 DSH 收到新的 `sessionTitle.rename`。全量 `npm run check` **261 项**通过；无 schema 变更，需重启 DSH 加载新的标题逻辑。

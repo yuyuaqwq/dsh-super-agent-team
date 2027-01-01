@@ -4579,8 +4579,7 @@ export class TeamStore {
   }
 
   _employeeChatTitle(employee, config) {
-    const roles = this._employeeRoleNames(employee, config).join(' / ')
-    return `${employee.name}${roles ? ` · ${roles}` : ''} · ${config.project.name}`.slice(0, 80)
+    return this._employeeDisplayName(employee, config).slice(0, 80)
   }
 
   _publicEmployeeChat(config, employee, chat, office = null) {
@@ -4595,7 +4594,7 @@ export class TeamStore {
       primary_pm: employee.uid === this._primaryPmUid(employees, office),
       project_name: config.project.name,
       session_id: chat.sessionId,
-      title: chat.title || this._employeeChatTitle(employee, config),
+      title: chat.uid ? this._employeeChatTitle(employee, config) : (chat.title || this._employeeChatTitle(employee, config)),
       created_at: chat.createdAt ?? null,
       updated_at: chat.updatedAt ?? null,
     }

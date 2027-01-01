@@ -1151,6 +1151,10 @@ test('Host ensureEmployeeChatStarted repairs a legacy blank direct chat once', a
   assert.equal(started.ok, true, JSON.stringify(started.error ?? null))
   assert.equal(started.value.started, true)
   assert.equal(started.value.already_started, false)
+  assert.equal(started.value.title.applied, true)
+  const legacyChatInfo = await host.store.getEmployeeChat({ employee_uid: 'E0005' })
+  assert.equal(host.renamed.at(-1).title, legacyChatInfo.chat.title)
+  assert.equal(legacyChatInfo.chat.title, `${legacyChatInfo.chat.role_names.join(' / ')} · ${legacyChatInfo.chat.employee_name}`)
   assert.equal(host.injected.length, 1)
   assert.match(host.injected[0].message.content[0].text, /【员工直聊绑定】/)
   assert.equal(host.followups.length, 1)
@@ -1202,6 +1206,8 @@ test('Host ensureEmployeeChatStarted applies the role model to an existing worke
   await host.store.status({ sessionId: 'session-pm-a' })
   host.addWorkspace('ws-a', host.root, 'Team A').sessionIds.push('session-pm-a', 'existing-worker')
   await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'existing-worker' })
+  const legacyChat = await host.store.ledger.readEmployeeChat('E0005')
+  await host.store.ledger.saveEmployeeChat({ ...legacyChat, title: '测试 / 验收 · old-project-name' })
   await setTesterModel(host)
 
   const ensured = await host.call('ensureEmployeeChatStarted', { sessionId: 'existing-worker' })
@@ -1209,6 +1215,10 @@ test('Host ensureEmployeeChatStarted applies the role model to an existing worke
   assert.equal(ensured.value.already_started, true)
   assert.equal(ensured.value.started, false)
   assert.equal(ensured.value.model.applied, true)
+  assert.equal(ensured.value.title.applied, true)
+  const refreshedChatInfo = await host.store.getEmployeeChat({ employee_uid: 'E0005' })
+  assert.equal(host.renamed.at(-1).title, refreshedChatInfo.chat.title)
+  assert.equal(refreshedChatInfo.chat.title, `${refreshedChatInfo.chat.role_names.join(' / ')} · ${refreshedChatInfo.chat.employee_name}`)
   assert.deepEqual(host.selectedModels.find(item => item.sessionId === 'existing-worker')?.selection, {
     provider: 'doubao-local',
     model: 'kimi-k3.2-flash',
@@ -1855,7 +1865,7 @@ test('Host employee name/wake settings and forced meeting interrupt an autonomou
   assert.equal(savedEmployee.wake.enabled, true)
   assert.equal(savedEmployee.wake.every_minutes, 15)
   const chat = await host.call('getEmployeeChat', { workspace_id: 'ws-a', employee_uid: 'E0005' })
-  assert.ok(chat.value.chat.title.startsWith(chosenName))
+  assert.equal(chat.value.chat.title, `测试 / 验收 · ${chosenName}`)
 
   await host.store.taskCreate({
     sessionId: 'session-pm-a',

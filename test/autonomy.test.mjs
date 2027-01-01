@@ -63,7 +63,8 @@ test('employee names are unique and per-employee wake requires a direct chat', a
   assert.equal(saved.employee.wake.every_minutes, 15)
   const chat = await store.getEmployeeChat({ employee_uid: 'E0005' })
   assert.equal(chat.chat.employee_name, givenName)
-  assert.ok(chat.chat.title.startsWith(givenName))
+  assert.equal(chat.chat.title, `测试 / 验收 · ${givenName}`)
+  assert.equal(chat.chat.title.includes(chat.chat.project_name), false)
 
   await assert.rejects(
     () => store.configureEmployee({ sessionId: 'pm-session', action: 'set', employee_uid: 'E0004', name: givenName }),

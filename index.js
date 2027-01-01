@@ -1885,18 +1885,19 @@ export function apply(ctx, options = {}) {
           })
         }
         const model = await applyEmployeeChatModel(ctx, resolved.agent, resolved.store, binding.employee_uid)
+        const title = applyTitle(ctx, resolved.agent, binding.title)
         const events = await readEmployeeChatEvents(ctx, resolved.agent, resolved.sessionId)
         if (!Array.isArray(events)) {
-          return success({ started: false, skipped: true, reason: 'events-unavailable', session_id: resolved.sessionId, model })
+          return success({ started: false, skipped: true, reason: 'events-unavailable', session_id: resolved.sessionId, model, title })
         }
         if (sessionHasStarted(events)) {
-          return success({ started: false, already_started: true, session_id: resolved.sessionId, model })
+          return success({ started: false, already_started: true, session_id: resolved.sessionId, model, title })
         }
         if (typeof resolved.agent.inject === 'function') {
           resolved.agent.inject(employeeChatContextMessage(binding))
         }
         const kickoff = kickoffEmployeeChat(resolved.agent, binding)
-        return success({ ...kickoff, already_started: false, session_id: resolved.sessionId, model })
+        return success({ ...kickoff, already_started: false, session_id: resolved.sessionId, model, title })
       }
 
       if (endpoint === 'startEmployeeMeeting') {
