@@ -128,16 +128,24 @@ async function importRolePrivateData(ledger, employee, meta, { projectName, role
     if (!Array.isArray(meta.inbox.messages)) {
       throw new TeamError('LEDGER_MIGRATION_INVALID', `employee ${employee.uid} legacy inbox.json is malformed`)
     }
-    const existing = new Set((await ledger.readEmployeeInbox(employee.uid)).map(message => message.id))
+    const existing = new Set((await ledger.readEmployeeMail(employee.uid)).map(message => message.id))
     for (const message of meta.inbox.messages) {
       if (!message || typeof message.id !== 'string' || !message.id.trim()
         || typeof message.content !== 'string' || !message.content.trim()) continue
       if (existing.has(message.id)) continue
-      await ledger.addEmployeeInboxMessage(employee.uid, {
+      await ledger.addEmployeeMail(employee.uid, {
         id: message.id,
-        content: message.content,
+        source: 'user',
+        type: 'user_message',
+        title: '用户留言',
+        summary: message.content,
+        payload: null,
+        wakePolicy: 'immediate',
+        requiresAck: true,
+        dedupeKey: null,
         createdAt: message.createdAt ?? null,
         readAt: message.readAt ?? null,
+        ackedAt: message.readAt ?? null,
       })
       imported.inbox += 1
     }

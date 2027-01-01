@@ -140,8 +140,11 @@ test('task workers use the claim token for identity; direct chats use the employ
   const claimed = await store.claim({ sessionId: 'pm-session', task_id: created.task_id })
   assert.equal(claimed.employee_uid, 'E0004')
   assert.ok(claimed.token)
-  assert.match(claimed.instruction, /## Available shared tools \(granted to this employee\)/)
-  assert.match(claimed.instruction, /- demo_echo \(Demo echo; kind=script; risk=read; v1\)/)
+  assert.match(claimed.instruction, /## Mailbox and shared tools/)
+  assert.match(claimed.instruction, /\[tool_granted\] 新工具已授权：Demo echo/)
+  assert.match(claimed.instruction, /kind=script/)
+  assert.match(claimed.instruction, /mail_id=/)
+  assert.match(claimed.instruction, /superteam_tools\(action="list"\)/)
   assert.match(claimed.instruction, /claim_token equal to the Task token/)
   await assert.rejects(
     () => store.teamTools({ sessionId: 'worker-session', action: 'call', tool_id: 'demo_echo', input: { name: 'worker', count: 2 } }),
@@ -305,7 +308,9 @@ test('tool schema helpers reject malformed schema and input; agent-facing source
   const worker = await fs.readFile(new URL('../worker.js', import.meta.url), 'utf8')
   for (const source of [preset, worker]) {
     assert.match(source, /name: 'superteam_tools'/)
+    assert.match(source, /name: 'superteam_mailbox'/)
     assert.match(source, /store\.teamTools\(/)
+    assert.match(source, /store\.mailbox\(/)
     assert.doesNotMatch(source, /store\.(publishToolDraft|setToolGrants|setToolEnabled|deleteToolDraft|saveToolDraft)\(/)
     assert.doesNotMatch(source, /action: '[^']*publish/)
   }

@@ -30,7 +30,7 @@ planned / active / verifying / release_ready ──cancel──▶ cancelled
   config.json                          roles、settings、ticket_types、iteration 策略
   iteration/state.json                 自主授权与运行状态（schemaVersion 1）
   versions/V0001/release.md            发版记录
-  ledger.sqlite                        SQLite：tasks / task_history / task_comments / versions / events / employees / employee_roles / employee_memory / employee_chats / employee_inbox
+  ledger.sqlite                        SQLite：tasks / task_history / task_comments / versions / events / employees / employee_roles / employee_memory / employee_chats / employee_mail
   tasks/T0001/artifacts/               任务产物（集成日志等）
 ```
 SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue 文件，也不新增第二个任务库。工单 ID 为 `T` 加数字，版本 ID 为 `V` 加四位以上数字。`release.md` 仍是文件，版本元数据在 SQLite `versions.data`。
@@ -165,11 +165,12 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 - `buildIterationSummary` 的 `active` 只给紧凑计数：`tickets_total` / `tickets_delivered` / `tickets_cancelled` / `tickets_missing`、`ticket_ids`、`gate_task_id` / `gate_status`、`release_approval`、`release_window_open_at`、`next_action`；队列项给 `ticket_count`。完整 `ticket_states` 通过 `superteam_version get` 或版本工作台读取。
 
 ## 4. 工具面
-### 4.1 员工直聊、自主工作与工单提交工具（`worker.js`）
-这三类工具只在会话已绑定为某员工的直聊席位（SQLite `employee_chats`）时可用；普通任务 worker 没有绑定，调用报 `NOT_EMPLOYEE_CHAT`。工具始终按绑定员工的 UID 工作，不接受伪造员工身份。
+### 4.1 员工直聊、自主工作、统一信箱与工单提交工具（`worker.js`）
+直聊、自主工作和工单提交只在会话已绑定为某员工的直聊席位（SQLite `employee_chats`）时可用；普通任务 worker 没有绑定，调用报 `NOT_EMPLOYEE_CHAT`。工具始终按绑定员工的 UID 工作，不接受伪造员工身份。`superteam_mailbox` 在直聊 / 自主席位同样用绑定身份，在 PM 派发的任务执行模式中必须带 `claim_token`。
 
 - `superteam_employee_chat`（`read` / `remember` / `replace_memory`）：`read` 返回该员工的 UID、姓名、全部岗位、职责、长期记忆、记录、活动和未读留言，并可返回 `activity.assigned_tickets`（当前可领取、被指派或共同关注岗位匹配该员工的非门禁工单）与 `reported_tickets`（该员工提交但不在负责/可领取范围内的非门禁工单）；`full_memory=true` 最多返回 60000 字符。`remember` 追加一条用户明确要求记录的教训，`replace_memory` 整理后写回全文（同样不超过 60000 字符）。两者都不改任务账本。
 - `superteam_employee_work`（`claim` / `complete`）：只对开启自主唤醒的员工席位生效；按绑定员工 UID 领取一个其有资格且未被指派给别人的当前步骤，`complete` 提交真实 summary/evidence/risks 并带 claim 返回的 `expected_revision`。一次唤醒只做一个步骤，不能创建任务、改步骤/优先级/员工，也不能替 PM 交付。
+- `superteam_mailbox`（`list` / `read` / `ack`）：统一员工信箱。`list` 返回最近 50 封与未读 / 待确认计数；`read` 返回一封并写 `read_at`；`ack` 写 `acked_at`，只有传入 `memory_note` 才追加一条本人记忆。用户留言、工具授权 / 更新 / 撤销和未来文档共享都投递到这里；员工判断是否有用，不自动把通知写进记忆。
 - `superteam_ticket_submit`：提交需求单/Bug 单，参数为 `type`、`title`、`objective`、`acceptance`，可选 `priority` / `severity` / `labels`。`reporter_role` 取绑定员工持有的第一个可执行岗位（没有时可取第一个岗位），`reporter_employee_uid` 固定为该员工，`createdBy` 同为该员工 UID；`steps` 固定取该 `type` 在项目注册表中的默认流程，不接受显式步骤，`assignee_role=steps[0]`、`assignee_employee_uid=null`。提交不会领取工单、不改变工单状态，也不改项目目标；类型不存在/流程引用了不可执行岗位报 `INVALID_ARGS`。普通 worker 没有直聊绑定时不能提交流程。
 
 ### 4.2 PM 工具（`preset.js`，仅超级团队 PM 预设）
@@ -326,13 +327,13 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 
 **员工是身份主实体，岗位只是能力标签与分组。** 每名员工有全局唯一且永不复用的 UID（`E0001` 起递增）、全团队唯一姓名（去首尾空格后忽略大小写，改名不改 UID）、可多选的 `roles`、职责、可选模型、唤醒配置和启用状态。员工可以同时属于多个岗位（跨岗位）；同一岗位也可以有多名员工。PM 也是员工，由 `office.pmEmployeeUid` 指定主 PM。
 
-- **岗位定义。** `config.roles` 只保存 `{ name, assignable }`；岗位不再有职责、模型、唤醒、记忆、直聊、收件箱或 codename。添加岗位时自动创建一名默认员工；删除岗位前必须先把持有它的员工改到其他岗位，并确保没有未交付任务或生效版本门禁/评审策略引用。
+- **岗位定义。** `config.roles` 只保存 `{ name, assignable }`；岗位不再有职责、模型、唤醒、记忆、直聊、信箱或 codename。添加岗位时自动创建一名默认员工；删除岗位前必须先把持有它的员工改到其他岗位，并确保没有未交付任务或生效版本门禁/评审策略引用。
 - **工单与历史。** `task.steps` 仍是岗位能力序列。`step_assignees` 与 steps 对齐（员工 UID 或 null），指定某步后只有该员工可领取；未指定时，同岗位任意启用员工都可领取。`assignee_employee_uid` 表示当前步骤的具体员工，`reporter_employee_uid` 表示提交员工，`assignee_role` / `reporter_role` 保留流程岗位快照。工单历史、active claim、结果和领取/完成事件都同时记录员工 UID 与岗位。没有步骤指定时，PM 领取可显式传 `employee_uid`；主 PM 派发与自主员工席位领取使用同一套员工身份。启用自主唤醒的员工只能由自己的直聊席位通过 `superteam_employee_work` 领取；PM 不能派发该员工。
-- **员工私有数据。** 记忆与历史版本、直聊绑定、留言收件箱、员工-岗位关系、会话索引全部在 SQLite：`employees` / `employee_roles` / `employee_memory` / `employee_memory_history` / `employee_chats` / `employee_inbox` / `employee_sessions`。同一跨岗位员工的所有步骤共享同一份私有记忆；不同员工严格隔离。`superteam_employee_chat`、`superteam_employee_work` 只按会话绑定的员工 UID 工作，不再按岗位唯一绑定。
-- **唤醒。** `wake` 归员工。启用前必须先有该员工的直聊绑定；持有 pm 岗位的员工不能使用员工自主唤醒（PM 值班仍用 `superteam_tick`）。Host 只在员工可用且有可执行步骤时唤醒其席位。
-- **展示。** 团队页按岗位分组展示员工（跨岗位员工会出现在多个分组下）；员工详情展示 UID、姓名、岗位、职责、模型、唤醒、记忆、直聊和收件箱。工单与版本行同时显示岗位和员工，筛选同时支持岗位与员工。
+- **员工私有数据。** 记忆与历史版本、直聊绑定、统一信箱、员工-岗位关系、会话索引全部在 SQLite：`employees` / `employee_roles` / `employee_memory` / `employee_memory_history` / `employee_chats` / `employee_mail` / `employee_sessions`。同一跨岗位员工的所有步骤共享同一份私有记忆；不同员工严格隔离。`superteam_employee_chat`、`superteam_employee_work`、`superteam_mailbox` 只按会话绑定的员工 UID 工作，不再按岗位唯一绑定。
+- **唤醒。** `wake` 归员工。启用前必须先有该员工的直聊绑定；持有 pm 岗位的员工不能使用员工自主唤醒（PM 值班仍用 `superteam_tick`）。Host 先本地查信箱：有可执行步骤或未处理的 `immediate` 邮件才唤醒席位；`digest` 只在工作唤醒时展示，`silent` 不主动打扰。未确认邮件阻止领取工作。
+- **展示。** 团队页按岗位分组展示员工（跨岗位员工会出现在多个分组下）；员工详情展示 UID、姓名、岗位、职责、模型、唤醒、记忆、直聊和信箱。工单与版本行同时显示岗位和员工，筛选同时支持岗位与员工。
 - **工具。** `superteam_role_config` 只管岗位能力；`superteam_employees` 管理员工（list/set/set_primary_pm）；`superteam_memory` 按 `employee_uid` 操作记忆；`superteam_employee_chat` / `superteam_employee_work` 用于员工直聊和自主工作。
-- **迁移与兼容。** 不做旧岗位读取兼容。运行 `node scripts/migrate-to-sqlite.mjs <项目目录>` 会把每个旧岗位转换为默认员工（沿用旧 codename 作为姓名，UID 新分配），迁移职责、模型、唤醒、记忆、记忆历史、直聊、收件箱、岗位会话索引和记忆整理回执；工单负责人、提交人、历史与 active claim 补员工 UID；旧 `roles/` 与旧索引归档到 `.super-team/archive/employee-model-<timestamp>/`。当前演示项目与 `mygame` 使用同一脚本。
+- **迁移与兼容。** 不做旧岗位读取兼容。运行 `node scripts/migrate-to-sqlite.mjs <项目目录>` 会把每个旧岗位转换为默认员工（沿用旧 codename 作为姓名，UID 新分配），迁移职责、模型、唤醒、记忆、记忆历史、直聊、旧 `inbox.json` 留言（写入 `employee_mail`）、岗位会话索引和记忆整理回执；工单负责人、提交人、历史与 active claim 补员工 UID；旧 `roles/` 与旧索引归档到 `.super-team/archive/employee-model-<timestamp>/`。当前演示项目与 `mygame` 使用同一脚本。
 
 第 11 节继续记录下一阶段存储规模工作：SQL 条件分页、虚拟列表、看板按需生成和跨进程缓存失效仍待完成。
 
@@ -345,7 +346,7 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - `_readStateUnsafe()` 首次加载仍把全量任务和历史读入进程内缓存；`panelSnapshot` / `ticketList` 仍在内存中过滤/排序，返回全量任务，没有查询级分页或 UI 虚拟列表。数据量到数万任务时，内存、序列化和首屏会先成为瓶颈。
 - `_writeBoard` 仍在每次保存时全量重写 `BOARD.md`；应改成按需/防抖生成。
 - 状态缓存只在单个 Host 进程内失效，没有跨进程 `data_version` 检测；多进程同时写同一项目仍需 SQLite 事务之外的缓存协调。
-- 员工表、员工-岗位关系、员工记忆及历史、直聊、收件箱和会话索引已经进入 SQLite（见 §10）；`ticket-fields.json`、`task-views.json` 和 `config.json` 仍是文件。
+- 员工表、员工-岗位关系、员工记忆及历史、直聊、统一信箱和会话索引已经进入 SQLite（见 §10）；`ticket-fields.json`、`task-views.json` 和 `config.json` 仍是文件。
 
 **下一阶段目标：** 为 `ticketList` / `panelSnapshot` / 员工统计增加 SQL 条件查询、分页和索引；前端做虚拟列表/分页；看板改为按需生成；增加跨进程版本检测。只有这些完成后，才能真正支持“数据很多、团队很大”的长期运行。
 
@@ -358,6 +359,18 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **模型入口。** 只有 `superteam_tools`（`list`/`describe`/`call`/`propose`）：list 返回已授权工具的 kind/风险/版本/步骤链；describe 返回 kind、schema、脚本契约或步骤模板；call 统一执行脚本或流水线并返回 `run_id`（流水线另含每步 tool run id）；propose 需 kind：script 用 source/entry_path，pipeline 用 steps 数组。草稿不可执行；模型侧没有发布、启停、删除或授权动作。
 - **身份与授权。** 复用 `_resolveTeamToolCallerUnsafe`：任务 worker 用 `claim_token`，主 PM 用总部会话，直聊/自主席位用员工绑定。授权按 tool_id × employee_uid；授权一个流水线即可运行其固定版本内的步骤工具，不要求员工额外获得每个子工具授权；直接调用脚本仍需要脚本授权。
 - **生命周期与面板。** 员工只能修改自己提交的草稿（主 PM 会话可维护任意草稿），用户在主 PM 面板编辑任意草稿、发布/删除二次确认、启用/禁用、按员工勾选授权。发布新版本会把旧 `published`/`disabled` 标为 `superseded` 并保留源码/步骤；新版本立即应用已有授权。面板只有一个「工具库」页签：创建/编辑时选择 kind（脚本填风险/超时/源码；流水线从已发布工具中选步骤并填模板），查看步骤链/源码/schema，运行记录显示 kind 与步骤 run id。主 PM 可编辑，非主 PM 只读查看。
-- **工具优先。** 工作包列出员工所有已授权工具（脚本与流水线，含 kind/风险/版本/步骤链/深度）；提示词要求先看列表，匹配时优先 describe+call，不用时在 SUMMARY 说明原因，用了把 run_id（及步骤 run_id）写进 EVIDENCE。授权/发布/来源由用户负责，不依赖员工自主创建。
+- **工具按需发现。** 工作包不再列出员工所有已授权工具，只带未读信箱摘要和按需 `superteam_tools(action="list")` 提示；提示词要求先处理未确认邮件，匹配时优先 describe+call，不用时在 SUMMARY 说明原因，用了把 run_id（及步骤 run_id）写进 EVIDENCE。授权/发布/来源由用户负责，不依赖员工自主创建（2027-01-01 已被 §13 的信箱闸门取代全量注入）。
 - **无兼容迁移。** 用户尚未正式使用，schema v5 检测到旧独立工具/流水线表结构时直接删除 `team_tools`/`team_tool_grants`/`team_tool_runs`/`team_pipelines`/`team_pipeline_grants`/`team_pipeline_runs` 并重建统一三表；不迁移旧示例记录。升级前备份 `.super-team`。当前项目已备份（`Desktop\superteam-backups\20270101-132116-before-unified-tools`）并重新载入 6 个统一示例工具（4 脚本 + 2 流水线），实跑 `text_stats_json` 成功，嵌套流水线在测试中验证。
-- **测试。** `test/tool-library.test.mjs` 6 项 + `test/pipelines.test.mjs` 4 项 + Host/客户端断言，覆盖脚本/流水线统一入口、嵌套流水线、数据传递、授权、版本固定、禁用与失败、worker claim token、工作包注入与面板；`npm run check` 全量 232 项通过。
+- **测试。** `test/tool-library.test.mjs` 6 项 + `test/pipelines.test.mjs` 4 项 + Host/客户端断言，覆盖脚本/流水线统一入口、嵌套流水线、数据传递、授权、版本固定、禁用与失败、worker claim token、工作包注入与面板；`npm run check` 全量 235 项通过。
+
+## 13. 统一员工信箱与上线闸门（2027-01-01）
+
+**不是把授权工具全量塞进工作包，而是让员工上线时先看信箱。** 工具和未来的文档会越来越多，逐项注入会线性消耗上下文；Host 在唤醒前用数据库本地判断先处理邮件还是工作，不额外调用模型。
+
+- **统一数据模型（schema v6）。** 删除旧 `employee_inbox`，新增 `employee_mail`：`source`、`type`、`resource_type` / `resource_id` / `resource_version`、`title`、`summary`、可选 `payload`、`wake_policy`、`requires_ack`、`dedupe_key`、`read_at` / `acked_at`。用户留言、工具通知和未来文档共享共用一张表；邮件只放摘要和引用，不放源码或文档正文。
+- **投递。** 用户留言为 `source=user`、`type=user_message`、`wake_policy=immediate`、`requires_ack=true`。工具授权 / 更新 / 撤销自动投递 `tool_granted` / `tool_updated` / `tool_revoked`，全部 `digest`；授权和撤销需要 ack，更新不需要 ack 并使用去重键，只有实际获得或被撤销授权的员工会收到。过去用户留下的留言由直聊 `read` 消费并确认；自主工作 `read(include_messages=false)` 不消费信箱。
+- **处理。** `superteam_mailbox`（`list` / `read` / `ack`）：`read` 只标记已读；`ack` 标记已确认，只有显式传入 `memory_note` 才追加员工记忆。员工判断通知是否有用，不自动记忆；不记得也仍可在需要时 `superteam_tools(action="list")` 找到已授权工具。
+- **上线闸门。** Host 本地扫描信箱：`immediate` 未处理即使没有工作也能唤醒；`digest` 不单独唤醒，只在下一次工作唤醒时先展示；`silent` 只在信箱里可见。存在非 `silent` 且 `requires_ack` 未 ack 或 `immediate` 未读的邮件时，`employeeClaim` 抛 `MAILBOX_PENDING`；只有 `read` 仍会挡住，必须 `ack`。`digest` 且无需 ack 的更新摘要不挡 claim。
+- **工作包收口。** 移除 `_grantedToolLinesForEmployeeUnsafe` 全量注入；工作包只带未读信箱摘要和 `superteam_tools(action="list")` 按需提示，任务 worker 的 `claim_token` 规则不变。
+- **提示词与面板。** PM / 员工提示词要求上线先查信箱、按需 list、不自动记忆通知；`superteam_mailbox` 在 PM 与 worker preset 均注册。员工详情从「收件箱」改为「信箱」，显示来源/类型/摘要、待确认/已处理徽标；`client.js` 的文案键同步改为 `employeeMailbox` / `employeeMailboxEmpty` / `employeeUnreadMail`，直聊留言提示也改为统一信箱与 Host 唤醒规则。
+- **验证。** 新增 `test/mailbox.test.mjs` 覆盖工具生命周期通知与去重、`list` / `read` / `ack`、可选记忆、Host immediate / digest 唤醒、未 ack 闸门、工作包摘要与移除全量工具列表；旧测试的 `inbox` 断言和旧工作包断言已更新。`npm run check` 全量 **235 项**通过。当前项目账本先备份到 `Desktop\superteam-backups\20270101-134307-before-mailbox`（134 个文件、`ledger.sqlite` 哈希一致、旧 `employee_inbox` 0 行）再迁移：schema=6、`employee_mail` 已建、旧信箱表已清，6 个统一工具 / 14 条授权 / 3 条运行 / 6 名员工 / 14 张工单 / 182 条事件保留，PM 空信箱读取成功。旧 Host 在迁移期间可能重建旧的 `employee_inbox` 与 `team_pipelines*`，新代码打开会再次清理；需完整重启 DSH，重启前不要发送员工留言。

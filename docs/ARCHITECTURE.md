@@ -4,7 +4,7 @@
 
 ## 1. 核心模型
 
-- **员工是身份主实体。** 每名员工有 UID（`E0001` 起、永不复用）、全团队唯一姓名（去首尾空格后忽略大小写）、可多选 `roles`、职责、可选模型、唤醒、启用状态和私有记忆/直聊/收件箱。员工可以同时跨多个岗位。
+- **员工是身份主实体。** 每名员工有 UID（`E0001` 起、永不复用）、全团队唯一姓名（去首尾空格后忽略大小写）、可多选 `roles`、职责、可选模型、唤醒、启用状态和私有记忆/直聊/信箱。员工可以同时跨多个岗位。
 - **岗位只是能力与分组。** `config.roles` 只保存 `name` / `assignable`；不再保存 charter、model、wake、codename、记忆或直聊。岗位 id 仍用于 `task.steps` 和 `ticket_types.steps`。
 - **PM 也是员工。** `office.pmEmployeeUid` 指定主 PM；主 PM 使用项目总部会话，不建立普通员工直聊。
 - **私有数据按员工 UID 存储。** 同一员工换岗位或加岗位不迁移记忆；不同员工即使同名岗位也互不共享。
@@ -21,6 +21,7 @@
 - `superteam_role_config`（只管岗位能力：name / assignable）
 - `superteam_employees`（list / set / set_primary_pm；UID、唯一姓名、跨岗位 roles、职责、模型、唤醒、启用）
 - `superteam_tools`（list / describe / call / propose；见 §6.1）
+- `superteam_mailbox`（list / read / ack；统一员工信箱，见 §4.3）
 - `superteam_ticket` / `superteam_ticket_fields` / `superteam_ticket_types` / `superteam_version`
 - `superteam_autonomy` / `superteam_team_settings` / `superteam_team_template` / `superteam_tick` / `superteam_adopt_session`
 
@@ -30,9 +31,10 @@
 
 内部执行壳。普通任务 worker 由 PM 通过 `subagent` 启动；员工直聊席位由 Host 用同一 preset 创建长期会话。`worker.js` 注册：
 
-- `superteam_employee_chat`：按会话绑定的员工 UID 读取员工身份、职责、私有记忆、近期记录、活动与未读留言；`remember` / `replace_memory` 只写本人记忆。
+- `superteam_employee_chat`：按会话绑定的员工 UID 读取员工身份、职责、私有记忆、近期记录与活动；直聊 `read` 会消费本人的未读用户留言；`remember` / `replace_memory` 只写本人记忆。
 - `superteam_employee_work`：仅正式绑定了员工直聊且该员工开启 wake 的席位使用；`claim` 只领取该员工有资格、且未被指派给别人的当前步骤，`complete` 只接受本人 seat claim 的 token/revision。
 - `superteam_ticket_submit`：以绑定员工身份提交工单；reporter 固定为该员工 UID，流程来自项目工单类型。
+- `superteam_mailbox`：统一信箱的 `list` / `read` / `ack`；直聊/自主席位按绑定员工、任务 worker 按 `claim_token` 识别身份；`ack` 时可选择带 `memory_note` 写入自己的记忆。
 - `superteam_tools`：在直聊/自主席位按绑定员工、在任务执行模式按 `claim_token` 识别员工；只能看到并调用已发布且授权给该员工的工具，可提交工具草稿，不能发布或授权。
 
 ## 3. 工单状态机与数据
@@ -56,7 +58,7 @@
 - 姓名在新建/改名时归一化检查（trim + NFKC + 忽略大小写）；重名返回 `EMPLOYEE_NAME_IN_USE`。
 - `roles` 至少一个、必须是当前配置中的岗位；可多选。持有 pm 岗位的员工不能启用自主 wake。
 - 当前主 PM 必须保持启用和 pm 岗位；要换主 PM 先 `action="set_primary_pm"`。禁用使用中的员工或移除正在执行步骤所需的岗位会返回 `EMPLOYEE_IN_USE`。
-- 新岗位创建时自动补一个默认员工；模板套用时，失去全部岗位的旧员工会停用，但 UID、记忆、直聊和收件箱保留。
+- 新岗位创建时自动补一个默认员工；模板套用时，失去全部岗位的旧员工会停用，但 UID、记忆、直聊和信箱保留。
 
 ### 4.2 任务指派与领取
 
@@ -65,17 +67,20 @@
 - 员工有自主 wake 时，PM 默认领取/派发会被 `AUTONOMOUS_EMPLOYEE` 拒绝；必须让该员工的长期直聊席位通过 `superteam_employee_work` 领取。
 - 历史、结果、active claim 同时记录员工 UID/姓名和流程岗位。
 
-### 4.3 长期记忆、直聊和收件箱
+### 4.3 长期记忆、直聊和统一信箱
 
 - 员工记忆在 SQLite `employee_memory`；`replace` 前把旧版本写入 `employee_memory_history`（最多 5 版），`append` / `remember` 不写历史。
 - 员工直聊绑定在 `employee_chats`，一个员工最多一条当前直聊、一个会话只绑定一个员工；绑定/读取/重置都按员工 UID，不再按岗位。
-- 忙碌时通过 `addEmployeeChatMessage` 写 `employee_inbox`，员工直聊 `read` 会消费未读留言并标记 read_at；自主 wake 读取时传 `include_messages=false`，把留言留给直聊。
+- `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。邮件有 `source`（`user` / `system`）、`type`（`user_message` / `tool_granted` / `tool_updated` / `tool_revoked`，未来扩展 `doc_*`）、`resource_type` / `resource_id` / `resource_version`、标题、摘要、可选小 payload、`wake_policy`（`immediate` / `digest` / `silent`）、`requires_ack`、可选去重键和 `read_at` / `acked_at`。信箱只放摘要和引用，不放工具源码、文档正文或完整 payload。
+- 用户留言是 `source=user`、`type=user_message`、`wake_policy=immediate`、`requires_ack=true` 的邮件；成员工具授权、更新、撤销是 `source=system` 的工具邮件。`tool_granted` / `tool_revoked` 为 `digest` 且需要 ack；`tool_updated` 为 `digest`、无需 ack，并用 `(uid, dedupe_key)` 唯一索引防止同一版本的发布通知重复投递。授权只通知获得或被撤销的人，不群发全员。
+- 直聊 `read` 通过 `consumeEmployeeChatMessages` 消费 `source=user` 的未读邮件并同时标记已读、已确认；自主工作读取时传 `include_messages=false`，用户留言留在统一信箱。员工用 `superteam_mailbox` 逐封 `read` / `ack`；只有 `ack` 带 `memory_note` 才追加到员工长期记忆，不带就不写。`silent` 不主动打扰，只出现在信箱列表。
 - `employee_sessions` 记录员工会话，Host 按员工聚合任务、直聊和席位会话的模型用量。
 
 ### 4.4 自主唤醒
 
 - `wake` 属于员工，不属于岗位；`superteam_employee_work` 只接受绑定员工自己的席位。开启 wake 前必须有该员工直聊绑定，否则 `EMPLOYEE_CHAT_REQUIRED`。
-- Host 每 15 秒由工作区注册表扫描；只有员工有资格、当前步骤实际可领取、会话空闲且冷却时间到才 `followup`。关闭 wake 用 `wake.enabled=false`。
+- Host 每 15 秒由工作区注册表扫描，先在本地检查信箱，不额外调用模型。只有“有可领取工作”或“有未处理的 `immediate` 邮件”才触发 `followup`；`digest` 邮件不单独唤醒，只在员工因工作唤醒时优先展示，`silent` 永不触发唤醒。员工缺席会话、正在运行或冷却未到时不唤醒；关闭 wake 用 `wake.enabled=false`。
+- `employeeClaim` 的闸门：存在非 `silent` 且需要确认（`requires_ack`）的未 ack 邮件，或存在未读的 `immediate` 邮件时，抛 `MAILBOX_PENDING`。只有 `read` 不算处理完；`digest` 且 `requires_ack=false` 的更新摘要不阻止领取工作。处理并 ack 后才能继续 claim。
 - 员工直聊会话在 `superteam-worker` preset 下运行；直聊本身不领活，只有【员工自主唤醒】后台消息才 claim/complete 一步。
 
 ## 5. 工作包与提示词
@@ -85,13 +90,13 @@
 - 任务目标、验收、上下文、写范围、步骤、预算、评审反馈、前序结果和员工身份；
 - 员工职责（employee.charter）与员工私有记忆节选；完整内容在只读 handoff 文件；
 - 岗位能力提示（开发/评审/策划等差异）仍按当前步骤 role 生成；
-- 工作包告诉员工不要创建/修改任务、不要越权联系用户；只按 OUTCOME / SUMMARY / EVIDENCE / RISKS / MEMORY 回复。
+- 工作包只带未读信箱摘要和“需要时调用 `superteam_tools(action="list")`”的提示，不再列出该员工已授权的全部工具；告诉员工不要创建/修改任务、不要越权联系用户，只按 OUTCOME / SUMMARY / EVIDENCE / RISKS / MEMORY 回复。
 
 PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Host 注入并随 presets 更新。PM 不再单方面修改角色的私有字段；所有员工信息经工具或面板。
 
 ## 6. 存储与账本
 
-- SQLite 文件 `.super-team/ledger.sqlite`（WAL）。表：`tasks`、`task_history`、`task_comments`、`versions`、`events`、`employees`、`employee_roles`、`employee_memory`、`employee_memory_history`、`employee_chats`、`employee_inbox`、`employee_sessions`、`team_tools`、`team_tool_grants`、`team_tool_runs`、`ledger_meta`。
+- SQLite 文件 `.super-team/ledger.sqlite`（WAL）。表：`tasks`、`task_history`、`task_comments`、`versions`、`events`、`employees`、`employee_roles`、`employee_memory`、`employee_memory_history`、`employee_chats`、`employee_mail`、`employee_sessions`、`team_tools`、`team_tool_grants`、`team_tool_runs`、`ledger_meta`。
 - 任务与历史在 `BEGIN IMMEDIATE` 事务中提交；任务列表/状态缓存按账本数据版本失效。详见 [STORAGE.md](STORAGE.md)。
 - `config.json`（项目设置、岗位能力、ticket_types、iteration 策略）、`task-views.json`、`ticket-fields.json`、`office.json`、`iteration/state.json` 仍是文件；`office.json` 含 `pmEmployeeUid`。
 - 交付报告、handoff、meeting 记录、worktree 和 `versions/Vxxxx/release.md` 保持文件形态。
@@ -105,10 +110,10 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 - **生命周期**：员工用 `superteam_tools(action="propose")` 提交/更新自己的草稿（kind=script 用 source/entry_path；kind=pipeline 用 steps）；主 PM 员工可维护任意草稿；只有用户在主 PM 面板可以编辑任意草稿、发布、禁用/启用、删除草稿以及逐员工授权/撤销。模型侧只有 `superteam_tools`（list/describe/call/propose），没有发布或授权动作。
 - **身份与授权**：`_resolveTeamToolCallerUnsafe` 用 `claim_token` 匹配 active work claim（task-worker），否则主 PM 会话（pm），否则 `employee_chats` 绑定（direct-chat）。授权按 `tool_id × employee_uid`；授权一个流水线即允许其固定版本中的步骤工具运行，不要求员工逐个获得子工具授权；直接调用脚本仍需要脚本自身授权。
 - **执行**：`src/tool-library.mjs` 校验 JSON Schema、脚本源码与步骤模板并运行 Node 子进程（临时目录、最小环境变量、64KB stdout/8KB stderr、默认 30 秒超时、返回数据超 6000 字符截断）；流水线由 `TeamStore` 顺序调用子工具并递归记录运行。`team_tool_runs` 统一记录 script 与 pipeline 调用：`kind`、员工、会话/任务、`caller_kind`、状态、摘要、受限输出、产物、`steps`（流水线步骤摘要）、错误；不保存输入原文，只保存字段名与哈希。子步骤和嵌套流水线各自有运行记录。
-- **工具优先**：`_prepareWorkPacket` 把员工已授权的所有工具（脚本与流水线，含 kind/风险/版本/步骤链/深度）写进工作包；提示词要求先看列表，匹配时优先 describe + call，不用时在 SUMMARY 说明原因，用了把 run_id（以及流水线的步骤 run_id）写进 EVIDENCE。
+- **工具按需发现与信箱通知**：`_prepareWorkPacket` 不再注入已授权工具的全量清单，只写未读信箱摘要和按需 `superteam_tools(action="list")` 的提示；提示词要求先处理未确认邮件，需要匹配能力时再 list / describe / call，不用时在 SUMMARY 说明原因，用了把 run_id（以及流水线的步骤 run_id）写进 EVIDENCE。工具授权 / 更新 / 撤销自动投递统一信箱通知。
 - **面板**：只有一个「工具库」页签：新建/编辑草稿时选择 kind（script 填源码/超时/风险；pipeline 用已发布工具组成步骤并填写输入模板），查看源码或步骤、输入 schema，发布/删除二次确认，启用/禁用，按员工勾选授权，查看最近 50 条运行记录（含拒绝/失败/超时、步骤 run id）。主 PM 可编辑，非主 PM 只能只读查看。
 - **示例**：`src/example-tools.mjs` 包含 4 个脚本（`text_stats`、`json_summary`、`workspace_files`、`note_append`）和 2 个流水线工具（`text_stats_json` = text_stats → json_summary；`text_note` = text_stats → note_append）；`scripts/seed-example-tools.mjs` 幂等导入全部。当前项目已备份并重新载入统一示例，实跑 `text_stats_json` 成功。
-- **无兼容迁移**：schema v5 打开旧库时直接删除旧的独立工具/流水线表并重建统一三表（不迁移旧示例/运行记录）；用户尚未正式使用，升级前备份 `.super-team`。
+- **无兼容迁移**：统一工具模型打开缺少 `kind` 的旧工具表时，直接删除旧的工具 / 流水线表并重建统一三表（不迁移旧示例/运行记录）；每次打开账本还会清理旧的 `team_pipelines*` 和 `employee_inbox`。schema v6 不做旧信箱兼容，升级前备份 `.super-team`。
 - **安全边界**：工具库控制“员工能否调用某工具”并隔离执行环境；已发布脚本仍以 Host 用户权限在项目根目录运行。发布前人工审核源码与流水线步骤是核心闸门；不要在 agent 可读环境放生产凭据；更强隔离需要独立运行器和独立凭据。
 
 ## 7. 与 DSH 平台能力的对接
@@ -131,7 +136,7 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 
 ## 9. 验证与测试
 
-当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/留言队列/自主 wake、Host 上下文注入与模型应用、会议、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、共享工具库（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）、流水线（顺序执行、步骤传参、授权、版本固定、失败与禁用、worker 身份、工作包注入、Host 与面板）。当前 result 见 README 变更记录。
+当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/统一员工信箱/自主 wake、Host 信箱闸门、上下文注入与模型应用、会议、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、共享工具库（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）、流水线（顺序执行、步骤传参、授权、版本固定、失败与禁用、worker 身份、工作包注入、Host 与面板）。当前 result 见 README 变更记录。
 
 ## 10. 二次开发指引
 
@@ -140,5 +145,5 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 - 修改员工迁移：`src/employee-migration.mjs`、`src/sqlite-migration.mjs`；任何新字段都要在当前项目与 `mygame` 的迁移脚本中补齐并加回归测试。
 - 修改模板：`src/team-templates.mjs`（模板只定义岗位能力、默认流程和默认员工种子；套用不改已有员工职责/模型/记忆）。
 - 修改 worker 直聊/自主工作：`worker.js` 与 `index.js` 的注入/会话修复/唤醒扫描；不要恢复岗位级记忆、岗位级直聊或单岗位限制。
-- 修改共享工具库：`src/tool-library.mjs`（schema/输入校验、受限执行器）、`src/sqlite-ledger.mjs`（`team_tools` / `team_tool_grants` / `team_tool_runs`）、`src/team-store.mjs`（`_resolveTeamToolCallerUnsafe`、`teamTools`、`invokeTeamTool`、面板 `*Tool*` 方法）、`index.js`（工具库 RPC）与 `client.js`（工具库页）。模型侧只有 list/describe/call/propose；不要把发布或授权暴露给 PM/员工工具。SQL 写入占位符很多时用动态生成或命名参数，避免连续长串 `?, ?, ...` 触发 DeepSeek 上游 repetition 检测。
-- 修改工具与流水线：`src/tool-library.mjs`（统一 kind/schema/模板校验与受限执行器）、`src/sqlite-ledger.mjs`（`team_tools` / `team_tool_grants` / `team_tool_runs`）、`src/team-store.mjs`（`teamTools`、`invokeTeamTool`、`_executeToolVersionSafe`、`_executePipelineToolVersion`、`_resolveToolStepsUnsafe`、面板 `*Tool*` 方法与工作包注入）、`index.js`、`client.js`。流水线是 `kind="pipeline"` 的工具，步骤可调用脚本或其他已发布流水线；模型侧只有 `superteam_tools`。
+- 修改统一工具库：`src/tool-library.mjs`（kind/schema/模板校验、受限执行器）、`src/sqlite-ledger.mjs`（`team_tools` / `team_tool_grants` / `team_tool_runs`）、`src/team-store.mjs`（`_resolveTeamToolCallerUnsafe`、`teamTools`、`invokeTeamTool`、`_executeToolVersionSafe`、`_executePipelineToolVersion`、`_resolveToolStepsUnsafe`、面板 `*Tool*` 方法）、`index.js`（工具库 RPC）与 `client.js`（工具库页）。模型侧只有 list/describe/call/propose；不要把发布或授权暴露给 PM/员工工具。SQL 写入占位符很多时用动态生成或命名参数，避免连续长串 `?, ?, ...` 触发 DeepSeek 上游 repetition 检测。
+- 修改员工信箱与上线闸门：`src/sqlite-ledger.mjs`（`employee_mail` 与读写/ack 方法）、`src/team-store.mjs`（`_notifyToolMailUnsafe`、`mailbox*`、`employeeClaim` 闸门、`employeeWakeScan`、`_prepareWorkPacket`）、`index.js`（`employeeWakeMessage` 与唤醒扫描）、`preset.js` / `worker.js`（`superteam_mailbox`）、`client.js`（员工详情信箱）。新增通知类型时扩展 `type` / `resource_type` 并保持信箱只放摘要与引用；任务 worker 由工作包带未读摘要，不为它额外开一轮唤醒。

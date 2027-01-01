@@ -773,19 +773,33 @@ async function requireWritable(ctx, store, sessionId, preset) {
 const ROLE_WAKE_SCAN_MS = 15000
 
 function employeeWakeMessage(projectName, assignment) {
-  const text = [
+  const mailPreview = (assignment.mail_preview ?? []).map(item => `- [${item.type}] ${item.title ?? item.type}: ${item.summary} (mail_id=${item.id}; ${item.requires_ack ? '需要 ack' : '无需 ack'})`)
+  const lines = [
     '【员工自主唤醒】',
     `你是「${projectName}」项目的员工「${assignment.employee_name}」（employee UID: ${assignment.employee_uid}，岗位：${assignment.role_names.join('、')}）。这是一次后台自主工作唤醒，不是用户直聊。`,
-    '1. 先调用 superteam_employee_chat(action="read", include_messages=false) 读取自己的职责、记忆和近期工作记录；不要读取主 PM 或其他员工的私有内容。工作期间的留言不会现在给你，留到收工后的直聊再读取并回应。',
-    '2. 调用 superteam_employee_work(action="claim")。如果返回 NO_EMPLOYEE_WORK，说明现在没有轮到你执行的可执行步骤：不要创建任务、不要向用户发消息、不要唤醒其他员工，本轮直接安静结束。',
-    '3. 如果 claim 成功，按返回的工作包完成当前这一步；完成后调用 superteam_employee_work(action="complete", task_id=..., token=..., outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。summary/evidence 必须真实；不要伪造测试结果。一次唤醒只做一个步骤。',
+  ]
+  if (assignment.mail_actionable) {
+    lines.push(
+      '1. 上线先检查信箱：你有未处理的邮件（摘要如下）。先调用 superteam_mailbox(action="list")，逐封 read 并处理，然后 ack；只有你判断值得记住的内容才在 ack 时填 memory_note，不需要就直接 ack 忽略。不要跳过需要 ack 的邮件。',
+      ...mailPreview,
+      '2. 处理完需要 ack 的邮件后，如果确实还有可执行工作，再调用 superteam_employee_work(action="claim")；如果返回 NO_EMPLOYEE_WORK，说明没有轮到你执行的工作，安静结束本轮。',
+      '3. 如果 claim 成功，按返回的工作包完成当前这一步；完成后调用 superteam_employee_work(action="complete", task_id=..., token=..., outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。summary/evidence 必须真实，不要伪造测试结果；一次唤醒只做一个步骤。',
+    )
+  } else {
+    lines.push(
+      '1. 先调用 superteam_employee_chat(action="read", include_messages=false) 读取自己的职责、记忆和近期工作记录；不要读取 PM 或其他员工的私有内容。',
+      '2. 调用 superteam_employee_work(action="claim")。如果返回 NO_EMPLOYEE_WORK，说明现在没有轮到你执行的工作：不要创建任务、不要向用户发消息、不要唤醒其他员工，本轮直接安静结束。',
+      '3. 如果 claim 成功，按返回的工作包完成当前这一步；完成后调用 superteam_employee_work(action="complete", task_id=..., token=..., outcome="done"|"changes"|"retry"|"blocked", summary=..., evidence=..., risks=..., memory_note=...)。summary/evidence 必须真实；不要伪造测试结果。一次唤醒只做一个步骤。',
+    )
+  }
+  lines.push(
     '4. 你不能创建任务、改步骤/优先级/岗位/员工/值班，也不能替 PM 交付。遇到真实阻塞或需要用户决定时用 outcome="blocked" 写清楚；如果工作包缺关键信息，也报 blocked。',
     '5. 工作期间不要接受或发起直聊；完成并提交后本轮即结束。',
-  ].join('\n')
+  )
   return {
     id: randomUUID(),
     role: 'user',
-    content: [{ type: 'text', text }],
+    content: [{ type: 'text', text: lines.join('\n') }],
     source: { kind: 'user' },
   }
 }
@@ -1366,15 +1380,17 @@ export async function runEmployeeWakeScan(ctx, wakeState = new Map(), now = Date
         }
         const agent = assignment.chat_session_id ? ctx.agents.get(assignment.chat_session_id) : undefined
         const canWake = assignment.actionable && Boolean(agent) && agent.status === 'idle' && typeof agent.followup === 'function'
+        const slotRequired = assignment.work_actionable && !assignment.mail_actionable
+        const slotOk = !slotRequired || slots > 0
         const intervalMs = assignment.every_minutes * 60_000
         const due = !previous.actionable || now - previous.lastWakeAt >= intervalMs
-        if (canWake && due && slots > 0) {
+        if (canWake && due && slotOk) {
           agent.followup(employeeWakeMessage(scan.project_name, assignment))
-          slots -= 1
+          if (assignment.work_actionable && slots > 0) slots -= 1
           previous.lastWakeAt = now
           previous.actionable = true
           previous.chatSessionId = assignment.chat_session_id
-          woke.push({ employee_uid: assignment.employee_uid, employee_name: assignment.employee_name, taskId: assignment.next_task_id, sessionId: assignment.chat_session_id })
+          woke.push({ employee_uid: assignment.employee_uid, employee_name: assignment.employee_name, taskId: assignment.next_task_id, sessionId: assignment.chat_session_id, reason: assignment.reason })
         } else if (assignment.actionable && canWake && due) {
           // Another employee already took the available parallel slot in this scan; retry next scan.
           previous.actionable = false

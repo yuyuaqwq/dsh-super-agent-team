@@ -179,7 +179,7 @@ test('pipeline steps may call scripts or other pipelines, pass data and stop on 
   assert.throws(() => resolvePipelineTemplate('{{steps.0.nope}}', { steps: [{}] }), error => error.code === 'PIPELINE_MAPPING_INVALID')
 })
 
-test('tool grants authorize pipeline steps, workers use claim tokens and work packets list all granted tools', async (t) => {
+test('tool grants authorize pipeline steps, workers use claim tokens and work packets surface mailbox notices', async (t) => {
   const { store } = await makeStore(t)
   await publishTools(store)
   const example = EXAMPLE_TOOLS.find(item => item.tool_id === 'text_stats_json')
@@ -198,9 +198,12 @@ test('tool grants authorize pipeline steps, workers use claim tokens and work pa
   })
   const claimed = await store.claim({ sessionId: 'pm-session', task_id: created.task_id })
   assert.equal(claimed.employee_uid, 'E0004')
-  assert.match(claimed.instruction, /## Available shared tools \(granted to this employee\)/)
-  assert.match(claimed.instruction, /- text_stats_json \(文本统计 JSON; kind=pipeline; risk=read; v1; steps: text_stats → json_summary; depth=2\)/)
-  assert.match(claimed.instruction, /Tools include kind=script .* kind=pipeline/)
+  assert.match(claimed.instruction, /## Mailbox and shared tools/)
+  assert.match(claimed.instruction, /\[tool_granted\] 新工具已授权：文本统计 JSON/)
+  assert.match(claimed.instruction, /kind=pipeline；步骤：text_stats → json_summary/)
+  assert.match(claimed.instruction, /mail_id=/)
+  assert.match(claimed.instruction, /superteam_tools\(action="list"\)/)
+  assert.doesNotMatch(claimed.instruction, /## Available shared tools/)
   const called = await store.teamTools({
     sessionId: 'worker-session',
     claim_token: claimed.token,

@@ -1,12 +1,12 @@
 # 存储结构（SQLite 账本 / task schema v3 / 员工主实体）
 
-本文描述当前超级团队的持久化结构。任务、历史、评论、版本、审计事件，员工、员工-岗位关系、员工记忆及历史、直聊、收件箱、会话索引，以及共享工具版本、员工授权和运行记录都在 SQLite（WAL）账本 `.super-team/ledger.sqlite`；配置、保存视图、字段定义、交付报告、handoff、worktree 等继续使用文件。旧 JSON 任务目录、版本目录和岗位目录都不再被运行时读取。
+本文描述当前超级团队的持久化结构。任务、历史、评论、版本、审计事件，员工、员工-岗位关系、员工记忆及历史、直聊、统一信箱、会话索引，以及共享工具版本、员工授权和运行记录都在 SQLite（WAL）账本 `.super-team/ledger.sqlite`；配置、保存视图、字段定义、交付报告、handoff、worktree 等继续使用文件。旧 JSON 任务目录、版本目录和岗位目录都不再被运行时读取。
 
 ## 设计目标
 
 - 任务、历史、评论、版本、事件和员工私有数据由同一个事务型账本承载。
 - 任务状态与历史在同一事务中提交；`revision` 继续做 CAS。
-- 员工是身份主实体：岗位只是能力标签与分组；员工可以跨岗位，私有记忆、直聊、收件箱和唤醒都归员工 UID。
+- 员工是身份主实体：岗位只是能力标签与分组；员工可以跨岗位，私有记忆、直聊、统一信箱和唤醒都归员工 UID。
 - 大段集成日志、交付报告、handoff、worktree 仍作为文件产物保留，数据库只存元数据和路径。
 - 审计证据不直接删除；`BOARD.md` 仍是生成物，不是真源。
 
@@ -62,7 +62,11 @@ employee_memory(uid TEXT PRIMARY KEY, content TEXT NOT NULL, updated_at TEXT,
 employee_memory_history(seq INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT, at TEXT, content TEXT NOT NULL)
 employee_chats(uid TEXT PRIMARY KEY, session_id TEXT NOT NULL UNIQUE,
                title TEXT, created_at TEXT, updated_at TEXT)
-employee_inbox(id TEXT PRIMARY KEY, uid TEXT, content TEXT NOT NULL, created_at TEXT, read_at TEXT)
+employee_mail(id TEXT PRIMARY KEY, uid TEXT, source TEXT NOT NULL, type TEXT NOT NULL,
+              resource_type TEXT, resource_id TEXT, resource_version TEXT,
+              title TEXT, summary TEXT NOT NULL, payload TEXT,
+              wake_policy TEXT NOT NULL, requires_ack INTEGER NOT NULL DEFAULT 0,
+              dedupe_key TEXT, created_at TEXT, read_at TEXT, acked_at TEXT)
 employee_sessions(uid TEXT, session_id TEXT, PRIMARY KEY(uid, session_id))
 team_tools(tool_id TEXT, version INTEGER, kind TEXT, name TEXT, description TEXT,
            input_schema TEXT, risk TEXT, timeout_ms INTEGER, source TEXT,
@@ -81,7 +85,7 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
                started_at TEXT, finished_at TEXT, duration_ms INTEGER)
 ```
 
-索引覆盖任务的状态、类型、岗位负责人、报告人、版本、更新时间；员工启用状态、员工-岗位、员工-记忆、员工记忆历史、直聊会话、收件箱和会话索引；工具/流水线的状态与授权员工，以及工具运行/流水线运行的归属。其他表按主键或任务/时间查询建立索引。`ledger_meta.schema_version` 当前为 `5`。
+索引覆盖任务的状态、类型、岗位负责人、报告人、版本、更新时间；员工启用状态、员工-岗位、员工-记忆、员工记忆历史、直聊会话、统一信箱和会话索引；工具的状态与授权员工，以及工具运行的归属。`employee_mail` 有 `(uid, created_at)` 索引和唯一的 `(uid, dedupe_key)` 部分索引（`dedupe_key IS NOT NULL`）。其他表按主键或任务/时间查询建立索引。`ledger_meta.schema_version` 当前为 `6`。
 
 ### 任务账本
 
@@ -99,7 +103,10 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
 - `employee_roles` 是员工-岗位多对多关系；一名员工可以有多个岗位，一个岗位也可以有多名员工。岗位定义（`config.roles`）只有 `name` / `assignable`。
 - `employee_memory` 是员工长期记忆；`employee_memory_history` 最多保留最近 5 个覆盖前版本。`replace`（PM `memory(action="replace")` 或直聊 `replace_memory`）会先写历史行；`append` / `remember` 不写历史。`organized_at` / `organized_chars` 是最近一次整理回执。
 - `employee_chats` 是员工直聊绑定；`session_id` 全局唯一。主 PM 员工不建立普通 employee_chat，使用 `office.pmSessionId`；`office.pmEmployeeUid` 指定主 PM。
-- `employee_inbox` 是忙碌时用户留给员工的留言；读取后写 `read_at`，当前保留全部消息。
+- `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。`source` 区分 `user` / `system`；`type` 是 `user_message` / `tool_granted` / `tool_updated` / `tool_revoked`（未来文档共享沿用同一资源引用结构）；`resource_type` / `resource_id` / `resource_version` 指向工具或文档，`payload` 只放小型结构化摘要，不放源码或文档正文。`wake_policy` 为 `immediate` / `digest` / `silent`；`requires_ack` 标记是否必须确认；`dedupe_key` 防止重复投递。
+- 用户留言创建为 `source=user`、`type=user_message`、`wake_policy=immediate`、`requires_ack=true`。工具授权 / 撤销通知是 `digest` + `requires_ack=true`；工具发布新版本通知是 `digest` + `requires_ack=false`，去重键为 `tool_updated:<tool_id>:v<version>:<uid>`。通知只投递给实际新增 / 撤销授权的员工，不群发全员。
+- `read` 只写 `read_at`；`ack` 同时写 `read_at` 和 `acked_at`。`mailboxAck` 只有在参数带 `memory_note` 时才追加员工记忆，否则不写。旧 `roles/<role>/inbox.json` 的员工数据迁移会写入 `employee_mail`（用户留言语义），旧 SQLite `employee_inbox` 表在 schema v6 打开时直接删除，不迁移其中数据。
+- 上线闸门：非 `silent` 邮件中，`requires_ack=true` 且未 `acked_at`，或 `immediate` 且未 `read_at`，视为待处理并阻止 `employeeClaim`（`MAILBOX_PENDING`）。Host 唤醒只对“有可领取工作”或“有未处理的 `immediate` 邮件”触发；`digest` 邮件只在工作唤醒时优先显示，`silent` 不主动打扰。
 - `employee_sessions` 记录员工 -> 历史或当前会话 id，供用量统计和归属查询。
 
 ### 共享工具（脚本与流水线统一为 tool）
@@ -114,7 +121,7 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
 - `team_tool_runs` 记录每次调用尝试：工具 id/版本/`kind`、调用员工、会话/任务来源、`caller_kind`（`pm` / `direct-chat` / `task-worker` / `pipeline`）、状态（`succeeded` / `failed` / `timeout` / `denied`）、耗时、摘要、受限输出、产物和错误。**不保存输入原文**：只保存 `input_keys`（字段名）和 `input_sha256`（规范化 JSON 哈希）。脚本调用的 `steps='[]'`；流水线调用的 `steps` 是每步摘要 JSON（`index`、`tool_id`、`tool_version`、`kind`、`run_id`、`status`、`summary`、`duration_ms`、`error`），每步同时各自有一条 `team_tool_runs`（`caller_kind='pipeline'`），嵌套流水线也有自己的运行记录。
 - 步骤输入模板：字符串可使用 `{{input.field}}`、`{{steps.N.summary}}`、`{{steps.N.data.field}}`、`{{steps.N.artifacts.N}}`；整个字符串只有单个占位符时保留原值类型，嵌入文本时按字符串/JSON 拼接；缺失路径或危险键（`__proto__` 等）报 `PIPELINE_MAPPING_INVALID`。任一步失败即停并保留已完成步骤。
 - 执行器：脚本由 `src/tool-library.mjs` 写入系统临时目录并以 `node` 子进程执行（工作目录项目根目录；最小环境变量白名单；stdout 64KB、stderr 8KB 上限；默认 30 秒超时；数据超过 6000 字符只返回截断摘录；完整 stdout 留在运行记录）。流水线由同一 `TeamStore` 顺序调用子工具；每步按固定版本工具自己的输入 schema 校验。工具调用不在状态锁内执行。
-- **迁移/清理（无兼容）：** schema v5 检测到旧 `team_tools`/`team_tool_runs` 缺少 `kind` 时，会直接删除旧的 `team_tools` / `team_tool_grants` / `team_tool_runs` / `team_pipelines` / `team_pipeline_grants` / `team_pipeline_runs` 并重建统一三表；旧的示例工具/流水线和运行记录不迁移（用户尚未正式使用）。升级前请备份 `.super-team`。
+- **迁移/清理（无兼容）：** 打开缺少 `kind` 的旧 `team_tools` / `team_tool_runs` 时，会直接删除旧的 `team_tools` / `team_tool_grants` / `team_tool_runs` / `team_pipelines` / `team_pipeline_grants` / `team_pipeline_runs` 并重建统一三表；旧的示例工具/流水线和运行记录不迁移。每次打开账本还会清理旧的 `team_pipelines*` 表和 `employee_inbox`。schema v6 创建全新的 `employee_mail`。升级前请备份 `.super-team`。
 - 安全边界：工具库保护“员工能否调用某工具”并隔离执行环境；已发布脚本仍以 Host 用户权限在项目根目录运行。用户必须在发布前审核源码与流水线步骤；不要在可访问机器上放生产凭据。更强隔离需要独立运行器/独立系统账户，属于后续工作。
 
 ## 任务 schema 与修订号
@@ -173,7 +180,7 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
 | SQLite `versions` | 永久保留 |
 | SQLite `events` | 追加保留，当前没有自动归档 |
 | SQLite `employee_memory_history` | 每个员工最多 5 个覆盖前版本 |
-| 员工直聊 / 收件箱 | 保留，收件箱已读不自动裁剪 |
+| 员工直聊 / 统一信箱 | 保留，已读或已确认的邮件不自动裁剪 |
 | SQLite `team_tools` | 草稿可被用户删除；已发布/停用/替代版本和源码永久保留用于审计 |
 | SQLite `team_tool_grants` | 随工具保留；用户可随时覆盖（撤销）授权 |
 | SQLite `team_tool_runs` | 每次调用尝试追加保留，当前没有自动裁剪（面板显示最近 50 条） |
@@ -204,9 +211,9 @@ node scripts/migrate-to-sqlite.mjs <project-root>
 
 1. 如果项目还是 v1 `state.json`，先运行旧 `migrate-storage.mjs` 的 v1→任务目录迁移；schema 2 任务先升级到 schema 3（补 `revision`）。
 2. 读取任务元数据、`history.jsonl`、`comments.jsonl`、`versions/*/version.json`、`events/*.jsonl` 写入 SQLite；旧任务/版本/事件 JSON 元数据归档到 `.super-team/archive/json-ledger-<timestamp>/`。
-3. 为每个旧岗位生成默认员工：新 UID（`E0001` 起），姓名取旧 `codename`（缺失时生成唯一姓名），`roles` 包含旧岗位，职责/模型/唤醒沿用旧岗位配置；同一员工的记忆、记忆历史、直聊、收件箱、会话索引和记忆整理回执导入 SQLite。
+3. 为每个旧岗位生成默认员工：新 UID（`E0001` 起），姓名取旧 `codename`（缺失时生成唯一姓名），`roles` 包含旧岗位，职责/模型/唤醒沿用旧岗位配置；同一员工的记忆、记忆历史、直聊、旧 `inbox.json` 留言（写入 `employee_mail`）、会话索引和记忆整理回执导入 SQLite。
 4. 给旧任务补 `reporter_employee_uid`、`assignee_employee_uid`、`createdBy`、`step_assignees`、历史 `employee_uid` / `employee_name` 和 active claim 员工；任务服务端仍然只按岗位步骤流转，默认 `assignee_employee_uid` 来自该步角色默认员工。
 5. 把旧 `roles/`、旧 `index/role-sessions.json`、`index/memory-organized.json` 和旧 `config.json` 副本归档，配置重写为 `schemaVersion: 2`（岗位只保留 `name` / `assignable`）；旧数据保留可审计。
-6. 不删除 worktree、handoffs、deliveries、任务 `artifacts/`、`versions/Vxxxx/release.md`。旧 `roles/` 中的岗位记忆/直聊/收件箱已导入 SQLite 后才归档。
+6. 不删除 worktree、handoffs、deliveries、任务 `artifacts/`、`versions/Vxxxx/release.md`。旧 `roles/` 中的岗位记忆/直聊/留言已导入 SQLite（留言进入 `employee_mail`）后才归档。
 
 `--dry-run` 只输出计划，不写数据库、不移动文件。`mygame` 的迁移状态见 README 变更记录；员工迁移可用 `scripts/migrate-to-sqlite.mjs` 重复执行，已迁移项目返回 `already_migrated`。旧脚本 `node scripts/migrate-storage.mjs <project-root> [--dry-run]` 仅保留给 v1/v2 JSON 账本的前置转换和测试使用；新项目/新迁移请使用 `migrate-to-sqlite.mjs`。

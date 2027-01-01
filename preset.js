@@ -864,6 +864,16 @@ export function apply(ctx, options = {}) {
       run: (store, args) => store.teamTools(args),
     }),
     makeTool(ctx, {
+      name: 'superteam_mailbox',
+      description: 'Check and process this employee\'s shared mailbox. Use it at wake/start before claiming work when unread mail exists. action="list" returns unread and recent mail (source user/system, type, resource reference, summary, wake policy, ack requirement); action="read" marks one message read and returns its details; action="ack" marks it processed and optionally appends a short memory_note ONLY when you judge the information is worth remembering for future work. Ignore or ack irrelevant notifications without writing memory. Use it for tool grant/update/revocation notifications, future document-share notifications and user messages. Do not include secrets or raw private data in memory_note.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['list', 'read', 'ack'], description: 'list = unread/recent mail; read = inspect one mail (marks read); ack = mark processed, optionally remember a note.' },
+        mail_id: { type: 'string', description: 'For action=read or ack: mail id from list.' },
+        memory_note: { type: 'string', description: 'For action=ack: optional concise, non-sensitive note to append to your own long-term memory if this information is worth remembering.' },
+      }, ['action']),
+      run: (store, args) => store.mailbox(args),
+    }),
+    makeTool(ctx, {
       name: 'superteam_team_settings',
       description: 'Inspect or change project-wide team execution settings, especially parallel safety. Use get to inspect. Use set only when the user explicitly asks for parallel workers / faster throughput. max_parallel_workers > 1 requires a non-empty integration_command and a clean git project whose root is the workspace; the Host creates one worktree and branch per task, enforces write scopes and serial tester/auditor resources, then merges each finished task serially into the main line and runs integration_command as the regression gate before delivery. Without these conditions new claims fall back to the original single-active shared-workspace flow. Never enable parallel mode on your own initiative.',
       parameters: objectSchema({

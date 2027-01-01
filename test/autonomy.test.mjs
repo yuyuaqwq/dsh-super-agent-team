@@ -218,13 +218,13 @@ test('worker role-work tool claims and completes only for its bound seat', async
   const work = tools.get('superteam_employee_work')
   const roleChat = tools.get('superteam_employee_chat')
   assert.ok(work)
-  await store.addEmployeeChatMessage({ employee_uid: 'E0005', content: '这会后才处理。' })
   const exec = { agent: { session: { id: 'seat-tester' } } }
   const unbound = { agent: { session: { id: 'ordinary-worker' } } }
   await assert.rejects(() => work.execute({ action: 'claim' }, unbound), /NOT_EMPLOYEE_CHAT/)
   const claim = await work.execute({ action: 'claim' }, exec)
   assert.equal(claim.role, 'tester')
   assert.ok(claim.token)
+  await store.addEmployeeChatMessage({ employee_uid: 'E0005', content: '这会后才处理。' })
   const autonomousRead = await roleChat.execute({ action: 'read', include_messages: false }, exec)
   assert.equal(autonomousRead.pending_messages.length, 0)
   assert.equal((await store.getEmployeeChat({ employee_uid: 'E0005' })).pending_message_count, 1)

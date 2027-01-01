@@ -85,7 +85,7 @@ export function apply(ctx) {
             activity: detail.activity,
             records: detail.records,
             memory: detail.memory,
-            inbox: detail.inbox,
+            mail: detail.mail,
             pending_messages: inbox.items,
             unread_message_count: inbox.count,
             messages_included: includeMessages,
@@ -276,4 +276,30 @@ export function apply(ctx) {
   }
   ctx.effect(() => ctx.tools.register(teamToolsTool))
 
+  const mailboxTool = {
+    name: 'superteam_mailbox',
+    description: 'Check and process your shared employee mailbox. In a bound direct chat or autonomous seat the identity comes from the chat binding; a PM-dispatched task worker must pass claim_token equal to the Task token in its work packet. Use it at wake/start before claiming work when unread mail exists. action="list" returns unread and recent mail (source user/system, type, resource reference, summary, wake policy, ack requirement); action="read" marks one message read and returns details; action="ack" marks it processed and optionally appends a short memory_note ONLY when you judge the information is worth remembering for future work. Ack irrelevant notifications without writing memory. This is the single mailbox for user messages, tool grant/update/revocation notifications, future document-share notifications and system notices.',
+    parameters: objectSchema({
+      action: { type: 'string', enum: ['list', 'read', 'ack'], description: 'list = unread/recent mail; read = inspect one mail (marks read); ack = mark processed, optionally remember a note.' },
+      mail_id: { type: 'string', description: 'For action=read or ack: mail id from list.' },
+      memory_note: { type: 'string', description: 'For action=ack: optional concise, non-sensitive note to append to your own long-term memory if this information is worth remembering.' },
+      claim_token: { type: 'string', description: 'Only for a PM-dispatched task worker: the Task token from the work packet. Omit in direct chat or an autonomous seat.' },
+    }, ['action']),
+    output: toolOutput(),
+    async execute(args, exec) {
+      try {
+        const agent = exec.agent
+        if (!agent) throw new Error('superteam_mailbox requires an agent context')
+        const root = await resolveProjectRoot(ctx, agent, exec.signal)
+        const store = new TeamStore(root)
+        const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+        const sessionId = agent.session?.id ?? agent.id
+        return await store.mailbox({ ...input, sessionId })
+      } catch (error) {
+        if (error instanceof TeamError) throw new Error(error.message)
+        throw error
+      }
+    },
+  }
+  ctx.effect(() => ctx.tools.register(mailboxTool))
 }

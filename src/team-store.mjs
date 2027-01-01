@@ -1020,7 +1020,17 @@ function taskHandoff(config, task, memoryText = '', employee = null) {
   return sections.join('\n')
 }
 
-function workPacket(config, task, root, memoryText, handoffPath, employee = null, toolLines = []) {
+function employeeMailNeedsAttention(mail) {
+  if (!mail || mail.wakePolicy === 'silent') return false
+  return mail.requiresAck ? !mail.ackedAt : !mail.readAt
+}
+
+function employeeMailBlocksWork(mail) {
+  if (!mail || mail.wakePolicy === 'silent') return false
+  return (mail.requiresAck && !mail.ackedAt) || (mail.wakePolicy === 'immediate' && !mail.readAt)
+}
+
+function workPacket(config, task, root, memoryText, handoffPath, employee = null, mailLines = []) {
   const roleId = task.steps[task.currentIndex]
   const role = config.roles[roleId]
   const feedback = task.feedback.slice(-3).reverse()
@@ -1085,16 +1095,18 @@ function workPacket(config, task, root, memoryText, handoffPath, employee = null
       : []),
     `- Workspace: ${root}`,
     '',
-    ...(Array.isArray(toolLines) && toolLines.length > 0
+    ...(Array.isArray(mailLines) && mailLines.length > 0
       ? [
-          '## Available shared tools (granted to this employee)',
-          'Tools include kind=script (one script) and kind=pipeline (ordered composition of tools; a pipeline step may call a script or another pipeline). Before implementing deterministic or repeatable work yourself, call superteam_tools(action="list") and then action="describe" for a matching tool. Use action="call" with a JSON input object; a PM-dispatched task worker must pass claim_token equal to the Task token at the end of this packet. If a matching tool is available but you choose not to use it, state why in SUMMARY. If you use one, include its run_id (and for pipelines, the step tool run_ids) in EVIDENCE.',
-          ...toolLines,
+          '## Mailbox and shared tools',
+          'Before starting work, call superteam_mailbox(action="list"), read and ack each mail that needs processing; only include memory_note on ack when you judge the information is worth remembering. Process mail first; do not ignore requires_ack mail.',
+          'To use a shared tool, call superteam_tools(action="list") on demand (no tool catalog is injected here). Tools include kind=script and kind=pipeline (a pipeline step may call a script or another pipeline). Use a matching granted tool by default; if you choose not to use one, state why in SUMMARY. A PM-dispatched task worker must pass claim_token equal to the Task token at the end of this packet. If you use one, include its run_id (and for pipelines, the step tool run_ids) in EVIDENCE.',
+          ...mailLines,
           '',
         ]
       : [
-          '## Available shared tools',
-          'No published shared tools are currently granted to this employee. Do not pretend to have access. If this step contains a deterministic repeatable operation, mention the need in SUMMARY or submit a draft with superteam_tools(action="propose") for user review.',
+          '## Mailbox and shared tools',
+          'No unread mail currently requires processing.',
+          'To use a shared tool, call superteam_tools(action="list") on demand (no tool catalog is injected here). Tools include kind=script and kind=pipeline (a pipeline step may call a script or another pipeline). Use a matching granted tool by default; if you choose not to use one, state why in SUMMARY. A PM-dispatched task worker must pass claim_token equal to the Task token at the end of this packet. If you use one, include its run_id (and for pipelines, the step tool run_ids) in EVIDENCE.',
           '',
         ]),
     '## Objective',
@@ -1648,32 +1660,6 @@ export class TeamStore {
     return { employees, created }
   }
 
-  async _grantedToolLinesForEmployeeUnsafe(uid) {
-    const grants = (await this.ledger.readToolGrants()).filter(grant => grant.employee_uid === uid)
-    if (grants.length === 0) return []
-    const grantedIds = new Set(grants.map(grant => grant.tool_id))
-    const byTool = new Map()
-    for (const tool of await this.ledger.listToolVersions()) {
-      const list = byTool.get(tool.tool_id) ?? []
-      list.push(tool)
-      byTool.set(tool.tool_id, list)
-    }
-    const lines = []
-    for (const [toolId, versions] of byTool) {
-      if (!grantedIds.has(toolId)) continue
-      const active = versions.find(tool => tool.status === 'published') ?? null
-      if (!active) continue
-      const description = active.description.length > 320 ? `${active.description.slice(0, 317)}...` : active.description
-      if (active.kind === 'pipeline') {
-        lines.push(`- ${active.tool_id} (${active.name}; kind=pipeline; risk=${active.risk}; v${active.version}; steps: ${active.steps.map(step => step.tool_id).join(' → ')}; depth=${active.depth}): ${description}`)
-      } else {
-        lines.push(`- ${active.tool_id} (${active.name}; kind=script; risk=${active.risk}; v${active.version}): ${description}`)
-      }
-      if (lines.length >= 12) break
-    }
-    return lines
-  }
-
   async _prepareWorkPacket(config, task) {
     const roleId = task.steps[task.currentIndex]
     const employee = await this.ledger.readEmployee(task.active?.employeeUid)
@@ -1683,8 +1669,8 @@ export class TeamStore {
     const stem = `${task.active.workerName}-s${task.currentIndex + 1}-${randomUUID()}`
     const handoffPath = path.join(this.dir, 'handoffs', task.id, `${stem}.context.md`)
     const promptPath = path.join(this.dir, 'handoffs', task.id, `${stem}.prompt.md`)
-    const toolLines = await this._grantedToolLinesForEmployeeUnsafe(employee.uid)
-    let instruction = workPacket(config, task, this.root, memoryForPacket, handoffPath, employee, toolLines)
+    const mailLines = await this._pendingMailLinesForEmployeeUnsafe(employee.uid)
+    let instruction = workPacket(config, task, this.root, memoryForPacket, handoffPath, employee, mailLines)
     if (task.worktree) {
       instruction += [
         '',
@@ -3095,6 +3081,11 @@ export class TeamStore {
         if (!employee.enabled || !employee.wake?.enabled) continue
         const chat = await this.ledger.readEmployeeChat(employee.uid)
         const candidate = this._employeeCandidate(config, state, employee, readiness, pendingAllowed)
+        const mail = (await this.ledger.readEmployeeMail(employee.uid))
+          .filter(employeeMailNeedsAttention)
+        const immediate = mail.filter(item => item.wakePolicy === 'immediate')
+        const actionableWork = Boolean(candidate.task)
+        const mailActionable = mail.length > 0 && (immediate.length > 0 || actionableWork)
         awake.push({
           employee_uid: employee.uid,
           employee_name: employee.name,
@@ -3102,13 +3093,25 @@ export class TeamStore {
           role_names: this._employeeRoleNames(employee, config),
           every_minutes: employee.wake.every_minutes,
           chat_session_id: chat?.sessionId ?? null,
-          actionable: Boolean(candidate.task),
-          reason: candidate.reason,
+          actionable: actionableWork || immediate.length > 0,
+          work_actionable: actionableWork,
+          mail_actionable: mailActionable,
+          unread_mail_count: mail.length,
+          immediate_mail_count: immediate.length,
+          mail_preview: mail.slice(0, 8).map(item => ({
+            id: item.id,
+            type: item.type,
+            title: item.title,
+            summary: item.summary.slice(0, 180),
+            wake_policy: item.wakePolicy,
+            requires_ack: Boolean(item.requiresAck),
+          })),
+          reason: mailActionable ? 'mail' : candidate.reason,
           blocking_task_id: blocking?.id ?? null,
           next_task_id: candidate.task?.id ?? null,
           next_step_index: candidate.task?.currentIndex ?? null,
-          candidate_priority: candidate.task?.priority ?? null,
-          candidate_created_at: candidate.task?.createdAt ?? null,
+          candidate_priority: candidate.task?.priority ?? (immediate.length > 0 ? 'high' : null),
+          candidate_created_at: candidate.task?.createdAt ?? mail[0]?.createdAt ?? null,
         })
       }
       return {
@@ -3412,6 +3415,11 @@ export class TeamStore {
         && (task.active?.seatSessionId === sessionId || task.active?.employeeUid === employee.uid))
       if (busySeat) {
         throw new TeamError('EMPLOYEE_SEAT_BUSY', `employee ${employee.uid} is already executing ${busySeat.id}; finish that step before claiming another`)
+      }
+      const blockingMail = (await this.ledger.readEmployeeMail(employee.uid))
+        .filter(employeeMailBlocksWork)
+      if (blockingMail.length > 0) {
+        throw new TeamError('MAILBOX_PENDING', `employee ${employee.uid} ${employee.name} has ${blockingMail.length} mail item(s) awaiting confirmation; use superteam_mailbox(action="list"), action="read" and action="ack" before claiming work`)
       }
       const running = state.tasks.filter(task => ['active', 'delivering'].includes(task.status))
       const baseReadiness = await this._parallelReadiness(config, state)
@@ -4393,13 +4401,33 @@ export class TeamStore {
     }
   }
 
-  _publicEmployeeInboxMessage(message) {
+  _publicEmployeeMail(mail) {
     return {
-      id: message.id,
+      id: mail.id,
+      source: mail.source,
+      type: mail.type,
+      resource_type: mail.resourceType ?? null,
+      resource_id: mail.resourceId ?? null,
+      resource_version: mail.resourceVersion ?? null,
+      title: mail.title ?? null,
+      summary: mail.summary,
+      payload: mail.payload ?? null,
+      wake_policy: mail.wakePolicy,
+      requires_ack: Boolean(mail.requiresAck),
+      created_at: mail.createdAt ?? null,
+      read_at: mail.readAt ?? null,
+      acked_at: mail.ackedAt ?? null,
+    }
+  }
+
+  _publicUserMailMessage(mail) {
+    return {
+      id: mail.id,
       from: 'user',
-      content: message.content,
-      created_at: message.createdAt ?? null,
-      read_at: message.readAt ?? null,
+      content: mail.summary,
+      created_at: mail.createdAt ?? null,
+      read_at: mail.readAt ?? null,
+      acked_at: mail.ackedAt ?? null,
     }
   }
 
@@ -4437,7 +4465,7 @@ export class TeamStore {
         createdAt: null,
         updatedAt: office.updatedAt ?? null,
       } : null)
-      const inbox = await this.ledger.readEmployeeInbox(employee.uid)
+      const mail = await this.ledger.readEmployeeMail(employee.uid)
       const state = await this._readStateUnsafe()
       validateState(state)
       return {
@@ -4446,7 +4474,7 @@ export class TeamStore {
         employee_name: employee.name,
         project_name: config.project.name,
         chat: this._publicEmployeeChat(config, employee, effectiveChat, office),
-        pending_message_count: inbox.filter((message) => !message.readAt).length,
+        pending_message_count: mail.filter((message) => !message.readAt).length,
         activity: this._employeeWorkActivity(config, state, employee),
       }
     })
@@ -4729,27 +4757,35 @@ export class TeamStore {
         throw new TeamError('EMPLOYEE_CHAT_PM', 'the primary PM employee uses the project headquarters session; messages for the PM belong in that session')
       }
       const content = assertString(args.content, 'content', { max: MAX_ROLE_CHAT_MESSAGE_CHARS })
-      const message = {
+      const mail = {
         id: randomUUID(),
-        uid: employee.uid,
-        content,
+        source: 'user',
+        type: 'user_message',
+        title: `用户留言：${employee.name}`,
+        summary: content,
+        payload: null,
+        wakePolicy: 'immediate',
+        requiresAck: true,
+        dedupeKey: null,
         createdAt: nowIso(),
         readAt: null,
+        ackedAt: null,
       }
-      await this.ledger.addEmployeeInboxMessage(employee.uid, message)
+      const stored = await this.ledger.addEmployeeMail(employee.uid, mail)
       await this._appendEvent({
         event: 'employee_chat_message_left',
         employeeUid: employee.uid,
         role: null,
-        messageId: message.id,
+        messageId: stored.id,
         chars: countChars(content),
       })
-      const inbox = await this.ledger.readEmployeeInbox(employee.uid)
+      const mails = await this.ledger.readEmployeeMail(employee.uid)
       return {
         employee_uid: employee.uid,
         employee_name: employee.name,
-        message: this._publicEmployeeInboxMessage(message),
-        pending_message_count: inbox.filter((item) => !item.readAt).length,
+        mail: this._publicEmployeeMail(stored),
+        message: this._publicUserMailMessage(stored),
+        pending_message_count: mails.filter((item) => !item.readAt).length,
       }
     })
   }
@@ -4768,21 +4804,28 @@ export class TeamStore {
       if (!chat || chat.sessionId !== sessionId) {
         throw new TeamError('NOT_EMPLOYEE_CHAT', `this session is not the direct chat for employee ${employee.uid}`)
       }
-      const unread = await this.ledger.readUnreadEmployeeMessages(employee.uid, nowIso())
+      const now = nowIso()
+      const mails = await this.ledger.readEmployeeMail(employee.uid)
+      const unread = mails.filter(mail => mail.source === 'user' && !mail.readAt)
+      const marked = []
+      for (const mail of unread) {
+        const updated = await this.ledger.markEmployeeMailAcked(employee.uid, mail.id, now)
+        marked.push(updated ?? { ...mail, readAt: now, ackedAt: now })
+      }
       if (unread.length > 0) {
         await this._appendEvent({
           event: 'employee_chat_messages_read',
           employeeUid: employee.uid,
           role: null,
           sessionId,
-          count: unread.length,
+          count: marked.length,
         })
       }
       return {
         employee_uid: employee.uid,
         employee_name: employee.name,
-        items: unread.map((message) => this._publicEmployeeInboxMessage(message)),
-        count: unread.length,
+        items: marked.map(message => this._publicUserMailMessage(message)),
+        count: marked.length,
       }
     })
   }
@@ -5700,7 +5743,7 @@ export class TeamStore {
         createdAt: null,
         updatedAt: office.updatedAt ?? null,
       } : null)
-      const inbox = await this.ledger.readEmployeeInbox(uid)
+      const mail = await this.ledger.readEmployeeMail(uid)
       const memoryHistory = (await this.ledger.readEmployeeMemoryHistory(uid)).slice(-MEMORY_HISTORY_LIMIT)
       return {
         initialized: true,
@@ -5709,9 +5752,9 @@ export class TeamStore {
         employee_chat: this._publicEmployeeChat(config, employee, effectiveChat, office),
         activity: this._employeeActivity(state, employee),
         stats: { work: this._employeeWorkStats(state, uid) },
-        inbox: {
-          pending: inbox.filter(message => !message.readAt).length,
-          recent: inbox.slice(-20).map(message => this._publicEmployeeInboxMessage(message)),
+        mail: {
+          pending: mail.filter(message => !message.readAt).length,
+          recent: mail.slice(-20).map(message => this._publicEmployeeMail(message)),
         },
         records: {
           items: records.slice(recordsOffset, recordsOffset + recordsLimit).map(({ history_index, ...record }) => record),
@@ -8495,6 +8538,11 @@ export class TeamStore {
         version: draft.version,
         kind: metadata.kind,
       })
+      const publishedTool = await this.ledger.getToolVersion(toolId, draft.version)
+      const currentGrants = (await this.ledger.readToolGrants(toolId)).map(item => item.employee_uid)
+      if (publishedTool && currentGrants.length > 0) {
+        await this._notifyToolMailUnsafe(publishedTool, currentGrants, 'tool_updated')
+      }
       return { action: 'publish_tool', tool_id: toolId, version: draft.version, kind: metadata.kind, risk: resolved?.risk ?? metadata.risk, published_at: at, published_by_uid: owner.uid, published_by_name: owner.name }
     })
   }
@@ -8564,12 +8612,20 @@ export class TeamStore {
         if (!employees.some(employee => employee.uid === uid)) throw new TeamError('EMPLOYEE_NOT_FOUND', `no employee ${uid}`)
       }
       const at = nowIso()
+      const previousUids = new Set((await this.ledger.readToolGrants(toolId)).map(item => item.employee_uid))
       const grants = await this.ledger.replaceToolGrants(toolId, employeeUids.map(uid => ({
         employee_uid: uid,
         granted_by_uid: actor?.uid ?? null,
         granted_by_name: actor?.name ?? null,
         granted_at: at,
       })))
+      const latestTool = versions.find(item => item.status === 'published' || item.status === 'disabled') ?? null
+      if (latestTool) {
+        const added = employeeUids.filter(uid => !previousUids.has(uid))
+        const removed = [...previousUids].filter(uid => !employeeUids.includes(uid))
+        if (added.length > 0) await this._notifyToolMailUnsafe(latestTool, added, 'tool_granted')
+        if (removed.length > 0) await this._notifyToolMailUnsafe(latestTool, removed, 'tool_revoked')
+      }
       await this._appendEvent({
         event: 'tool_grants_updated',
         role: 'pm',
@@ -8579,6 +8635,124 @@ export class TeamStore {
       })
       return { action: 'set_tool_grants', tool_id: toolId, employee_uids: grants.map(item => item.employee_uid) }
     })
+  }
+
+  async _addEmployeeMailUnsafe(uid, mail) {
+    return this.ledger.addEmployeeMail(uid, {
+      ...mail,
+      id: mail.id ?? randomUUID(),
+      createdAt: mail.createdAt ?? nowIso(),
+    })
+  }
+
+  async _notifyToolMailUnsafe(tool, employeeUids, type) {
+    for (const uid of employeeUids) {
+      if (!uid) continue
+      const kindText = tool.kind === 'pipeline'
+        ? `kind=pipeline；步骤：${tool.steps.map(step => step.tool_id).join(' → ')}`
+        : 'kind=script'
+      const title = type === 'tool_granted'
+        ? `新工具已授权：${tool.name}`
+        : type === 'tool_revoked'
+          ? `工具授权已撤销：${tool.name}`
+          : `工具已更新：${tool.name} v${tool.version}`
+      const summary = type === 'tool_granted'
+        ? `你获得了工具「${tool.name}」（${kindText}；risk=${tool.risk}；v${tool.version}）。需要时用 superteam_tools(action="describe", tool_id="${tool.tool_id}") 查看说明；判断有用再记入记忆，不需要可直接 ack 忽略。`
+        : type === 'tool_revoked'
+          ? `你对工具「${tool.name}」（${tool.tool_id}）的授权已撤销，不能再调用。`
+          : `工具「${tool.name}」发布了新版本 v${tool.version}（${kindText}；risk=${tool.risk}）。已有流水线步骤仍固定其发布时引用的旧版本；如需使用新版本请用 superteam_tools(action="describe", tool_id="${tool.tool_id}") 查看。`
+      await this._addEmployeeMailUnsafe(uid, {
+        source: 'system',
+        type,
+        resourceType: 'tool',
+        resourceId: tool.tool_id,
+        resourceVersion: String(tool.version),
+        title,
+        summary,
+        payload: {
+          kind: tool.kind,
+          version: tool.version,
+          risk: tool.risk,
+          ...(tool.kind === 'pipeline' ? { steps: tool.steps.map(step => step.tool_id) } : {}),
+        },
+        wakePolicy: 'digest',
+        requiresAck: type !== 'tool_updated',
+        dedupeKey: type === 'tool_updated' ? `tool_updated:${tool.tool_id}:v${tool.version}:${uid}` : null,
+        readAt: null,
+        ackedAt: null,
+      })
+    }
+  }
+
+  async _pendingMailLinesForEmployeeUnsafe(uid) {
+    const mail = await this.ledger.readEmployeeMail(uid)
+    return mail
+      .filter(employeeMailNeedsAttention)
+      .slice(0, 8)
+      .map(item => `- [${item.type}] ${item.title ?? item.type}: ${item.summary.slice(0, 180)} (mail_id=${item.id}; wake_policy=${item.wakePolicy}; requires_ack=${item.requiresAck ? 'yes' : 'no'})`)
+  }
+
+  async mailboxList(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+      const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
+      const mail = await this.ledger.readEmployeeMail(caller.employee.uid)
+      const unread = mail.filter(item => !item.readAt)
+      return {
+        caller: { employee_uid: caller.employee.uid, employee_name: caller.employee.name, caller_kind: caller.kind },
+        unread_count: unread.length,
+        requires_ack_count: mail.filter(item => item.requiresAck && !item.ackedAt).length,
+        mail: mail.slice(-50).reverse().map(item => this._publicEmployeeMail(item)),
+        hint: 'Use action="read" for one mail, then action="ack" after processing it. Add memory_note to ack only when you judge the information is worth remembering.',
+      }
+    })
+  }
+
+  async mailboxRead(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+      const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
+      const mailId = assertString(args.mail_id, 'mail_id', { max: 200 })
+      const mail = (await this.ledger.readEmployeeMail(caller.employee.uid)).find(item => item.id === mailId)
+      if (!mail) throw new TeamError('MAIL_NOT_FOUND', `no mail ${mailId} for employee ${caller.employee.uid}`)
+      const updated = await this.ledger.markEmployeeMailRead(caller.employee.uid, mailId, nowIso())
+      return { mail: this._publicEmployeeMail(updated), employee_uid: caller.employee.uid }
+    })
+  }
+
+  async mailboxAck(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+      const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
+      const mailId = assertString(args.mail_id, 'mail_id', { max: 200 })
+      const mail = (await this.ledger.readEmployeeMail(caller.employee.uid)).find(item => item.id === mailId)
+      if (!mail) throw new TeamError('MAIL_NOT_FOUND', `no mail ${mailId} for employee ${caller.employee.uid}`)
+      let memoryNote = null
+      if (args.memory_note !== undefined && args.memory_note !== null && args.memory_note !== '') {
+        memoryNote = assertString(args.memory_note, 'memory_note', { max: 1000 })
+        await this._appendEmployeeMemory(caller.employee.uid, memoryNote, caller.taskId ?? null)
+      }
+      const updated = await this.ledger.markEmployeeMailAcked(caller.employee.uid, mailId, nowIso())
+      return {
+        acked: true,
+        mail_id: mailId,
+        employee_uid: caller.employee.uid,
+        remembered: Boolean(memoryNote),
+        read_at: updated?.readAt ?? null,
+        acked_at: updated?.ackedAt ?? null,
+      }
+    })
+  }
+
+  async mailbox(args = {}) {
+    const action = args.action
+    if (action === 'list') return this.mailboxList(args)
+    if (action === 'read') return this.mailboxRead(args)
+    if (action === 'ack') return this.mailboxAck(args)
+    throw new TeamError('INVALID_ARGS', 'action must be list, read, or ack')
   }
 
   async teamTools(args = {}) {

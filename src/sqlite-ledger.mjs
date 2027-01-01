@@ -3,7 +3,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { TeamError } from './team-errors.mjs'
 
-export const LEDGER_SCHEMA_VERSION = 5
+export const LEDGER_SCHEMA_VERSION = 6
 const DATA_VERSIONS = new Map()
 
 export function ledgerDataVersion(root) {
@@ -115,14 +115,26 @@ CREATE TABLE IF NOT EXISTS employee_chats (
   updated_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_employee_chats_session ON employee_chats(session_id);
-CREATE TABLE IF NOT EXISTS employee_inbox (
+CREATE TABLE IF NOT EXISTS employee_mail (
   id TEXT PRIMARY KEY,
   uid TEXT NOT NULL,
-  content TEXT NOT NULL,
+  source TEXT NOT NULL,
+  type TEXT NOT NULL,
+  resource_type TEXT,
+  resource_id TEXT,
+  resource_version TEXT,
+  title TEXT,
+  summary TEXT NOT NULL,
+  payload TEXT,
+  wake_policy TEXT NOT NULL,
+  requires_ack INTEGER NOT NULL DEFAULT 0,
+  dedupe_key TEXT,
   created_at TEXT,
-  read_at TEXT
+  read_at TEXT,
+  acked_at TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_employee_inbox_uid ON employee_inbox(uid, created_at);
+CREATE INDEX IF NOT EXISTS idx_employee_mail_uid ON employee_mail(uid, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_employee_mail_dedupe ON employee_mail(uid, dedupe_key) WHERE dedupe_key IS NOT NULL;
 CREATE TABLE IF NOT EXISTS employee_sessions (
   uid TEXT NOT NULL,
   session_id TEXT NOT NULL,
@@ -220,6 +232,32 @@ function employeeFromRow(row, roles = []) {
     enabled: Boolean(row.enabled),
     createdAt: row.created_at ?? null,
     updatedAt: row.updated_at ?? null,
+  }
+}
+
+function employeeMailFromRow(row) {
+  if (!row) return null
+  let payload = null
+  if (row.payload) {
+    try { payload = JSON.parse(row.payload) } catch { payload = null }
+  }
+  return {
+    id: row.id,
+    uid: row.uid,
+    source: row.source,
+    type: row.type,
+    resourceType: row.resource_type ?? null,
+    resourceId: row.resource_id ?? null,
+    resourceVersion: row.resource_version ?? null,
+    title: row.title ?? null,
+    summary: row.summary,
+    payload,
+    wakePolicy: row.wake_policy,
+    requiresAck: Boolean(row.requires_ack),
+    dedupeKey: row.dedupe_key ?? null,
+    createdAt: row.created_at ?? null,
+    readAt: row.read_at ?? null,
+    ackedAt: row.acked_at ?? null,
   }
 }
 
@@ -340,6 +378,7 @@ export class SqliteLedger {
         }
       }
       db.exec(SCHEMA)
+      db.exec('DROP TABLE IF EXISTS employee_inbox')
       db.prepare("INSERT INTO ledger_meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
         .run(String(LEDGER_SCHEMA_VERSION))
       return await fn(db)
@@ -560,33 +599,56 @@ export class SqliteLedger {
     return result
   }
 
-  async readEmployeeInbox(uid) {
-    return this._withReadDb(db => db.prepare('SELECT * FROM employee_inbox WHERE uid = ? ORDER BY created_at, id').all(uid).map(row => ({
-      id: row.id,
-      uid: row.uid,
-      content: row.content,
-      createdAt: row.created_at ?? null,
-      readAt: row.read_at ?? null,
-    })), [])
+  async readEmployeeMail(uid) {
+    return this._withReadDb(db => db.prepare('SELECT * FROM employee_mail WHERE uid = ? ORDER BY created_at, id').all(uid)
+      .map(employeeMailFromRow), [])
   }
 
-  async addEmployeeInboxMessage(uid, message) {
+  async addEmployeeMail(uid, mail) {
     const result = await this._writeTransaction(db => {
-      db.prepare('INSERT INTO employee_inbox (id, uid, content, created_at, read_at) VALUES (?, ?, ?, ?, ?)')
-        .run(message.id, uid, message.content, message.createdAt ?? null, message.readAt ?? null)
-      return message
+      if (mail.dedupeKey) {
+        const existing = db.prepare('SELECT * FROM employee_mail WHERE uid = ? AND dedupe_key = ?').get(uid, mail.dedupeKey)
+        if (existing) return employeeMailFromRow(existing)
+      }
+      writeLedgerRow(db, 'employee_mail', {
+        id: mail.id,
+        uid,
+        source: mail.source,
+        type: mail.type,
+        resource_type: mail.resourceType ?? null,
+        resource_id: mail.resourceId ?? null,
+        resource_version: mail.resourceVersion ?? null,
+        title: mail.title ?? null,
+        summary: mail.summary,
+        payload: mail.payload === undefined || mail.payload === null ? null : JSON.stringify(mail.payload),
+        wake_policy: mail.wakePolicy,
+        requires_ack: mail.requiresAck ? 1 : 0,
+        dedupe_key: mail.dedupeKey ?? null,
+        created_at: mail.createdAt ?? null,
+        read_at: mail.readAt ?? null,
+        acked_at: mail.ackedAt ?? null,
+      }, { insertOnly: true })
+      return employeeMailFromRow(db.prepare('SELECT * FROM employee_mail WHERE id = ?').get(mail.id))
     })
     bumpDataVersion(this.root)
     return result
   }
 
-  async readUnreadEmployeeMessages(uid, at) {
+  async markEmployeeMailRead(uid, mailId, at) {
     const result = await this._writeTransaction(db => {
-      const unread = db.prepare('SELECT * FROM employee_inbox WHERE uid = ? AND read_at IS NULL ORDER BY created_at, id').all(uid)
-      if (unread.length > 0) db.prepare('UPDATE employee_inbox SET read_at = ? WHERE uid = ? AND read_at IS NULL').run(at, uid)
-      return unread.map(row => ({ id: row.id, uid: row.uid, content: row.content, createdAt: row.created_at ?? null, readAt: at }))
+      db.prepare('UPDATE employee_mail SET read_at = COALESCE(read_at, ?) WHERE uid = ? AND id = ?').run(at, uid, mailId)
+      return employeeMailFromRow(db.prepare('SELECT * FROM employee_mail WHERE uid = ? AND id = ?').get(uid, mailId))
     })
-    if (result.length > 0) bumpDataVersion(this.root)
+    if (result) bumpDataVersion(this.root)
+    return result
+  }
+
+  async markEmployeeMailAcked(uid, mailId, at) {
+    const result = await this._writeTransaction(db => {
+      db.prepare('UPDATE employee_mail SET read_at = COALESCE(read_at, ?), acked_at = COALESCE(acked_at, ?) WHERE uid = ? AND id = ?').run(at, at, uid, mailId)
+      return employeeMailFromRow(db.prepare('SELECT * FROM employee_mail WHERE uid = ? AND id = ?').get(uid, mailId))
+    })
+    if (result) bumpDataVersion(this.root)
     return result
   }
 
