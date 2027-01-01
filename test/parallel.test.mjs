@@ -457,7 +457,8 @@ test('the PM subagent tool launches an isolated worker with its task worktree as
   const activations = []
   const ctx = {
     workingDirectory: { ensure: async () => root },
-    tools: { register: (tool) => tools.set(tool.name, tool) },
+    tools: { register: (tool) => tools.set(tool.name, tool), guard: () => {} },
+    on: () => {},
     effect: (effect) => effect(),
     inject: (services, callback) => {
       if (!services.includes('subagents')) return

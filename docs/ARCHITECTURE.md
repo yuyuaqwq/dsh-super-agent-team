@@ -140,6 +140,7 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 ## 8. 安全边界
 
 - 所有写操作先校验 preset、PM 主会话绑定和权限；secondary 会话、错误 preset 和只读全局页不能改账本。
+- **账本访问守卫与员工工作区。** PM 与 worker 预设在 `apply` 时注册 `ctx.tools.guard`：文件、搜索与补丁工具按解析后的真实路径拒绝访问 `ledger.sqlite*`；PM 仍可读写 `config.json` 等非账本配置。worker 在 `agent/created`（含恢复）时把会话 `sandbox/mode` 设为 `workspace-write`，文件工具写路径和 Shell `workdir` 必须位于该会话 cwd 内；worker 还拒绝 `.super-team` 控制文件（只允许读 `handoffs` 和当前 worktree、写当前 worktree）以及包含 `.super-team` 或 `ledger.sqlite` 的 Shell 命令。并行任务各自 worktree，串行任务/员工直聊共用项目根 cwd。DSH `workspace-write` 限制文件与进程写（可能允许平台临时目录），读取仍可跨 cwd，但账本与控制文件被守卫拒绝。Shell 文本检查是护栏；真正 OS 隔离仍需独立账户、容器或独立数据库服务。
 - 员工领取/完成后仍校验 seat session、员工 UID、token、revision；不信任 worker 口头结果。
 - 集成/并行仍按 worktree、write_scopes、serial roles 和 integration_command 执行；冲突/主工作区脏进入 needs_human。
 - 未获用户明确批准，不得 push、部署、重发布、重启生产、删除生产数据、花钱、修改凭据/密钥、绕过测试或改冻结验收。
@@ -148,7 +149,7 @@ PM 提示词位于 `cordis.patch.yml`；员工直聊/自主席位提示词由 Ho
 
 ## 9. 验证与测试
 
-当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/统一员工信箱/自主 wake、Host 信箱闸门、新员工入职信（首次领活 ack）、员工文档系统（归属、五层文件夹、分页读取、只读共享、信箱通知、面板/Host、树内标题直达正文、Markdown 渲染、文档信息与正文分层）、信箱查看、状态筛选与展开全文、上下文注入与模型应用、会议、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、统一工具（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）、流水线（顺序执行、步骤传参、授权、版本固定、失败与禁用、worker 身份、工作包注入、Host 与面板）。当前 result 见 README 变更记录。
+当前测试命令：`npm run check`。测试覆盖任务领取/完成、变更评审、阻塞与重试、记忆分页和隔离、员工 UID/跨岗位/唯一姓名、步骤员工指派、员工直聊/统一员工信箱/自主 wake、Host 信箱闸门、新员工入职信（首次领活 ack）、员工文档系统（归属、五层文件夹、分页读取、只读共享、信箱通知、面板/Host、树内标题直达正文、Markdown 渲染、文档信息与正文分层、员工账本守卫与工作区写限制）、信箱查看、状态筛选与展开全文、上下文注入与模型应用、会议、并行 worktree 集成、版本/迭代、模板套用、SQLite 迁移和旧岗位→员工迁移、统一工具（草稿不可调用、发布/禁用/撤销逻辑、按员工与 claim token 授权、面板与运行审计、输入/输出契约）、流水线（顺序执行、步骤传参、授权、版本固定、失败与禁用、worker 身份、工作包注入、Host 与面板）。当前 result 见 README 变更记录。
 
 ## 10. 二次开发指引
 

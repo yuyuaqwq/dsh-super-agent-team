@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { createEmployeeGuard } from './src/employee-guard.mjs'
 
 export const name = 'superteam-employee-chat'
 export const inject = ['tools', 'workingDirectory']
@@ -44,6 +45,24 @@ function toolOutput() {
 }
 
 export function apply(ctx) {
+  const getAgentCwd = agent => {
+    try {
+      return agent?.session ? ctx.workingDirectory.get(agent.session) : undefined
+    } catch {
+      return undefined
+    }
+  }
+  ctx.effect(() => ctx.tools.guard(createEmployeeGuard({
+    getCwd: getAgentCwd,
+    protectTeamControl: true,
+  })))
+  ctx.on('agent/created', ({ agent }) => {
+    const session = agent?.session
+    if (!session) return
+    if (session.header?.agentPreset !== 'superteam-worker') return
+    session.append('sandbox/mode', { mode: 'workspace-write' })
+  })
+
   const chatTool = {
     name: 'superteam_employee_chat',
     description: 'Only usable in a session bound as a direct employee chat in the SQLite ledger; task workers receive NOT_EMPLOYEE_CHAT. action="read" returns this employee\'s UID, unique name, all held roles, charter, private memory, recent work records/evidence, current durable activity, and unread user messages left while the employee was working. reading consumes those inbox messages unless include_messages=false (autonomous wakes pass false so messages stay for the later direct chat). Pass full_memory=true before replacing memory. It never returns primary-PM-private memory or claim tokens. action="remember" appends a user-confirmed lesson to this employee\'s own long-term memory. action="replace_memory" replaces the whole long-term memory with a consolidated version the user explicitly asked you to tidy; never use it to silently drop or rewrite memory. While another task worker is running, this tool reports durable state but does not interrupt, steer, or speak to that worker.',

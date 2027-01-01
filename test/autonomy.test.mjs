@@ -11,7 +11,8 @@ function makeWorkerTools(root) {
   const tools = new Map()
   const ctx = {
     workingDirectory: { ensure: async () => root },
-    tools: { register: (tool) => tools.set(tool.name, tool) },
+    tools: { register: (tool) => tools.set(tool.name, tool), guard: () => {} },
+    on: () => {},
     effect: (effect) => effect(),
   }
   applyWorker(ctx)

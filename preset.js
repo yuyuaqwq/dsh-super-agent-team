@@ -7,6 +7,7 @@ import {
   resolveTemplateModelPreferences,
   templateRolesFromSnapshot,
 } from './src/team-templates.mjs'
+import { createEmployeeGuard } from './src/employee-guard.mjs'
 
 export const name = 'superteam'
 export const inject = ['tools', 'workingDirectory']
@@ -357,6 +358,18 @@ function makeWorkerControlTool(ctx, subagentCtx) {
 }
 
 export function apply(ctx, options = {}) {
+  const getAgentCwd = agent => {
+    try {
+      return agent?.session ? ctx.workingDirectory.get(agent.session) : undefined
+    } catch {
+      return undefined
+    }
+  }
+  ctx.effect(() => ctx.tools.guard(createEmployeeGuard({
+    getCwd: getAgentCwd,
+    protectTeamControl: false,
+  })))
+
   const templateLibrary = new TemplateLibrary({ file: options.templateFile })
   const scheduleHolder = { current: null }
   const tools = [

@@ -517,7 +517,8 @@ test('PM tools register autonomy and version controls, and enable refreshes the 
   }
   const ctx = {
     workingDirectory: { ensure: async () => root },
-    tools: { register: (tool) => tools.set(tool.name, tool) },
+    tools: { register: (tool) => tools.set(tool.name, tool), guard: () => {} },
+    on: () => {},
     effect: (effect) => effect(),
     inject: (services, callback) => {
       if (services.includes('schedule')) callback({ tools: ctx.tools, effect: ctx.effect, schedule })

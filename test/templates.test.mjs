@@ -332,7 +332,8 @@ test('PM team template tool lists, previews, applies and saves the current team'
   const tools = new Map()
   const ctx = {
     workingDirectory: { ensure: async () => root },
-    tools: { register: (tool) => tools.set(tool.name, tool) },
+    tools: { register: (tool) => tools.set(tool.name, tool), guard: () => {} },
+    on: () => {},
     effect: (effect) => effect(),
     inject: (services, callback) => {
       if (services.includes('subagents')) callback({ tools: ctx.tools, effect: ctx.effect, subagents: { startActivation: async () => ({ name: 'unused' }) } })

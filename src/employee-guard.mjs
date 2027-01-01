@@ -1,0 +1,174 @@
+import { existsSync, realpathSync } from 'node:fs'
+import path from 'node:path'
+
+export const EMPLOYEE_GUARD_DENIAL = 'Employee sessions cannot access the team ledger or .super-team control files directly. Use the superteam_* tools instead.'
+
+const TEAM_DIR_NAME = '.super-team'
+const SHELL_TOOLS = new Set(['pwsh', 'bash'])
+const READ_PATH_TOOLS = new Map([
+  ['read', 'file_path'],
+  ['read_image', 'file_path'],
+  ['glob', 'path'],
+  ['grep', 'path'],
+])
+const WRITE_PATH_TOOLS = new Map([
+  ['write', 'file_path'],
+  ['edit', 'file_path'],
+])
+
+function canonicalPath(rawPath, cwd) {
+  const text = String(rawPath ?? '').trim()
+  if (!text) return null
+  const base = cwd && String(cwd).trim() ? path.resolve(cwd) : process.cwd()
+  const resolved = path.isAbsolute(text) ? path.normalize(text) : path.resolve(base, text)
+  try {
+    return realpathSync.native(resolved)
+  } catch {
+    return resolved
+  }
+}
+
+function relativeTo(base, target) {
+  const rel = path.relative(base, target)
+  if (!rel) return ''
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null
+  return rel.split(path.sep).join('/')
+}
+
+function findTeamDir(cwd) {
+  if (!cwd) return null
+  let dir = canonicalPath(cwd, cwd)
+  while (dir) {
+    const candidate = path.join(dir, TEAM_DIR_NAME)
+    if (existsSync(candidate)) {
+      try {
+        return realpathSync.native(candidate)
+      } catch {
+        return candidate
+      }
+    }
+    const parent = path.dirname(dir)
+    if (parent === dir) return null
+    dir = parent
+  }
+  return null
+}
+
+function teamRelative(resolved, teamDir) {
+  if (teamDir) {
+    const rel = relativeTo(teamDir, resolved)
+    if (rel !== null) return rel
+  }
+  const normalized = resolved.replaceAll('\\', '/')
+  const lower = normalized.toLowerCase()
+  const marker = `/${TEAM_DIR_NAME}/`
+  const index = lower.lastIndexOf(marker)
+  if (index !== -1) return normalized.slice(index + marker.length)
+  if (lower.endsWith(`/${TEAM_DIR_NAME}`)) return ''
+  return null
+}
+
+function isLedgerFile(resolved) {
+  const base = path.basename(resolved).toLowerCase()
+  return base === 'ledger.sqlite' || base.startsWith('ledger.sqlite-')
+}
+
+function ownWorktree(cwd, teamDir) {
+  if (!cwd || !teamDir) return null
+  const resolved = canonicalPath(cwd, cwd)
+  const rel = teamRelative(resolved, teamDir)
+  if (!rel || !rel.startsWith('worktrees/')) return null
+  const parts = rel.split('/')
+  return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : null
+}
+
+function inOwnWorktree(rel, own) {
+  return Boolean(own) && (rel === own || rel.startsWith(`${own}/`))
+}
+
+function checkReadPath(rawPath, cwd, protectTeamControl) {
+  const resolved = canonicalPath(rawPath, cwd)
+  if (!resolved) return undefined
+  const teamDir = findTeamDir(cwd)
+  const rel = teamRelative(resolved, teamDir)
+  if (rel === null) return undefined
+  if (isLedgerFile(resolved)) return EMPLOYEE_GUARD_DENIAL
+  if (!protectTeamControl) return undefined
+  const own = ownWorktree(cwd, teamDir)
+  if (rel === 'handoffs' || rel.startsWith('handoffs/')) return undefined
+  if (inOwnWorktree(rel, own)) return undefined
+  return EMPLOYEE_GUARD_DENIAL
+}
+
+function checkWritePath(rawPath, cwd, protectTeamControl) {
+  const resolved = canonicalPath(rawPath, cwd)
+  if (!resolved) return undefined
+  const teamDir = findTeamDir(cwd)
+  const rel = teamRelative(resolved, teamDir)
+  if (rel !== null) {
+    if (isLedgerFile(resolved)) return EMPLOYEE_GUARD_DENIAL
+    if (!protectTeamControl) return undefined
+    const own = ownWorktree(cwd, teamDir)
+    if (!inOwnWorktree(rel, own)) return EMPLOYEE_GUARD_DENIAL
+  }
+  if (protectTeamControl && !insideCwd(resolved, cwd)) return EMPLOYEE_GUARD_DENIAL
+  return undefined
+}
+
+function insideCwd(resolved, cwd) {
+  const base = canonicalPath(cwd, cwd)
+  return Boolean(base && resolved && relativeTo(base, resolved) !== null)
+}
+
+function checkShell(args, cwd, protectTeamControl) {
+  const command = String(args.command ?? '')
+  const teamDir = findTeamDir(cwd)
+  const own = ownWorktree(cwd, teamDir)
+  const workdir = typeof args.workdir === 'string' && args.workdir.trim() ? args.workdir : cwd
+  const workdirResolved = workdir ? canonicalPath(workdir, cwd) : null
+  if (protectTeamControl && workdirResolved && !insideCwd(workdirResolved, cwd)) return EMPLOYEE_GUARD_DENIAL
+  if (workdirResolved && teamDir) {
+    const rel = teamRelative(workdirResolved, teamDir)
+    if (rel !== null && !inOwnWorktree(rel, own)) return EMPLOYEE_GUARD_DENIAL
+  }
+  let text = command.toLowerCase()
+  if (own && teamDir) {
+    const ownAbs = path.join(teamDir, ...own.split('/'))
+    const forward = ownAbs.replaceAll('\\', '/').toLowerCase()
+    const back = ownAbs.replaceAll('/', '\\').toLowerCase()
+    text = text.split(forward).join('').split(back).join('')
+  }
+  if (/ledger\.sqlite/i.test(text)) return EMPLOYEE_GUARD_DENIAL
+  if (protectTeamControl && text.includes(TEAM_DIR_NAME)) return EMPLOYEE_GUARD_DENIAL
+  return undefined
+}
+
+export function createEmployeeGuard({ getCwd = () => undefined, protectTeamControl = true } = {}) {
+  return execution => {
+    const name = String(execution?.name ?? '')
+    const args = execution?.arguments && typeof execution.arguments === 'object' ? execution.arguments : {}
+    const cwd = execution?.agent ? getCwd(execution.agent) : undefined
+    if (SHELL_TOOLS.has(name)) return checkShell(args, cwd, protectTeamControl)
+    if (name === 'apply_patch') {
+      const input = String(args.input ?? '')
+      const filePattern = /^\s*\*\*\* (?:Add|Update|Delete) File:\s*(.+?)\s*$/gm
+      const movePattern = /^\s*\*\*\* Move to:\s*(.+?)\s*$/gm
+      for (const pattern of [filePattern, movePattern]) {
+        for (const match of input.matchAll(pattern)) {
+          const denial = checkWritePath(match[1], cwd, protectTeamControl)
+          if (denial) return denial
+        }
+      }
+      return undefined
+    }
+    const readField = READ_PATH_TOOLS.get(name)
+    if (readField) {
+      const raw = args[readField]
+      if (raw === undefined || raw === null || raw === '') return undefined
+      return checkReadPath(raw, cwd, protectTeamControl)
+    }
+    const writeField = WRITE_PATH_TOOLS.get(name)
+    if (writeField) return checkWritePath(args[writeField], cwd, protectTeamControl)
+    return undefined
+  }
+}

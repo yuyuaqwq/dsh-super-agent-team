@@ -453,3 +453,14 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - **正文框**：`.st-md` 直接作为 `st-doc-main` 的独立子项，不再包在信息卡片里，占满右栏宽度；移除 `max-height:560px` 与内部滚动，改为随面板整体滚动、正文 14px / 1.8 行高、更大的标题与代码块/表格间距；窄屏保留 16px 内边距。
 - **树宽**：左右列 `270px` 收窄到 `240px`（最小 200px），右侧阅读区获得更多宽度；移动端仍堆叠为单列。
 - **验证**：扩展 `test/client.test.mjs` 断言 `document-info` 类、`documentMainHead` 与信息框只在对应视图出现、`mainChildren.push(detail.content...)` 独立正文节点、`.st-md` 独立内边距且不再有 560px 限高；全量 `npm run check` **249 项**通过；无 schema 变更，无需数据迁移；需要完整重启 DSH。
+
+## 22. 员工账本守卫与工作区写限制（2027-01-01）
+
+**把“不要直接改数据库”和“只在当前工作区改文件”从提示词推进到工具层与 DSH 沙箱。** 员工预设原本拥有 `pwsh`/`bash`、`fs`、`fs-search` 等通用工具，提示词虽然禁止直接改账本，但只要模型误用或绕过 Shell 就能读写 `ledger.sqlite`，也可以写当前工作区以外的目录。现在 PM 与员工预设都在 `apply` 中注册 `ctx.tools.guard`，员工预设还在 agent 创建/恢复时强制设置 DSH `workspace-write` 沙箱。
+
+- **共享守卫**：新增 `src/employee-guard.mjs`。对 `read` / `read_image` / `write` / `edit` / `apply_patch` / `grep` / `glob` 按真实路径（支持相对路径、`..`、绝对路径与 symbolic-link realpath）判断；对 `pwsh` / `bash` 检查命令文本和 `workdir`。
+- **PM 预设**：只禁止访问 `ledger.sqlite` 及其 `-wal` / `-shm` 等伴生文件，仍允许 PM 读取或修改 `config.json` 等非账本配置。
+- **工作区写限制**：employee `agent/created` 监听器在 startup/resume 时将 `superteam-worker` 会话的 `sandbox/mode` 置为 `workspace-write`。DSH 沙箱将文件工具和 Shell 进程的写入限制在该会话 cwd（平台可能额外允许临时目录）内；守卫同时要求文件工具写路径和 Shell `workdir` 都位于 cwd 内。并行任务各自使用 `.super-team/worktrees/<taskId>` 作为 cwd；串行任务与员工直聊当前使用项目根目录作为 cwd。读取仍沿用 DSH `workspace-write` 的放行策略（可以跨 cwd），但账本和 `.super-team` 控制文件会被守卫拒绝。
+- **员工预设**：除账本文件外，`.super-team` 只允许读取 `handoffs/` 和当前 worktree、只允许写入当前 worktree；其他 worktree、`config.json`、`office.json`、`BOARD.md` 等控制文件均拒绝。Shell 命令含 `.super-team` 或 `ledger.sqlite`、或 `workdir` 指向非当前 worktree 的 `.super-team` 目录时拒绝。
+- **边界**：守卫和 `workspace-write` 沙箱不依赖模型遵守提示词，也不会把规则再堆进上下文。文件工具按解析后的真实路径判断；Shell 命令文本检查仍是补充护栏。DSH 沙箱负责文件/进程写入边界，但读取仍可跨 cwd；要连读取也隔离，仍需独立 OS 账户、容器或独立数据库服务。
+- **验证**：新增 `test/employee-guard.test.mjs` 6 项测试，覆盖账本与控制文件拒绝、自身 worktree 放行/其他 worktree 与 cwd 外写入拒绝、Shell 命令与 workdir、团队工具不受影响、worker 预设注册及 `sandbox/mode: workspace-write` 事件，以及 PM 放行配置但拒绝账本；全量 `npm run check` **255 项**通过。无 schema 变更，无需迁移；需要完整重启 DSH 让新的 preset 守卫和沙箱设置生效。

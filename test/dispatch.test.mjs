@@ -20,7 +20,8 @@ test('normal subagent entry dispatches the saved complete claim packet', async (
   const interrupted = []
   const ctx = {
     workingDirectory: { ensure: async () => root },
-    tools: { register: (tool) => tools.set(tool.name, tool) },
+    tools: { register: (tool) => tools.set(tool.name, tool), guard: () => {} },
+    on: () => {},
     effect: (effect) => effect(),
     inject: (services, callback) => {
       if (!services.includes('subagents')) return
@@ -115,7 +116,8 @@ test('PM task-mutation tools require expected_revision and expose task_update', 
   const tools = new Map()
   const ctx = {
     workingDirectory: { ensure: async () => root },
-    tools: { register: tool => tools.set(tool.name, tool) },
+    tools: { register: tool => tools.set(tool.name, tool), guard: () => {} },
+    on: () => {},
     effect: effect => effect(),
     inject: (services, callback) => {
       if (!services.includes('subagents')) return

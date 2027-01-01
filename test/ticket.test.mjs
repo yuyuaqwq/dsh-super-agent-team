@@ -370,7 +370,8 @@ test('PM task and ticket tools expose ticket metadata, comments and close/reopen
   const tools = new Map()
   const ctx = {
     workingDirectory: { ensure: async () => root },
-    tools: { register: (tool) => tools.set(tool.name, tool) },
+    tools: { register: (tool) => tools.set(tool.name, tool), guard: () => {} },
+    on: () => {},
     effect: (effect) => effect(),
     inject: () => {},
   }
@@ -419,7 +420,8 @@ test('PM ticket field tools define fields and task tools read/write custom value
   const tools = new Map()
   const ctx = {
     workingDirectory: { ensure: async () => root },
-    tools: { register: (tool) => tools.set(tool.name, tool) },
+    tools: { register: (tool) => tools.set(tool.name, tool), guard: () => {} },
+    on: () => {},
     effect: (effect) => effect(),
     inject: () => {},
   }
