@@ -309,6 +309,133 @@ test('worker role-work tool claims and completes only for its bound seat', async
   assert.equal((await store.getEmployeeChat({ employee_uid: 'E0005' })).pending_message_count, 0)
 })
 
+test('worker preset applies the employee model when a bound direct-chat session is created or resumed', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-autonomy-model-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
+  const store = new TeamStore(root)
+  await store.status({ sessionId: 'pm-session' })
+  await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-live' })
+  await store.configureEmployee({
+    sessionId: 'pm-session',
+    action: 'set',
+    employee_uid: 'E0005',
+    model: { provider: 'doubao-local', model: 'kimi-k3.2-flash', reasoning_effort: 'high' },
+  })
+  const handlers = []
+  const selected = []
+  const agent = {
+    id: 'seat-live',
+    session: {
+      id: 'seat-live',
+      header: { agentPreset: 'superteam-worker' },
+      append: () => {},
+    },
+    model: { select: (selection) => selected.push(selection) },
+  }
+  const tools = new Map()
+  const ctx = {
+    workingDirectory: {
+      ensure: async () => root,
+      get: () => root,
+      set: async () => {},
+    },
+    get(name) {
+      return name === 'sandboxPolicy' ? { overrideOf: () => null } : undefined
+    },
+    tools: { register: (tool) => tools.set(tool.name, tool), guard: () => {} },
+    on: (event, handler) => {
+      if (event === 'agent/created') handlers.push(handler)
+    },
+    effect: (effect) => effect(),
+  }
+  applyWorker(ctx)
+  handlers[0]({ agent })
+  for (let i = 0; i < 100 && selected.length === 0; i += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.deepEqual(selected.at(-1), {
+    provider: 'doubao-local',
+    model: 'kimi-k3.2-flash',
+    reasoningEffort: 'high',
+  })
+})
+
+test('direct-chat dispatch sends work to the employee seat without enabling autonomous wake', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-autonomy-chat-dispatch-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
+  const store = new TeamStore(root)
+  await store.status({ sessionId: 'pm-session' })
+  await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-e5' })
+  const configured = await store.configureEmployee({
+    sessionId: 'pm-session',
+    action: 'set',
+    employee_uid: 'E0005',
+    dispatch_via_chat: true,
+  })
+  assert.equal(configured.employee.dispatch_via_chat, true)
+  assert.equal(configured.employee.wake.enabled, false)
+  assert.equal((await store.ledger.readEmployee('E0005')).dispatch_via_chat, true)
+  await assert.rejects(
+    () => store.configureEmployee({ sessionId: 'pm-session', action: 'set', employee_uid: 'E0001', dispatch_via_chat: true }),
+    (error) => error.code === 'EMPLOYEE_WAKE_PM',
+  )
+  await assert.rejects(
+    () => store.configureEmployee({ sessionId: 'pm-session', action: 'set', employee_uid: 'E0004', dispatch_via_chat: true }),
+    (error) => error.code === 'EMPLOYEE_CHAT_REQUIRED',
+  )
+  const created = await store.taskCreate({
+    sessionId: 'pm-session',
+    title: 'Chat-dispatched work',
+    objective: 'Let the employee seat do this step.',
+    acceptance: 'The employee claims and completes it in its own chat session.',
+    steps: ['tester'],
+  })
+  const ready = (await store.status({ sessionId: 'pm-session' })).ready.find(item => item.task_id === created.task_id)
+  assert.equal(ready.can_claim, false, 'the PM must not dispatch a subagent for a chat-dispatched employee')
+  await assert.rejects(
+    () => store.claim({ sessionId: 'pm-session', task_id: created.task_id }),
+    (error) => error.code === 'EMPLOYEE_CHAT_DISPATCH',
+  )
+  const agent = {
+    status: 'idle',
+    followups: [],
+    followup(message) {
+      this.followups.push(message)
+      this.status = 'running'
+    },
+  }
+  const ctx = {
+    agents: { get: (sessionId) => sessionId === 'seat-e5' ? agent : undefined },
+    get: (name) => name === 'workspaceRegistry'
+      ? {
+          list: () => [{ id: 'ws-a', title: 'Team A', defaultEnvironmentId: 'env-a' }],
+          environments: { mainDirectory: () => root },
+        }
+      : undefined,
+  }
+  const scan = await runEmployeeWakeScan(ctx, new Map(), 2000)
+  assert.equal(scan.woke.length, 1)
+  assert.equal(scan.woke[0].employee_uid, 'E0005')
+  assert.match(agent.followups[0].content[0].text, /【员工会话派活】/)
+  assert.match(agent.followups[0].content[0].text, /superteam_employee_work\(action="claim"\)/)
+  const claim = await store.employeeClaim({ employee_uid: 'E0005', sessionId: 'seat-e5' })
+  assert.equal(claim.task_id, created.task_id)
+  assert.equal(claim.claimed_by, 'employee-seat')
+  const completed = await store.employeeComplete({
+    employee_uid: 'E0005',
+    sessionId: 'seat-e5',
+    task_id: claim.task_id,
+    token: claim.token,
+    outcome: 'done',
+    summary: 'Done in the employee chat seat.',
+    evidence: 'Claimed and completed through the direct-chat seat.',
+    memory_note: 'none',
+  })
+  assert.equal(completed.status, 'ready_delivery')
+})
+
 test('role wake scan is Host-gated, event-first and silent when no role step is ready', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-autonomy-wake-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))

@@ -97,17 +97,28 @@ function isLedgerFile(resolved) {
   return base === 'ledger.sqlite' || base.startsWith('ledger.sqlite-')
 }
 
-function ownWorktree(cwd, teamDir) {
-  if (!cwd || !teamDir) return null
-  const resolved = canonicalPath(cwd, cwd)
-  const rel = teamRelative(resolved, teamDir)
+function worktreeTaskIdOf(rel) {
   if (!rel || !rel.startsWith('worktrees/')) return null
   const parts = rel.split('/')
-  return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : null
+  if (parts.length >= 2 && /^T\d+$/.test(parts[1] ?? '')) return parts[1]
+  if (parts.length >= 3 && /^T\d+$/.test(parts[2] ?? '')) return parts[2]
+  return null
 }
 
-function inOwnWorktree(rel, own) {
-  return Boolean(own) && (rel === own || rel.startsWith(`${own}/`))
+function ownWorktreeTaskId(cwd, teamDir) {
+  if (!cwd || !teamDir) return null
+  const resolved = canonicalPath(cwd, cwd)
+  return worktreeTaskIdOf(teamRelative(resolved, teamDir))
+}
+
+function inTaskWorktrees(rel, taskId) {
+  return Boolean(taskId && worktreeTaskIdOf(rel) === taskId)
+}
+
+function stripTaskWorktreePaths(text, taskId) {
+  if (!taskId) return text
+  const pattern = new RegExp(`[^\\s"']*worktrees[\\\\/](?:[^\\\\/\\s"']+[\\\\/])?${taskId}(?![0-9A-Za-z])`, 'gi')
+  return text.replace(pattern, '')
 }
 
 function checkReadPath(rawPath, cwd, protectTeamControl) {
@@ -118,9 +129,9 @@ function checkReadPath(rawPath, cwd, protectTeamControl) {
   if (rel === null) return undefined
   if (isLedgerFile(resolved)) return EMPLOYEE_GUARD_DENIAL
   if (!protectTeamControl) return undefined
-  const own = ownWorktree(cwd, teamDir)
+  const ownTask = ownWorktreeTaskId(cwd, teamDir)
   if (rel === 'handoffs' || rel.startsWith('handoffs/')) return undefined
-  if (inOwnWorktree(rel, own)) return undefined
+  if (inTaskWorktrees(rel, ownTask)) return undefined
   return EMPLOYEE_GUARD_DENIAL
 }
 
@@ -132,10 +143,14 @@ function checkWritePath(rawPath, cwd, protectTeamControl) {
   if (rel !== null) {
     if (isLedgerFile(resolved)) return EMPLOYEE_GUARD_DENIAL
     if (!protectTeamControl) return undefined
-    const own = ownWorktree(cwd, teamDir)
-    if (!inOwnWorktree(rel, own)) return EMPLOYEE_GUARD_DENIAL
+    const ownTask = ownWorktreeTaskId(cwd, teamDir)
+    if (!inTaskWorktrees(rel, ownTask)) return EMPLOYEE_GUARD_DENIAL
   }
-  if (protectTeamControl && !insideCwd(resolved, cwd)) return EMPLOYEE_GUARD_DENIAL
+  if (protectTeamControl && !insideCwd(resolved, cwd)) {
+    const teamDir = findTeamDir(cwd)
+    const rel = teamDir ? teamRelative(resolved, teamDir) : null
+    if (!inTaskWorktrees(rel, ownWorktreeTaskId(cwd, teamDir))) return EMPLOYEE_GUARD_DENIAL
+  }
   return undefined
 }
 
@@ -147,21 +162,14 @@ function insideCwd(resolved, cwd) {
 function checkShell(args, cwd, protectTeamControl) {
   const command = String(args.command ?? '')
   const teamDir = findTeamDir(cwd)
-  const own = ownWorktree(cwd, teamDir)
+  const ownTask = ownWorktreeTaskId(cwd, teamDir)
   const workdir = typeof args.workdir === 'string' && args.workdir.trim() ? args.workdir : cwd
   const workdirResolved = workdir ? canonicalPath(workdir, cwd) : null
-  if (protectTeamControl && workdirResolved && !insideCwd(workdirResolved, cwd)) return EMPLOYEE_GUARD_DENIAL
-  if (workdirResolved && teamDir) {
-    const rel = teamRelative(workdirResolved, teamDir)
-    if (rel !== null && !inOwnWorktree(rel, own)) return EMPLOYEE_GUARD_DENIAL
-  }
+  const workdirRel = workdirResolved && teamDir ? teamRelative(workdirResolved, teamDir) : null
+  if (protectTeamControl && workdirResolved && !insideCwd(workdirResolved, cwd) && !inTaskWorktrees(workdirRel, ownTask)) return EMPLOYEE_GUARD_DENIAL
+  if (workdirRel !== null && !inTaskWorktrees(workdirRel, ownTask)) return EMPLOYEE_GUARD_DENIAL
   let text = command.toLowerCase()
-  if (own && teamDir) {
-    const ownAbs = path.join(teamDir, ...own.split('/'))
-    const forward = ownAbs.replaceAll('\\', '/').toLowerCase()
-    const back = ownAbs.replaceAll('/', '\\').toLowerCase()
-    text = text.split(forward).join('').split(back).join('')
-  }
+  if (ownTask) text = stripTaskWorktreePaths(text, ownTask)
   if (/ledger\.sqlite/i.test(text)) return EMPLOYEE_GUARD_DENIAL
   if (protectTeamControl && text.includes(TEAM_DIR_NAME)) return EMPLOYEE_GUARD_DENIAL
   return undefined

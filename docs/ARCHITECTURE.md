@@ -4,7 +4,7 @@
 
 ## 1. 核心模型
 
-- **员工是身份主实体。** 每名员工有 UID（`E0001` 起、永不复用）、全团队唯一姓名（去首尾空格后忽略大小写）、可多选 `roles`、职责、可选模型、唤醒、启用状态和私有记忆/直聊/信箱。员工可以同时跨多个岗位。
+- **员工是身份主实体。** 每名员工有 UID（`E0001` 起、永不复用）、全团队唯一姓名（去首尾空格后忽略大小写）、可多选 `roles`、职责、可选模型、唤醒、会话派活（`dispatch_via_chat`）、启用状态和私有记忆/直聊/信箱。员工可以同时跨多个岗位。`dispatch_via_chat` 与 `wake.enabled` 独立：前者只决定该员工的步骤由 Host 直接发到其直聊席位（消息【员工会话派活】，员工席位自己 `employee_claim`），PM 的 `claim` 报 `EMPLOYEE_CHAT_DISPATCH`、不派子代理；需要已有直聊绑定，持有 `pm` 岗位不可用；后者仍是自主唤醒/领活。SQLite `employees.dispatch_via_chat` 在 schema v8 中新增，旧库打开时自动补列。
 - **岗位只是能力与分组。** `config.roles` 只保存 `name` / `assignable`；不再保存 charter、model、wake、codename、记忆或直聊。岗位 id 仍用于 `task.steps` 和 `ticket_types.steps`。
 - **PM 也是员工。** `office.pmEmployeeUid` 指定主 PM；主 PM 使用项目总部会话，不建立普通员工直聊。
 - **私有数据按员工 UID 存储。** 同一员工换岗位或加岗位不迁移记忆；不同员工即使同名岗位也互不共享。
@@ -54,6 +54,8 @@
 
 正常推进：claim 当前步骤 → worker/员工席位完成 → done 前进；changes 退回评审目标；retry 同步骤重试；blocked 进入 needs_human；最后一步 done 后做 worktree 集成，再进入 ready_delivery；PM 领取交付包并 deliver。所有工作步骤（串行、并行、自主员工领取）都先在 git 仓库的任务 worktree/分支中执行，同一任务后续步骤与返工复用该 worktree；`maxParallelWorkers` 只控制同时 active/delivering 的任务数，不改隔离。串行/并行沿用单活/多活、写范围锁、serial roles 和集成回归规则；`integrationCommand` 在单活时可选，`maxParallelWorkers > 1` 时必填。`state.roleConcurrency` 仍按岗位限制当前 active 步骤数。版本是唯一可执行范围：未挂版本的工单只留在需求池（`iteration.backlog` 返回数量和前 50 个 id），不进 `ready[].can_claim`、员工候选或 wake 扫描；`claim` / `employeeClaim` 对未挂版本工单报 `TICKET_NOT_VERSIONED`。工单必须先由 `versionCreate` / `versionUpdatePlan` 挂进 `planned` 版本并 `versionActivate` 才能领取；取消版本会把普通工单退回需求池。主 PM 可通过 `superteam_worktrees` 查看任务 worktree 的目录/脏改动/集成/清理状态，并按任务 revision 回收目录；清理拒绝 active/delivering，脏工作树必须显式归档到任务分支或丢弃，分支与提交始终保留，非终态任务下次 claim 会从分支恢复 worktree。
 
+**多仓库（成员仓库）。** 项目根目录是共享账本/员工/版本区；成员 git 仓库放在项目根目录内，注册在 `config.repos`（每项含 id/name/path/integrationCommand/integrationTimeoutMs/enabled）。`main` 始终存在且指向 `"."`，不能删除、禁用或改路径；未配置 `repos` 的旧项目按隐式 `main` 运行（沿用 `settings.integrationCommand/integrationTimeoutMs`）。每张工单至少属于一个仓库：`task.repo_id` 是主仓库（缺省 `main`，worker cwd 也是它的 worktree），可选 `task.repo_ids` 让一张工单同时改最多 8 个仓库（缺省只有 `[repo_id]`）；`write_scopes` 相对各自仓库根，写范围锁只比较同一仓库的任务。`_repoState/_worktreeReadiness/_ensureTaskWorktree` 均按仓库解析：主仓库存 `task.worktree`，多仓工单的其余仓库存 `task.extra_worktrees`；main 的 worktree 仍是 `.super-team/worktrees/<taskId>`，其他仓库为 `.super-team/worktrees/<repoId>/<taskId>`。`_integrateTask` 逐仓 commit、用该仓库的 `integration_command` 回归并 ff-only 合入各自主线，`task.integration.repos` 记录每仓 `repo_id/base_commit/merge_commit/output_path`（顶层字段保留主仓库兼容值）；任一仓库失败时清除已集成标记并进入返工，重试会重新集成所有仓库，不做跨仓事务。员工守卫识别同一任务 ID 的所有仓库 worktree（允许读写/作为 shell workdir），仍拒绝其他任务和队文件。`superteam_repos`、Host `addRepo/updateRepo/removeRepo/setReleaseRepo` 和主 PM 面板「仓库」页签管理注册表；`taskCreate/taskUpdate/Host createTicket/updateTicket/superteam_ticket_submit` 支持 `repo_id` 与 `repo_ids`。`superteam_repos` 与 Host 的 `addRepo/updateRepo/removeRepo/setReleaseRepo` 负责注册表（仅主 PM），面板快照返回 `repos/default_repo_id/release_repo_id`，工单创建/更新/列表面板与 `superteam_task_create/update`、`superteam_ticket(list)`、`superteam_ticket_submit` 支持 `repo_id`。版本门禁工单的 `repo_id` 为 release 仓库，`versionRelease` 逐仓读取主分支 HEAD 写入 `release.repos` 与 release.md。
+
 ## 4. 员工层
 
 ### 4.1 创建、改名与停用
@@ -73,7 +75,7 @@
 
 ### 4.3 长期记忆、直聊和统一信箱
 
-- 员工记忆在 SQLite `employee_memory`，每名员工只有一条逻辑记录，不是可自由读写的文件或目录；`replace` 前把旧版本写入 `employee_memory_history`（最多 5 版），`append` / `remember` 不写历史。员工只能通过 `superteam_employee_chat`、`superteam_memory`、`superteam_complete` 等工具更新；提示词、入职信和工作包禁止创建/读取/修改 `memory.md` 或记忆目录，较长、分类或可分享的内容写入文档。`superteam_complete` 与 `superteam_employee_work(action="complete")` 的 `memory_note` 必传（允许 `none`），缺省报 `MEMORY_DECISION_REQUIRED`；信箱 ack 的 `memory_note` 仍可选。
+- 员工记忆在 SQLite `employee_memory`，每名员工只有一条逻辑记录，不是可自由读写的文件或目录；`replace` 前把旧版本写入 `employee_memory_history`（最多 5 版）。自动遗忘只处理带时间戳的工作教训条目：`memoryRetentionDays`（默认 90，0 关闭）过期条目在下一次追加时清除；带时间戳条目超过 `memoryMaxEntries`（默认 40）时把最旧条目裁到约 80% 上限；清理前经 `replaceEmployeeMemory(..., { organized:false })` 快照旧全文并写 `employee_memory_forgotten` 事件（仅数量/原因）；无时间戳的长期约定不自动删；`superteam_memory(action="forget", query=...)` 提供手动按关键词删除。，`append` / `remember` 不写历史。员工只能通过 `superteam_employee_chat`、`superteam_memory`、`superteam_complete` 等工具更新；提示词、入职信和工作包禁止创建/读取/修改 `memory.md` 或记忆目录，较长、分类或可分享的内容写入文档。`superteam_complete` 与 `superteam_employee_work(action="complete")` 的 `memory_note` 必传（允许 `none`），缺省报 `MEMORY_DECISION_REQUIRED`；信箱 ack 的 `memory_note` 仍可选。
 - 员工直聊绑定在 `employee_chats`，一个员工最多一条当前直聊、一个会话只绑定一个员工；绑定/读取/重置都按员工 UID，不再按岗位。
 - `employee_mail` 是员工唯一信箱，取代旧的 `employee_inbox`。邮件有 `source`（`user` / `system`）、`type`（`user_message` / `employee_joined` / `tool_granted` / `tool_updated` / `tool_revoked` / `doc_shared` / `doc_updated` / `memory_candidate`）、`resource_type` / `resource_id` / `resource_version`、标题、摘要、可选小 payload、`wake_policy`（`immediate` / `digest` / `silent`）、`requires_ack`、可选去重键和 `read_at` / `acked_at`。信箱只放摘要和引用，不放工具源码、文档正文或完整 payload。
 - 用户留言是 `source=user`、`type=user_message`、`wake_policy=immediate`、`requires_ack=true` 的邮件；成员工具授权、更新、撤销是 `source=system` 的工具邮件。`tool_granted` / `tool_revoked` 为 `digest` 且需要 ack；`tool_updated` 为 `digest`、无需 ack，并用 `(uid, dedupe_key)` 唯一索引防止同一版本的发布通知重复投递。授权只通知获得或被撤销的人，不群发全员。

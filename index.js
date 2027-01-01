@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { TeamStore, TeamError, TEAM_DIR } from './src/team-store.mjs'
+import { applyEmployeeChatModel, syncLiveEmployeeChatModel } from './src/employee-chat-model.mjs'
 import { stageInterruptedWorkerMemory } from './src/memory-candidate.mjs'
 import { manageTick } from './src/tick.mjs'
 import {
@@ -340,37 +341,6 @@ function kickoffPmCommand(agent, projectName) {
     return { started: true }
   } catch (error) {
     return { started: false, error: error instanceof Error ? error.message : String(error) }
-  }
-}
-
-async function applyEmployeeChatModel(ctx, agent, store, employeeUid) {
-  if (!agent?.model || typeof agent.model.select !== 'function') {
-    return { applied: false, skipped: true, reason: 'model-selection-unavailable' }
-  }
-  const info = await store.employeeModel({ employee_uid: employeeUid })
-  const model = info.model
-  if (!model || typeof model.provider !== 'string' || !model.provider
-    || typeof model.model !== 'string' || !model.model) {
-    return { applied: false, skipped: true, reason: 'employee-uses-default-model' }
-  }
-  const selection = {
-    provider: model.provider,
-    model: model.model,
-    ...(model.reasoning_effort ? { reasoningEffort: model.reasoning_effort } : {}),
-  }
-  const llm = ctx.get('llm')
-  if (llm && typeof llm.resolveCallConfig === 'function') {
-    try {
-      await llm.resolveCallConfig(selection)
-    } catch (error) {
-      return { applied: false, error: error instanceof Error ? error.message : String(error) }
-    }
-  }
-  try {
-    agent.model.select(selection)
-    return { applied: true, selection }
-  } catch (error) {
-    return { applied: false, error: error instanceof Error ? error.message : String(error) }
   }
 }
 
@@ -792,9 +762,10 @@ const ROLE_WAKE_SCAN_MS = 15000
 
 function employeeWakeMessage(projectName, assignment) {
   const mailPreview = (assignment.mail_preview ?? []).map(item => `- [${item.type}] ${item.title ?? item.type}: ${item.summary} (mail_id=${item.id}; ${item.requires_ack ? '需要 ack' : '无需 ack'})`)
+  const dispatchOnly = assignment.dispatch_via_chat === true && assignment.wake_enabled === false
   const lines = [
-    '【员工自主唤醒】',
-    `你是「${projectName}」项目的员工「${assignment.employee_name}」（employee UID: ${assignment.employee_uid}，岗位：${assignment.role_names.join('、')}）。这是一次后台自主工作唤醒，不是用户直聊。`,
+    dispatchOnly ? '【员工会话派活】' : '【员工自主唤醒】',
+    `你是「${projectName}」项目的员工「${assignment.employee_name}」（employee UID: ${assignment.employee_uid}，岗位：${assignment.role_names.join('、')}）。${dispatchOnly ? '这是一次由 Host 直接派到你直聊会话的待办任务，不是用户直聊。' : '这是一次后台自主工作唤醒，不是用户直聊。'}`,
   ]
   if (assignment.mail_actionable) {
     lines.push(
@@ -1403,6 +1374,11 @@ export async function runEmployeeWakeScan(ctx, wakeState = new Map(), now = Date
         const intervalMs = assignment.every_minutes * 60_000
         const due = !previous.actionable || now - previous.lastWakeAt >= intervalMs
         if (canWake && due && slotOk) {
+          try {
+            await applyEmployeeChatModel(ctx, agent, store, assignment.employee_uid)
+          } catch {
+            // The wake still proceeds; the next chat open retries model selection.
+          }
           agent.followup(employeeWakeMessage(scan.project_name, assignment))
           if (assignment.work_actionable && slots > 0) slots -= 1
           previous.lastWakeAt = now
@@ -1813,8 +1789,9 @@ export function apply(ctx, options = {}) {
         const resolved = await resolveEmployeeChatSessionContext(ctx, ensureSessionId, signal)
         const binding = await resolved.store.getEmployeeChatBySession({ sessionId: resolved.sessionId })
         if (!binding?.employee_uid) return success({ started: false, skipped: true, reason: 'not-employee-chat' })
+        const model = await applyEmployeeChatModel(ctx, resolved.agent, resolved.store, binding.employee_uid)
         if (resolved.agent.status === 'running') {
-          return success({ started: false, skipped: true, reason: 'session-running', session_id: resolved.sessionId })
+          return success({ started: false, skipped: true, reason: 'session-running', session_id: resolved.sessionId, model })
         }
         if (resolved.preset !== 'superteam-worker') {
           const sessionController = ctx.get('sessionController')
@@ -1900,7 +1877,6 @@ export function apply(ctx, options = {}) {
             archive_error: archiveError,
           })
         }
-        const model = await applyEmployeeChatModel(ctx, resolved.agent, resolved.store, binding.employee_uid)
         const title = applyTitle(ctx, resolved.agent, binding.title)
         const events = await readEmployeeChatEvents(ctx, resolved.agent, resolved.sessionId)
         if (!Array.isArray(events)) {
@@ -2601,17 +2577,23 @@ export function apply(ctx, options = {}) {
         await requireWritable(ctx, store, sessionId, preset)
         const args = { sessionId, action: payload.action ?? 'set' }
         for (const field of ['employee_uid', 'name', 'roles', 'charter', 'model', 'clear_model',
-          'wake', 'wake_enabled', 'wake_every_minutes', 'enabled']) {
+          'wake', 'wake_enabled', 'wake_every_minutes', 'dispatch_via_chat', 'enabled']) {
           if (payload[field] !== undefined) args[field] = payload[field]
         }
         const saved = await store.configureEmployee(args)
+        let chatModel = null
         if (saved.employee?.uid) {
           const chat = await store.getEmployeeChat({ employee_uid: saved.employee.uid })
           const chatAgent = chat.chat?.session_id ? ctx.agents.get(chat.chat.session_id) : undefined
-          if (chatAgent) applyTitle(ctx, chatAgent, chat.chat.title)
+          if (chatAgent) {
+            applyTitle(ctx, chatAgent, chat.chat.title)
+            if (payload.model !== undefined || payload.clear_model === true) {
+              chatModel = await applyEmployeeChatModel(ctx, chatAgent, store, saved.employee.uid)
+            }
+          }
         }
         const panel = await panelValue(ctx, store, sessionId, preset)
-        return success({ panel, saved })
+        return success({ panel, saved, ...(chatModel ? { chat_model: chatModel } : {}) })
       }
 
       if (endpoint === 'getToolLibrary') {
@@ -2817,7 +2799,7 @@ export function apply(ctx, options = {}) {
         for (const key of [
           'title', 'objective', 'acceptance', 'context', 'steps', 'priority', 'type', 'severity',
           'labels', 'parent_id', 'relations', 'write_scopes', 'depends_on', 'model_overrides',
-          'budget', 'memory_filter', 'custom_fields', 'reporter_role', 'assignee_roles', 'goal',
+          'budget', 'memory_filter', 'custom_fields', 'reporter_role', 'assignee_roles', 'goal', 'repo_id', 'repo_ids',
         ]) {
           if (payload[key] !== undefined) args[key] = payload[key]
         }
@@ -2837,13 +2819,31 @@ export function apply(ctx, options = {}) {
         for (const key of [
           'title', 'objective', 'acceptance', 'context', 'steps', 'priority', 'type', 'severity',
           'labels', 'parent_id', 'relations', 'write_scopes', 'depends_on', 'model_overrides',
-          'budget', 'memory_filter', 'custom_fields', 'reporter_role', 'assignee_roles',
+          'budget', 'memory_filter', 'custom_fields', 'reporter_role', 'assignee_roles', 'repo_id', 'repo_ids',
         ]) {
           if (payload[key] !== undefined) args[key] = payload[key]
         }
         const result = await store.taskUpdate(args)
         const panel = await panelValue(ctx, store, sessionId, preset)
         return success({ ticket_result: result, panel })
+      }
+
+      if (endpoint === 'addRepo' || endpoint === 'updateRepo' || endpoint === 'removeRepo' || endpoint === 'setReleaseRepo') {
+        const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
+        await requireWritable(ctx, store, sessionId, preset)
+        const args = { sessionId }
+        for (const key of ['id', 'repo_id', 'name', 'path', 'integration_command', 'integration_timeout_ms', 'enabled']) {
+          if (payload[key] !== undefined) args[key] = payload[key]
+        }
+        const result = endpoint === 'addRepo'
+          ? await store.repoAdd(args)
+          : endpoint === 'updateRepo'
+            ? await store.repoUpdate(args)
+            : endpoint === 'removeRepo'
+              ? await store.repoRemove(args)
+              : await store.repoSetRelease(args)
+        const panel = await panelValue(ctx, store, sessionId, preset)
+        return success({ repo_result: result, panel })
       }
 
       if (endpoint === 'saveTicketType') {

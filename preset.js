@@ -9,6 +9,7 @@ import {
 } from './src/team-templates.mjs'
 import { createEmployeeGuard } from './src/employee-guard.mjs'
 import { stageInterruptedWorkerMemory } from './src/memory-candidate.mjs'
+import { syncLiveEmployeeChatModel } from './src/employee-chat-model.mjs'
 
 export const name = 'superteam'
 export const inject = ['tools', 'workingDirectory']
@@ -546,6 +547,7 @@ export function apply(ctx, options = {}) {
         label: stringParam('For action=list: exact label to filter by.'),
         parent_id: { type: 'string', description: 'For action=list: only children of this parent ticket.' },
         version_id: stringParam('For action=list: only tasks linked to this version id.'),
+        repo_id: stringParam('For action=list: only tickets belonging to this repository id.'),
         assignee_role: stringParam('For action=list: only tickets where this role id is the primary assignee or a co-assignee.'),
         reporter_role: stringParam('For action=list: only tickets reported by this role id.'),
         assignee_employee_uid: employeeUidParam,
@@ -606,6 +608,28 @@ export function apply(ctx, options = {}) {
       },
     }),
     makeTool(ctx, {
+      name: 'superteam_repos',
+      description: 'Manage the project member repositories. The project root holds the shared ledger, employees, memory and versions; each registered repository is a git repository inside the project root. Each ticket belongs to exactly one repository and runs in its own worktree in that repository. list returns repositories and the release repository. add registers an existing git repository directory; update edits name/path/integration_command/integration_timeout_ms/enabled (the main repository path is fixed and it cannot be disabled); remove refuses repositories referenced by tickets or the release gate; set_release chooses which repository runs the automatic release-gate ticket (default main). Only the primary PM may write.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['list', 'add', 'update', 'remove', 'set_release'], description: 'Repository registry operations.' },
+        repo_id: stringParam('Repository id for update/remove/set_release. For add, use id.'),
+        id: stringParam('New repository id for add (lowercase letters, digits, "_" or "-").'),
+        name: stringParam('Display name.'),
+        path: stringParam('Path relative to the project root, for example "design" or "code/server". Must be an existing git repository root; the main repository path is ".".'),
+        integration_command: stringParam('Optional per-repository integration/regression command run in the temporary integration worktree after merging.'),
+        integration_timeout_ms: { type: 'integer', minimum: 1000, maximum: 3600000, description: 'Integration command timeout in milliseconds.' },
+        enabled: { type: 'boolean', description: 'Enable or disable this repository for new claims.' },
+      }, ['action']),
+      run: async (store, args) => {
+        if (args.action === 'list') return store.repoList(args)
+        if (args.action === 'add') return store.repoAdd(args)
+        if (args.action === 'update') return store.repoUpdate(args)
+        if (args.action === 'remove') return store.repoRemove(args)
+        if (args.action === 'set_release') return store.repoSetRelease(args)
+        throw new TeamError('INVALID_ARGS', 'action must be list, add, update, remove, or set_release')
+      },
+    }),
+    makeTool(ctx, {
       name: 'superteam_task_create',
       description: 'Add a ticket to the unified project ledger. Requirements, bugs, tasks, research and other project-defined types are all tickets. Each ticket has title, objective, concrete acceptance criteria, a type, a reporter (defaults to pm here), a primary assignee (initially the first role of its workflow), optional co-assignees, and an ordered assignable workflow. The primary assignee follows the current workflow step; co-assignees stay attached alongside it, are included in assignee filters and role inboxes, and do not change who may claim the current step. When steps are omitted, the selected type default workflow is used; otherwise the project default flow applies. A role seat can also submit a ticket itself through superteam_ticket_submit, which forces reporter to that role. A goal argument updates the project goal. Ticket metadata can be supplied as type, severity, labels, parent_id, reporter_role, and informational relations; execution blocking remains depends_on. Custom field values can be supplied through custom_fields according to superteam_ticket_fields. For parallel mode, write_scopes become hard locks. depends_on can declare any existing ticket ids that must be delivered first; model_overrides can select a model per role or step. The PM should delegate the work instead of implementing it itself.',
       parameters: objectSchema({
@@ -637,7 +661,7 @@ export function apply(ctx, options = {}) {
         write_scopes: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Workspace-relative paths the task may touch. These are hard write locks while the task is active: overlapping scopes cannot be active at the same time, empty scopes lock the whole project, and wildcards are treated conservatively as whole-project locks.',
+          description: 'Repository-relative paths the task may touch. These are hard write locks while the task is active: overlapping scopes in the same repository cannot be active at the same time, empty scopes lock the whole repository, and wildcards are treated conservatively as whole-repository locks.',
         },
         depends_on: {
           type: 'array',
@@ -673,6 +697,12 @@ export function apply(ctx, options = {}) {
           items: { type: 'string' },
           description: 'Optional keywords for selecting only matching employee-memory lines in this task work packet (max 10, each up to 80 chars). The full employee memory remains in the read-only handoff file.',
         },
+        repo_id: stringParam('Primary repository id from superteam_repos (also the worker cwd worktree for multi-repo tickets); omitted defaults to "main". Write scopes stay relative to their repository.'),
+        repo_ids: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional repository ids this ticket touches (max 8), used for one ticket spanning multiple repositories. When omitted the ticket touches only repo_id. Every repository must be registered and enabled; a multi-repo ticket gets one worktree per repository and integrates each repository mainline.',
+        },
         goal: stringParam('Optional overall project goal; stores it in the project ledger when provided.'),
       }, ['title', 'objective', 'acceptance']),
       run: (store, args) => store.taskCreate(args),
@@ -683,6 +713,12 @@ export function apply(ctx, options = {}) {
       parameters: objectSchema({
         task_id: stringParam('Task id to edit.'),
         expected_revision: revisionParam(),
+        repo_id: stringParam('New primary repository id from superteam_repos. Only allowed while the ticket is fresh pending with no history and no worktree.'),
+        repo_ids: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'New repository ids this ticket touches (max 8). Only allowed while the ticket is fresh pending with no history and no worktree.',
+        },
         title: stringParam('New short task title.'),
         objective: stringParam('New objective.'),
         acceptance: stringParam('New concrete acceptance criteria.'),
@@ -711,7 +747,7 @@ export function apply(ctx, options = {}) {
         write_scopes: {
           type: 'array',
           items: { type: 'string' },
-          description: 'New workspace-relative write scopes; these become hard locks for active tasks.',
+          description: 'New repository-relative write scopes; these become hard locks for active tasks in the same repository.',
         },
         depends_on: {
           type: 'array',
@@ -752,7 +788,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_claim',
-      description: 'Claim the next ready work step of a task before dispatching exactly one worker. Requires expected_revision from the task status entry. Only tickets linked to an active (or verifying) version can be claimed; unversioned tickets stay in the backlog and fail with TICKET_NOT_VERSIONED until attached to a planned version and activated. The claim resolves one concrete employee: pass employee_uid, or the step employee assignment is used, or the first enabled non-autonomous employee holding that role is chosen. The worker receives that employee identity, charter, model and private memory; an autonomous employee is refused and must claim through its own seat. Every work claim requires the workspace to be a clean git repository root (tracked files outside .super-team) and creates or reuses this task\'s isolated worktree and branch; maxParallelWorkers=1 still isolates tasks but allows only one active task. Parallel mode (>1) additionally requires integration_command. For a ready-delivery task the primary PM employee delivers; do not spawn a worker for that kind.',
+      description: 'Claim the next ready work step of a task before dispatching exactly one worker. Requires expected_revision from the task status entry. Only tickets linked to an active (or verifying) version can be claimed; unversioned tickets stay in the backlog and fail with TICKET_NOT_VERSIONED until attached to a planned version and activated. The claim resolves one concrete employee: pass employee_uid, or the step employee assignment is used, or the first enabled non-autonomous employee holding that role is chosen. The worker receives that employee identity, charter, model and private memory; an autonomous employee is refused and must claim through its own seat. Every work claim requires the ticket\'s repository (repo_id from superteam_repos) to be a clean git repository root and creates or reuses this task\'s isolated worktree and branch in that repository; maxParallelWorkers=1 still isolates tasks but allows only one active task. Parallel mode (>1) additionally requires an integration_command on that repository (or settings.integration_command for main). For a ready-delivery task the primary PM employee delivers; do not spawn a worker for that kind.',
       parameters: objectSchema({
         task_id: stringParam('Task id returned by superteam_status or superteam_task_create.'),
         employee_uid: employeeUidParam,
@@ -810,11 +846,11 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_memory',
-      description: 'Read, search, or edit one employee\'s private long-term memory. employee_uid identifies the employee; omit it to target the primary PM employee (for user preferences and project conventions). read returns a bounded recent excerpt by default; set full=true only when the complete memory is required. search returns matching lines using local keyword matching. append adds a timestamped note; replace rewrites the employee memory body for compaction. Memory belongs to the employee, not the role; an employee may hold multiple roles. Only store durable, non-sensitive facts. Never store credentials, secrets, or hidden reasoning.',
+      description: 'Read, search, forget, or edit one employee\'s private long-term memory. employee_uid identifies the employee; omit it to target the primary PM employee (for user preferences and project conventions). read returns a bounded recent excerpt by default; set full=true only when the complete memory is required. search returns matching lines using local keyword matching. append adds a timestamped note; replace rewrites the employee memory body for compaction; forget removes bullet entries containing query (preserving headers) and snapshots the previous memory into history. Automatically, timestamped work-lesson entries older than memoryRetentionDays (default 90) are forgotten, and when more than memoryMaxEntries (default 40) exist the oldest are trimmed to about 80% of the cap; non-timestamped curated notes are never auto-forgotten. Memory belongs to the employee, not the role; an employee may hold multiple roles. Only store durable, non-sensitive facts. Never store credentials, secrets, or hidden reasoning.',
       parameters: objectSchema({
         employee_uid: employeeUidParam,
-        action: { type: 'string', enum: ['read', 'search', 'append', 'replace'], description: 'Operation to perform.' },
-        query: stringParam('Required for search. One or more keywords to find in existing memory lines.'),
+        action: { type: 'string', enum: ['read', 'search', 'append', 'replace', 'forget'], description: 'Operation to perform.' },
+        query: stringParam('Required for search or forget: one or more keywords to find in memory lines; forget removes matching bullet entries.'),
         max_chars: { type: 'integer', minimum: 1, maximum: 12000, description: 'Maximum content characters. For search, the limit applies to matching-line text and excludes query and result metadata. Defaults to a bounded excerpt.' },
         max_results: { type: 'integer', minimum: 1, maximum: 20, description: 'Maximum matching lines for search. Defaults to 5.' },
         full: { type: 'boolean', description: 'For read only. Return the full memory file when true.' },
@@ -859,12 +895,24 @@ export function apply(ctx, options = {}) {
           model: stringParam('Exact model id on that provider route.'),
           reasoning_effort: stringParam('Optional provider-supported reasoning effort id.'),
         }, ['provider', 'model']),
-        clear_model: { type: 'boolean', description: 'For action=set: clear this employee\'s model so workers inherit the PM/default model.' },
+          clear_model: { type: 'boolean', description: 'For action=set: clear this employee\'s model so workers inherit the PM/default model.' },
+          dispatch_via_chat: { type: 'boolean', description: 'For action=set: when true, work steps for this employee are dispatched to its bound direct-chat seat instead of a PM-spawned temporary subagent (the employee claims/completes them in its own chat seat); requires an existing direct chat; independent of wake_enabled; not allowed for employees holding the pm role.' },
         wake_enabled: { type: 'boolean', description: 'For action=set: enable autonomous wake for this employee. Requires an existing employee direct chat and is rejected for any employee holding the pm role.' },
         wake_every_minutes: { type: 'number', description: 'For action=set with wake: interval in minutes (5-1440, default 30).' },
         enabled: { type: 'boolean', description: 'For action=set: enable or disable the employee. The primary PM must remain enabled; choose another primary PM first.' },
       }, ['action']),
-      run: (store, args) => store.configureEmployee(args),
+      run: async (store, args) => {
+        const saved = await store.configureEmployee(args)
+        if ((args.action ?? 'set') === 'set' && saved?.employee?.uid
+          && (args.model !== undefined || args.clear_model === true)) {
+          try {
+            saved.chat_model = await syncLiveEmployeeChatModel(ctx, store, saved.employee.uid)
+          } catch (error) {
+            saved.chat_model = { applied: false, error: error instanceof Error ? error.message : String(error) }
+          }
+        }
+        return saved
+      },
     }),
     makeTool(ctx, {
       name: 'superteam_tools',
@@ -918,6 +966,8 @@ export function apply(ctx, options = {}) {
       description: 'Inspect or change project-wide team execution settings, especially concurrency and integration. Use get to inspect. Use set only when the user explicitly asks for parallel workers / faster throughput. Task isolation is always on: every work claim requires a clean git project whose root is the workspace and creates or reuses that task\'s worktree and branch. maxParallelWorkers only caps how many tasks run at once; max_parallel_workers > 1 requires a non-empty integration_command. The Host enforces write scopes and serial tester/auditor resources, merges each finished task serially into the main line, and runs integration_command as the regression gate when configured. A single active task can integrate without integration_command. Without the git/worktree conditions new claims fail with WORKTREE_UNAVAILABLE instead of using the shared project root. Never raise concurrency on your own initiative.',
       parameters: objectSchema({
         action: { type: 'string', enum: ['get', 'set'], description: 'get = read current settings and whether parallel mode is currently usable; set = update the supplied settings.' },
+        memory_max_entries: { type: 'integer', minimum: 5, maximum: 200, description: 'For action=set: maximum timestamped work-lesson entries kept per employee (default 40); when exceeded the oldest are auto-forgotten down to about 80% of the cap.' },
+        memory_retention_days: { type: 'integer', minimum: 0, maximum: 3650, description: 'For action=set: timestamped work-lesson entries older than this many days are auto-forgotten on memory writes; 0 disables age expiry (default 90).' },
         max_parallel_workers: { type: 'integer', minimum: 1, maximum: 8, description: 'For action=set: maximum active/delivering tasks. 1 still isolates every task in its own worktree but runs one at a time; >1 allows concurrent isolated tasks when the repo and integration command are ready.' },
         integration_command: { type: 'string', description: 'For action=set: shell regression command run serially in a temporary integration worktree after merging a task branch and before delivery. Required when max_parallel_workers > 1. Example: npm test.' },
         integration_timeout_ms: { type: 'integer', minimum: 1000, maximum: 3600000, description: 'For action=set: regression command timeout in milliseconds (default 300000).' },
@@ -938,6 +988,8 @@ export function apply(ctx, options = {}) {
               serialRoles: settings.serialRoles ?? [],
               roleConcurrency: settings.roleConcurrency ?? {},
               lockLeaseMinutes: settings.lockLeaseMinutes ?? 60,
+              memoryMaxEntries: settings.memoryMaxEntries ?? 40,
+              memoryRetentionDays: settings.memoryRetentionDays ?? 90,
             },
             parallel: snapshot.parallel ?? null,
             tasks: state.tasks.map(task => ({
@@ -951,7 +1003,7 @@ export function apply(ctx, options = {}) {
         }
         if (args.action === 'set') {
           const input = { sessionId: args.sessionId }
-          for (const key of ['max_parallel_workers', 'integration_command', 'integration_timeout_ms', 'serial_roles', 'role_concurrency', 'lock_lease_minutes']) {
+          for (const key of ['max_parallel_workers', 'integration_command', 'integration_timeout_ms', 'serial_roles', 'role_concurrency', 'lock_lease_minutes', 'memory_max_entries', 'memory_retention_days']) {
             if (args[key] !== undefined) input[key] = args[key]
           }
           return store.configureSettings(input)

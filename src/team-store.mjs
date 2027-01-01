@@ -100,6 +100,8 @@ const MAX_ROLE_WAKE_MINUTES = 1440
 const DEFAULT_ROLE_WAKE_MINUTES = 30
 const MAX_CODENAME_CHARS = 40
 const MAX_ROLE_CHAT_MESSAGE_CHARS = 4000
+const DEFAULT_REPO_ID = 'main'
+const REPO_ID_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/
 const MAX_PARALLEL_WORKERS = 8
 const DEFAULT_INTEGRATION_TIMEOUT_MS = 300000
 const MEMORY_HISTORY_LIMIT = 5
@@ -275,6 +277,24 @@ function normalizeEmployeeWake(raw, context = 'employee') {
   }
 }
 
+function employeeUsesSeat(employee) {
+  return Boolean(employee?.wake?.enabled || employee?.dispatch_via_chat)
+}
+
+function memoryBlocks(content) {
+  const blocks = []
+  for (const line of String(content ?? '').split('\n')) {
+    if (/^- \[\d{4}-\d{2}-\d{2}T[^\]]+\]/.test(line)) {
+      blocks.push({ type: 'entry', lines: [line] })
+    } else if (blocks.length > 0 && blocks[blocks.length - 1].type === 'entry' && /^\s+\S/.test(line)) {
+      blocks[blocks.length - 1].lines.push(line)
+    } else {
+      blocks.push({ type: 'raw', lines: [line] })
+    }
+  }
+  return blocks
+}
+
 export function generateEmployeeName(used = new Set()) {
   const available = CODENAME_POOL.filter((name) => !used.has(name))
   if (available.length > 0) return available[randomInt(available.length)]
@@ -318,6 +338,7 @@ function writeScopesOverlap(a, b) {
 }
 
 function writeScopesConflict(left, right) {
+  if ((left.repo_id ?? DEFAULT_REPO_ID) !== (right.repo_id ?? DEFAULT_REPO_ID)) return false
   const a = taskWriteLocks(left)
   const b = taskWriteLocks(right)
   return a.some((scope) => b.some((other) => writeScopesOverlap(scope, other)))
@@ -671,6 +692,8 @@ function makeDefaultConfig(projectName, { codenames = true } = {}) {
       maxFailures: 3,
       staleAfterMinutes: 30,
       memoryWarnChars: 8000,
+      memoryMaxEntries: 40,
+      memoryRetentionDays: 90,
       memoryExcerptChars: DEFAULT_MEMORY_EXCERPT_CHARS,
       pmMemoryExcerptChars: DEFAULT_PM_MEMORY_EXCERPT_CHARS,
       recentDeliveriesInStatus: 5,
@@ -715,6 +738,63 @@ function normalizeRoleModel(rawModel, context = 'model') {
   }
 }
 
+function normalizeRepoIntegrationCommand(value, context) {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string') throw new TeamError('CONFIG_INVALID', `${context} must be a string`)
+  const command = value.trim()
+  if (command.length > MAX_INTEGRATION_COMMAND_CHARS) {
+    throw new TeamError('CONFIG_INVALID', `${context} is longer than ${MAX_INTEGRATION_COMMAND_CHARS} characters`)
+  }
+  return command
+}
+
+function normalizeRepoIntegrationTimeout(value, fallback) {
+  return Number.isInteger(value)
+    && value >= MIN_INTEGRATION_TIMEOUT_MS
+    && value <= MAX_INTEGRATION_TIMEOUT_MS
+    ? value
+    : fallback
+}
+
+function normalizeRepoEntries(rawRepos, fallback) {
+  if (!Array.isArray(rawRepos)) throw new TeamError('CONFIG_INVALID', 'repos must be an array')
+  const seen = new Set()
+  const repos = []
+  for (const [index, raw] of rawRepos.entries()) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new TeamError('CONFIG_INVALID', `repos[${index}] must be an object`)
+    }
+    const id = typeof raw.id === 'string' ? raw.id.trim() : ''
+    if (!REPO_ID_RE.test(id)) {
+      throw new TeamError('CONFIG_INVALID', `repos[${index}].id must match lowercase letters, digits, "_" or "-" and be at most 40 characters`)
+    }
+    if (seen.has(id)) throw new TeamError('CONFIG_INVALID', `repos contains duplicate id ${id}`)
+    seen.add(id)
+    const pathText = typeof raw.path === 'string' && raw.path.trim() ? raw.path.trim() : (id === DEFAULT_REPO_ID ? '.' : '')
+    if (!pathText) throw new TeamError('CONFIG_INVALID', `repos[${index}].path is required`)
+    const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : id
+    repos.push({
+      id,
+      name,
+      path: pathText,
+      integrationCommand: normalizeRepoIntegrationCommand(raw.integrationCommand ?? raw.integration_command ?? '', `repos[${index}].integration_command`),
+      integrationTimeoutMs: normalizeRepoIntegrationTimeout(raw.integrationTimeoutMs ?? raw.integration_timeout_ms, fallback.integrationTimeoutMs),
+      enabled: raw.enabled === undefined ? true : raw.enabled === true,
+    })
+  }
+  if (!seen.has(DEFAULT_REPO_ID)) {
+    repos.unshift({
+      id: DEFAULT_REPO_ID,
+      name: '主仓库',
+      path: '.',
+      integrationCommand: fallback.integrationCommand ?? '',
+      integrationTimeoutMs: fallback.integrationTimeoutMs ?? DEFAULT_INTEGRATION_TIMEOUT_MS,
+      enabled: true,
+    })
+  }
+  return repos
+}
+
 function normalizeConfig(raw, projectName) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new TeamError('CONFIG_INVALID', '.super-team/config.json must contain a JSON object')
@@ -749,6 +829,14 @@ function normalizeConfig(raw, projectName) {
   const positiveInt = (value, fallback) => Number.isInteger(value) && value > 0 ? value : fallback
   const memoryExcerptChars = positiveInt(rawSettings.memoryExcerptChars, defaults.settings.memoryExcerptChars)
   const pmMemoryExcerptChars = positiveInt(rawSettings.pmMemoryExcerptChars, defaults.settings.pmMemoryExcerptChars)
+  const memoryMaxEntries = Number.isInteger(rawSettings.memoryMaxEntries)
+    && rawSettings.memoryMaxEntries >= 5 && rawSettings.memoryMaxEntries <= 200
+    ? rawSettings.memoryMaxEntries
+    : defaults.settings.memoryMaxEntries
+  const memoryRetentionDays = Number.isInteger(rawSettings.memoryRetentionDays)
+    && rawSettings.memoryRetentionDays >= 0 && rawSettings.memoryRetentionDays <= 3650
+    ? rawSettings.memoryRetentionDays
+    : defaults.settings.memoryRetentionDays
   const configuredSteps = Array.isArray(rawSettings.defaultSteps) && rawSettings.defaultSteps.length > 0
     ? rawSettings.defaultSteps.filter(step => typeof step === 'string' && roles[step]?.assignable).slice(0, MAX_STEPS)
     : []
@@ -808,6 +896,8 @@ function normalizeConfig(raw, projectName) {
     memoryWarnChars: positiveInt(rawSettings.memoryWarnChars, defaults.settings.memoryWarnChars),
     memoryExcerptChars: Math.min(memoryExcerptChars, MAX_WORKER_MEMORY_EXCERPT_CHARS),
     pmMemoryExcerptChars: Math.min(pmMemoryExcerptChars, MAX_MEMORY_READ_CHARS),
+    memoryMaxEntries,
+    memoryRetentionDays,
     recentDeliveriesInStatus: positiveInt(rawSettings.recentDeliveriesInStatus, defaults.settings.recentDeliveriesInStatus),
     defaultSteps,
     maxParallelWorkers,
@@ -818,6 +908,23 @@ function normalizeConfig(raw, projectName) {
     lockLeaseMinutes,
   }
   const rawProject = raw.project && typeof raw.project === 'object' ? raw.project : {}
+  const repos = raw.repos === undefined
+    ? null
+    : normalizeRepoEntries(raw.repos, {
+        integrationCommand: settings.integrationCommand,
+        integrationTimeoutMs: settings.integrationTimeoutMs,
+      })
+  let releaseRepoId = null
+  if (raw.release_repo_id !== undefined && raw.release_repo_id !== null && raw.release_repo_id !== '') {
+    if (typeof raw.release_repo_id !== 'string' || !raw.release_repo_id.trim()) {
+      throw new TeamError('CONFIG_INVALID', 'release_repo_id must be a repository id or null')
+    }
+    releaseRepoId = raw.release_repo_id.trim()
+    const effectiveRepos = repos ?? [{ id: DEFAULT_REPO_ID }]
+    if (!effectiveRepos.some(repo => repo.id === releaseRepoId)) {
+      throw new TeamError('CONFIG_INVALID', `release_repo_id ${JSON.stringify(releaseRepoId)} is not a configured repository`)
+    }
+  }
   return {
     ...raw,
     schemaVersion: SCHEMA_VERSION,
@@ -829,6 +936,8 @@ function normalizeConfig(raw, projectName) {
     settings,
     roles,
     ticket_types: ticketTypes,
+    ...(repos ? { repos } : {}),
+    ...(releaseRepoId ? { release_repo_id: releaseRepoId } : {}),
   }
 }
 
@@ -1090,6 +1199,7 @@ function workPacket(config, task, root, memoryText, handoffPath, employee = null
     '# Superteam work packet',
     '',
     `- Task: ${task.id} — ${task.title}`,
+    `- Repositories: ${(task.repo_ids?.length ? task.repo_ids : [task.repo_id ?? DEFAULT_REPO_ID]).join(', ')}`,
     `- Role: ${roleDisplay(roleId, role)}`,
     ...(employee ? [`- Employee: ${employee.name} (${employee.uid})`, `- Employee roles: ${employee.roles.join(', ')}`] : []),
     `- Step: ${task.currentIndex + 1}/${task.steps.length}`,
@@ -1533,6 +1643,12 @@ export class TeamStore {
     const { schemaVersion, ...task } = raw
     task.version_id = typeof task.version_id === 'string' && task.version_id.trim() ? task.version_id.trim() : null
     task.version_gate = task.version_gate === true
+    task.repo_id = typeof task.repo_id === 'string' && task.repo_id.trim() ? task.repo_id.trim() : DEFAULT_REPO_ID
+    task.repo_ids = Array.isArray(task.repo_ids)
+      ? [...new Set(task.repo_ids.filter(id => typeof id === 'string' && id.trim()).map(id => id.trim()))]
+      : []
+    if (task.repo_ids.length === 0) task.repo_ids = [task.repo_id]
+    else if (!task.repo_ids.includes(task.repo_id)) task.repo_ids.unshift(task.repo_id)
     task.type = typeof task.type === 'string' && task.type.trim() ? task.type.trim() : 'task'
     task.reporter_role = typeof task.reporter_role === 'string' && task.reporter_role.trim() ? task.reporter_role.trim() : 'pm'
     task.assignee_role = typeof task.assignee_role === 'string' && task.assignee_role.trim()
@@ -1694,6 +1810,7 @@ export class TeamStore {
       charter: employee.charter,
       model: employee.model ? { ...employee.model } : null,
       wake: { ...employee.wake },
+      dispatch_via_chat: employee.dispatch_via_chat === true,
       enabled: employee.enabled,
       is_primary_pm: Boolean(employee.roles.includes('pm') && employee.uid === this._primaryPmUid([employee], office)),
       created_at: employee.createdAt,
@@ -1719,7 +1836,56 @@ export class TeamStore {
     const stamp = nowIso()
     const line = `- [${stamp}]${taskId ? ` [${taskId}]` : ''} ${flat}\n`
     await this.ledger.appendEmployeeMemory(uid, line)
+    try {
+      const rawConfig = await this._readJson(this.configFile, () => null)
+      if (rawConfig) {
+        const config = normalizeConfig(rawConfig, path.basename(this.root))
+        await this._pruneEmployeeMemoryUnsafe(uid, config, taskId)
+      }
+    } catch {
+      // Auto-forgetting must never lose the note that was just appended.
+    }
     return true
+  }
+
+  async _pruneEmployeeMemoryUnsafe(uid, config, taskId = null) {
+    const before = await this._readEmployeeMemory(uid)
+    const blocks = memoryBlocks(before)
+    const entries = []
+    for (const [index, block] of blocks.entries()) {
+      if (block.type !== 'entry') continue
+      const match = /^- \[([^\]]+)\]/.exec(block.lines[0])
+      const timestamp = match ? Date.parse(match[1]) : NaN
+      if (!Number.isFinite(timestamp)) continue
+      entries.push({ index, timestamp })
+    }
+    const retentionDays = config.settings.memoryRetentionDays ?? 90
+    const cutoff = retentionDays > 0 ? Date.now() - retentionDays * 86400000 : null
+    const expired = new Set(cutoff === null ? [] : entries.filter(entry => entry.timestamp < cutoff).map(entry => entry.index))
+    const remaining = entries.filter(entry => !expired.has(entry.index))
+    const overflow = new Set()
+    const maxEntries = config.settings.memoryMaxEntries ?? 40
+    if (remaining.length > maxEntries) {
+      const keepTarget = Math.max(1, Math.floor(maxEntries * 0.8))
+      const sorted = [...remaining].sort((left, right) => left.timestamp - right.timestamp || left.index - right.index)
+      for (const entry of sorted.slice(0, remaining.length - keepTarget)) overflow.add(entry.index)
+    }
+    const drop = new Set([...expired, ...overflow])
+    if (drop.size === 0) return { forgotten: 0, expired: 0, overflow: 0 }
+    const nextContent = blocks.filter((_, index) => !drop.has(index)).map(block => block.lines.join('\n')).join('\n')
+    await this.ledger.replaceEmployeeMemory(uid, nextContent, { historyLimit: MEMORY_HISTORY_LIMIT, organized: false })
+    await this._appendEvent({
+      event: 'employee_memory_forgotten',
+      employeeUid: uid,
+      taskId,
+      reason: 'auto',
+      forgotten: drop.size,
+      expired: expired.size,
+      overflow: overflow.size,
+      charsBefore: countChars(before),
+      charsAfter: countChars(nextContent),
+    })
+    return { forgotten: drop.size, expired: expired.size, overflow: overflow.size }
   }
 
   async _ensureEmployeesUnsafe(config, { roleIds = null, onlyIfEmpty = false, seeds = {}, notifyJoined = false, office = null } = {}) {
@@ -1764,16 +1930,23 @@ export class TeamStore {
     const promptPath = path.join(this.dir, 'handoffs', task.id, `${stem}.prompt.md`)
     const mailLines = await this._pendingMailLinesForEmployeeUnsafe(employee.uid)
     let instruction = workPacket(config, task, this.root, memoryForPacket, handoffPath, employee, mailLines)
-    if (task.worktree) {
+    const taskWorktrees = [task.worktree, ...(task.extra_worktrees ?? [])].filter(Boolean)
+    if (taskWorktrees.length > 0) {
+      const repoIds = task.repo_ids?.length ? task.repo_ids : [task.repo_id ?? DEFAULT_REPO_ID]
       instruction += [
         '',
         '【隔离工作区】',
-        `本次任务在独立 git worktree 中执行：${task.worktree.path}（分支 ${task.worktree.branch}）。`,
-        `本次测试/审计证据必须绑定基线 commit ${task.worktree.baseCommit ?? '未知'}；报告 EVIDENCE 时写清该 commit（或说明你在其之上未提交的改动）。`,
+        ...(taskWorktrees.length > 1
+          ? [
+              '本次任务涉及多个仓库，每个仓库都有独立的 git worktree；只在对应仓库的 worktree 里修改文件：',
+              ...taskWorktrees.map(worktree => `- ${worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID}: ${worktree.path}（分支 ${worktree.branch}，基线 commit ${worktree.baseCommit ?? '未知'}，仓库根 ${worktree.repoRoot ?? this.root}）`),
+            ]
+          : [`本次任务在独立 git worktree 中执行：${task.worktree.path}（分支 ${task.worktree.branch}；仓库 ${task.repo_id ?? DEFAULT_REPO_ID}${task.worktree.repoRoot ? ` @ ${task.worktree.repoRoot}` : ''}）。`]),
+        `本次测试/审计证据必须绑定基线 commit：${taskWorktrees.map(worktree => `${worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID}=${worktree.baseCommit ?? '未知'}`).join('，')}；报告 EVIDENCE 时写清每个仓库的 commit（或说明你在其之上未提交的改动）。`,
         `主工作区是 ${this.root}，任务账本的唯一权威副本在 ${path.join(this.root, TEAM_DIR)}。`,
         '只在你自己的 worktree 里修改文件；不要修改主工作区，也不要改别的任务的 worktree。worktree 里可能带有旧的 `.super-team` 跟踪文件，不要把其中的 task/state 当作最新账本，也不要改它。',
         '不要自行 merge / rebase / cherry-pick 到主分支或别的分支；集成由 Host 在当前步骤完成时串行执行。除非工作包明确要求解决某个冲突，否则不要动主分支。',
-        '测试、构建和证据都必须在你的 worktree 当前目录下真实执行；证据里写清文件路径、命令和结果，不要引用主工作区的旧结果冒充本次验证。',
+        '测试、构建和证据都必须在对应仓库的 worktree 中真实执行；证据里写清文件路径、命令和结果，不要引用主工作区的旧结果冒充本次验证。多仓库任务请按仓库分别写明改动、命令和 commit。',
       ].join('\n')
     }
     await this._writeFileAtomic(handoffPath, taskHandoff(config, task, memoryText, employee))
@@ -2075,6 +2248,8 @@ export class TeamStore {
           task_id: task.id,
           revision: task.revision,
           title: task.title,
+          repo_id: task.repo_id ?? DEFAULT_REPO_ID,
+          repo_ids: (task.repo_ids?.length ? [...task.repo_ids] : [task.repo_id ?? DEFAULT_REPO_ID]),
           type: task.type ?? 'task',
           severity: task.severity ?? null,
           labels: [...(task.labels ?? [])],
@@ -2117,7 +2292,7 @@ export class TeamStore {
         const eligibleEmployees = employees.filter(employee => employee.enabled
           && employee.roles.includes(roleId)
           && (!assignedEmployeeUid || employee.uid === assignedEmployeeUid))
-        const dispatchable = eligibleEmployees.filter(employee => !employee.wake?.enabled)
+        const dispatchable = eligibleEmployees.filter(employee => !employeeUsesSeat(employee))
         let canClaim = hasCapacity
           && dispatchable.length > 0
           && this._dependenciesSatisfied(task, state)
@@ -2167,6 +2342,8 @@ export class TeamStore {
         ready.push({
           task_id: task.id,
           title: task.title,
+          repo_id: task.repo_id ?? DEFAULT_REPO_ID,
+          repo_ids: (task.repo_ids?.length ? [...task.repo_ids] : [task.repo_id ?? DEFAULT_REPO_ID]),
           type: task.type ?? 'task',
           severity: task.severity ?? null,
           labels: [...(task.labels ?? [])],
@@ -2186,6 +2363,8 @@ export class TeamStore {
         task_id: task.id,
         revision: task.revision,
         title: task.title,
+        repo_id: task.repo_id ?? DEFAULT_REPO_ID,
+        repo_ids: (task.repo_ids?.length ? [...task.repo_ids] : [task.repo_id ?? DEFAULT_REPO_ID]),
         type: task.type ?? 'task',
         severity: task.severity ?? null,
         labels: [...(task.labels ?? [])],
@@ -2255,6 +2434,9 @@ export class TeamStore {
           })),
         })),
         employees: employees.map(employee => this._publicEmployee(employee, config, office)),
+        repos: this._repos(config).map(repo => this._repoPublic(repo, config)),
+        default_repo_id: DEFAULT_REPO_ID,
+        release_repo_id: this._releaseRepoId(config),
         ready: ready.sort((a, b) => {
           const kindRank = (t) => t.kind === 'delivery' ? 0 : 1
           const diffKind = kindRank(a) - kindRank(b)
@@ -2315,6 +2497,7 @@ export class TeamStore {
         if (value !== null) customFields[key] = value
       }
       const writeScopes = assertStringArray(args.write_scopes, 'write_scopes', { maxItems: 50 })
+      const repoSelection = this._resolveRepoSelection(config, args)
       const dependsOn = assertStringArray(args.depends_on, 'depends_on', { maxItems: 32 })
       for (const dependencyId of dependsOn) {
         const dependency = state.tasks.find(item => item.id === dependencyId)
@@ -2405,6 +2588,8 @@ export class TeamStore {
         deliveryPath: null,
         version_id: null,
         version_gate: false,
+        repo_id: repoSelection.repoId,
+        repo_ids: repoSelection.repoIds,
         reporter_role: reporterRole,
         reporter_employee_uid: reporterEmployee.uid,
         assignee_role: steps[0],
@@ -2429,6 +2614,8 @@ export class TeamStore {
         task_id: id,
         revision: task.revision,
         title,
+        repo_id: repoSelection.repoId,
+        repo_ids: [...repoSelection.repoIds],
         status: 'pending',
         steps,
         current_role: steps[0],
@@ -2491,6 +2678,7 @@ export class TeamStore {
       }
       const severity = normalizeTaskSeverity(args.severity)
       const labels = normalizeTaskLabels(args.labels)
+      const repoSelection = this._resolveRepoSelection(config, args)
       const id = `T${String(state.nextTaskNumber).padStart(4, '0')}`
       const at = nowIso()
       state.nextTaskNumber += 1
@@ -2525,6 +2713,8 @@ export class TeamStore {
         deliveryPath: null,
         version_id: null,
         version_gate: false,
+        repo_id: repoSelection.repoId,
+        repo_ids: repoSelection.repoIds,
         reporter_role: reporterRole,
         reporter_employee_uid: employee.uid,
         assignee_role: steps[0],
@@ -2548,6 +2738,8 @@ export class TeamStore {
         task_id: id,
         revision: task.revision,
         title,
+        repo_id: repoSelection.repoId,
+        repo_ids: [...repoSelection.repoIds],
         status: 'pending',
         steps,
         current_role: steps[0],
@@ -2590,6 +2782,19 @@ export class TeamStore {
 
       const fields = []
       const next = {}
+      if (args.repo_id !== undefined || args.repo_ids !== undefined) {
+        const selection = this._resolveRepoSelection(config, args, task)
+        const changed = selection.repoId !== (task.repo_id ?? DEFAULT_REPO_ID)
+          || JSON.stringify(selection.repoIds) !== JSON.stringify(this._taskRepoIds(task))
+        if (changed) {
+          if (task.worktree || task.extra_worktrees?.length || task.active || task.status !== 'pending' || (task.history?.length ?? 0) > 0) {
+            throw new TeamError('TASK_NOT_EDITABLE', `task ${taskId} repository assignment can only change before the task starts and before any worktree exists`)
+          }
+          next.repo_id = selection.repoId
+          next.repo_ids = selection.repoIds
+          fields.push('repo_id', 'repo_ids')
+        }
+      }
       if (args.title !== undefined) {
         const value = assertString(args.title, 'title', { max: 300 })
         if (value !== task.title) { next.title = value; fields.push('title') }
@@ -2858,6 +3063,8 @@ export class TeamStore {
         const roleId = task.steps[task.currentIndex]
         const role = this._role(config, roleId)
         if (!role.assignable) throw new TeamError('ROLE_NOT_ASSIGNABLE', `role ${roleId} cannot execute task steps`)
+        const repoDefs = this._taskRepoIds(task).map(id => this._resolveRepoId(config, id))
+        const repoDef = repoDefs[0]
         const employees = await this.ledger.readAllEmployees()
         const assignedUid = task.step_assignees?.[task.currentIndex] ?? null
         let employee = null
@@ -2874,19 +3081,30 @@ export class TeamStore {
           if (eligible.length === 0) {
             throw new TeamError('NO_EMPLOYEE_FOR_ROLE', `no enabled employee holds role ${roleId}; add an employee with that role before claiming ${task.id}`)
           }
-          employee = eligible.find(item => !item.wake?.enabled) ?? eligible[0]
+          employee = eligible.find(item => !employeeUsesSeat(item)) ?? eligible[0]
         }
         if (employee.wake?.enabled) {
           throw new TeamError('AUTONOMOUS_EMPLOYEE', `employee ${employee.uid} (${employee.name}) has autonomous wake enabled; its bound employee seat must claim this step through superteam_employee_work instead of the PM dispatching a temporary worker`)
+        }
+        if (employee.dispatch_via_chat) {
+          throw new TeamError('EMPLOYEE_CHAT_DISPATCH', `employee ${employee.uid} (${employee.name}) is configured for direct-chat dispatch; Host will deliver this step to the employee's direct-chat seat instead of a temporary subagent; do not claim it here`)
         }
         if (!this._dependenciesSatisfied(task, state)) {
           const pendingDependencies = (task.depends_on ?? [])
             .filter(dependencyId => !state.tasks.some(other => other.id === dependencyId && other.status === 'delivered'))
           throw new TeamError('DEPENDENCIES_PENDING', `task ${taskId} depends on undelivered task(s): ${pendingDependencies.join(', ')}`)
         }
-        const readiness = await this._parallelReadiness(config, state)
-        const worktreeReadiness = await this._worktreeReadiness()
+        const readiness = await this._parallelReadiness(config, state, repoDef)
+        const worktreeReadiness = await this._worktreeReadiness(repoDef)
+        const worktreeReadinesses = []
+        for (const candidateRepo of repoDefs) {
+          worktreeReadinesses.push({
+            repo: candidateRepo,
+            readiness: candidateRepo.id === repoDef.id ? worktreeReadiness : await this._worktreeReadiness(candidateRepo),
+          })
+        }
         let effectiveMax = readiness.available ? readiness.effective : 1
+        if (readiness.requested > 1 && repoDefs.some(item => !(item.integrationCommand ?? '').trim())) effectiveMax = 1
         if (running.length >= effectiveMax) {
           if (effectiveMax === 1) {
             throw new TeamError('ANOTHER_TASK_ACTIVE', `task ${running[0].id} is still ${running[0].status}; finish it before claiming ${taskId}`)
@@ -2899,15 +3117,20 @@ export class TeamStore {
         this._checkWriteAndResourceLocks(config, state, task)
         let parallelFallback = readiness.reason
         const createdWorktree = !task.worktree
-        if (!worktreeReadiness.supported) {
-          throw new TeamError('WORKTREE_UNAVAILABLE', `task ${task.id} requires a git repository worktree: ${worktreeReadiness.reason ?? 'git worktree isolation is unavailable'}`)
-        }
-        if (createdWorktree && !worktreeReadiness.available) {
-          throw new TeamError('WORKTREE_UNAVAILABLE', `task ${task.id} requires an isolated worktree, but ${worktreeReadiness.reason ?? 'git worktree isolation is unavailable'}`)
+        for (const entry of worktreeReadinesses) {
+          if (!entry.readiness.supported) {
+            throw new TeamError('WORKTREE_UNAVAILABLE', `task ${task.id} repository ${entry.repo.id} requires a git repository worktree: ${entry.readiness.reason ?? 'git worktree isolation is unavailable'}`)
+          }
+          if (!this._findTaskWorktree(task, entry.repo.id) && !entry.readiness.available) {
+            throw new TeamError('WORKTREE_UNAVAILABLE', `task ${task.id} repository ${entry.repo.id} requires an isolated worktree, but ${entry.readiness.reason ?? 'git worktree isolation is unavailable'}`)
+          }
         }
         try {
-          await this._ensureTaskWorktree(task, worktreeReadiness)
+          for (const entry of worktreeReadinesses) {
+            await this._ensureTaskWorktree(task, entry.readiness, entry.repo)
+          }
         } catch (error) {
+          if (createdWorktree) await this._discardTaskWorktree(task)
           if (error instanceof TeamError) throw error
           throw new TeamError('WORKTREE_UNAVAILABLE', `task ${task.id} requires an isolated worktree: ${error instanceof Error ? error.message : String(error)}`)
         }
@@ -2930,6 +3153,7 @@ export class TeamStore {
           leaseExpiresAt,
           claimant: 'pm',
           worktreePath: task.worktree?.path ?? null,
+          repoId: repoDef.id,
           baseCommit: task.worktree?.baseCommit ?? readiness.head ?? null,
           model: resolvedModel,
         }
@@ -2950,6 +3174,9 @@ export class TeamStore {
           kind: 'work',
           task_id: task.id,
           revision: task.revision,
+          repo_id: repoDef.id,
+          repo_ids: [...repoDefs.map(item => item.id)],
+          repo_path: repoDef.path,
           role: roleId,
           employee_uid: employee.uid,
           employee_name: employee.name,
@@ -2963,6 +3190,12 @@ export class TeamStore {
           instruction,
           worktree_path: task.worktree?.path ?? null,
           worktree_branch: task.worktree?.branch ?? null,
+          worktrees: this._taskWorktrees(task).map(worktree => ({
+            repo_id: worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID,
+            path: worktree.path,
+            branch: worktree.branch,
+            base_commit: worktree.baseCommit ?? null,
+          })),
           base_commit: task.active.baseCommit ?? null,
           parallel: {
             requested: readiness.requested,
@@ -3146,6 +3379,7 @@ export class TeamStore {
         employee_name: employee.name,
         roles: [...employee.roles],
         wake_enabled: Boolean(employee.wake?.enabled),
+        dispatch_via_chat: employee.dispatch_via_chat === true,
         every_minutes: employee.wake?.every_minutes ?? DEFAULT_ROLE_WAKE_MINUTES,
         chat_session_id: chat?.sessionId ?? null,
         actionable: Boolean(candidate.task),
@@ -3178,7 +3412,7 @@ export class TeamStore {
       const pendingAllowed = (task) => this._versionPendingTaskAllowed(task, state, iteration, versions)
       const awake = []
       for (const employee of employees) {
-        if (!employee.enabled || !employee.wake?.enabled) continue
+        if (!employee.enabled || !employeeUsesSeat(employee)) continue
         const chat = await this.ledger.readEmployeeChat(employee.uid)
         const candidate = this._employeeCandidate(config, state, employee, readiness, pendingAllowed)
         const mail = (await this.ledger.readEmployeeMail(employee.uid))
@@ -3186,6 +3420,8 @@ export class TeamStore {
         const immediate = mail.filter(item => item.wakePolicy === 'immediate')
         const actionableWork = Boolean(candidate.task)
         const mailActionable = mail.length > 0 && (immediate.length > 0 || actionableWork)
+        const wakeEnabled = Boolean(employee.wake?.enabled)
+        const dispatchViaChat = employee.dispatch_via_chat === true
         awake.push({
           employee_uid: employee.uid,
           employee_name: employee.name,
@@ -3193,7 +3429,9 @@ export class TeamStore {
           role_names: this._employeeRoleNames(employee, config),
           every_minutes: employee.wake.every_minutes,
           chat_session_id: chat?.sessionId ?? null,
-          actionable: actionableWork || immediate.length > 0,
+          wake_enabled: wakeEnabled,
+          dispatch_via_chat: dispatchViaChat,
+          actionable: actionableWork || (wakeEnabled && immediate.length > 0),
           work_actionable: actionableWork,
           mail_actionable: mailActionable,
           unread_mail_count: mail.length,
@@ -3245,19 +3483,309 @@ export class TeamStore {
     }
   }
 
-  async _repoState() {
+  _repos(config) {
+    if (Array.isArray(config.repos) && config.repos.length > 0) return config.repos
+    return [{
+      id: DEFAULT_REPO_ID,
+      name: '主仓库',
+      path: '.',
+      integrationCommand: config.settings.integrationCommand ?? '',
+      integrationTimeoutMs: config.settings.integrationTimeoutMs ?? DEFAULT_INTEGRATION_TIMEOUT_MS,
+      enabled: true,
+    }]
+  }
+
+  _repoRoot(repo) {
+    const candidate = path.resolve(this.root, repo?.path ?? '.')
+    const relative = path.relative(this.root, candidate)
+    if (!relative) return candidate
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      throw new TeamError('REPO_INVALID', `repository ${repo?.id ?? '(unknown)'} path escapes the project root`)
+    }
+    return candidate
+  }
+
+  _repoPublic(repo, config) {
+    return {
+      id: repo.id,
+      name: repo.name,
+      path: repo.path,
+      integration_command: repo.integrationCommand ?? '',
+      integration_timeout_ms: repo.integrationTimeoutMs ?? config.settings.integrationTimeoutMs,
+      enabled: repo.enabled !== false,
+      is_main: repo.id === DEFAULT_REPO_ID,
+      is_release: this._releaseRepoId(config) === repo.id,
+    }
+  }
+
+  _releaseRepoId(config) {
+    const repos = this._repos(config)
+    const explicit = config.release_repo_id
+    if (explicit) {
+      const repo = repos.find(item => item.id === explicit && item.enabled !== false)
+      if (repo) return repo.id
+    }
+    const main = repos.find(item => item.id === DEFAULT_REPO_ID && item.enabled !== false)
+    if (main) return main.id
+    return repos.find(item => item.enabled !== false)?.id ?? null
+  }
+
+  _resolveRepoId(config, raw, { allowDisabled = false } = {}) {
+    const id = raw === undefined || raw === null || raw === ''
+      ? DEFAULT_REPO_ID
+      : assertString(raw, 'repo_id', { max: 40 })
+    const repo = this._repos(config).find(item => item.id === id)
+    if (!repo) {
+      const available = this._repos(config).map(item => item.id).join(', ')
+      throw new TeamError('REPO_NOT_FOUND', `unknown repository ${JSON.stringify(id)}; available: ${available}`)
+    }
+    if (!allowDisabled && repo.enabled === false) {
+      throw new TeamError('REPO_DISABLED', `repository ${repo.id} is disabled`)
+    }
+    return repo
+  }
+
+  _repoOfTask(config, task, options = {}) {
+    return this._resolveRepoId(config, task?.repo_id ?? DEFAULT_REPO_ID, options)
+  }
+
+  _taskRepoIds(task) {
+    const ids = Array.isArray(task?.repo_ids) && task.repo_ids.length > 0
+      ? task.repo_ids
+      : [task?.repo_id ?? DEFAULT_REPO_ID]
+    return [...new Set(ids)]
+  }
+
+  _resolveRepoSelection(config, args = {}, current = null) {
+    let repoIds
+    if (args.repo_ids !== undefined) {
+      if (!Array.isArray(args.repo_ids) || args.repo_ids.length === 0) {
+        throw new TeamError('INVALID_ARGS', 'repo_ids must be a non-empty array of repository ids')
+      }
+      if (args.repo_ids.length > 8) throw new TeamError('INVALID_ARGS', 'repo_ids supports at most 8 repositories')
+      const ids = [...new Set(args.repo_ids.map(value => this._resolveRepoId(config, assertString(value, 'repo_ids[]', { max: 40 })).id))]
+      if (args.repo_id !== undefined) {
+        const primary = this._resolveRepoId(config, args.repo_id).id
+        if (!ids.includes(primary)) throw new TeamError('INVALID_ARGS', 'repo_id must be one of repo_ids')
+        repoIds = [primary, ...ids.filter(id => id !== primary)]
+      } else {
+        repoIds = ids
+      }
+    } else if (args.repo_id !== undefined) {
+      const primary = this._resolveRepoId(config, args.repo_id).id
+      const currentIds = current ? this._taskRepoIds(current) : null
+      repoIds = currentIds && currentIds.includes(primary)
+        ? [primary, ...currentIds.filter(id => id !== primary)]
+        : [primary]
+    } else {
+      repoIds = current ? this._taskRepoIds(current) : [this._resolveRepoId(config, undefined).id]
+    }
+    return { repoId: repoIds[0], repoIds }
+  }
+
+  _taskWorktrees(task) {
+    return [task?.worktree, ...(task?.extra_worktrees ?? [])].filter(Boolean)
+  }
+
+  _findTaskWorktree(task, repoId) {
+    const id = repoId ?? task?.repo_id ?? DEFAULT_REPO_ID
+    if (task?.worktree && (task.worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID) === id) return task.worktree
+    return (task?.extra_worktrees ?? []).find(worktree => worktree.repoId === id) ?? null
+  }
+
+  _setTaskWorktree(task, repoId, worktree) {
+    const primaryId = task.repo_id ?? DEFAULT_REPO_ID
+    if (repoId === primaryId) {
+      task.worktree = worktree
+      return
+    }
+    const extras = (task.extra_worktrees ?? []).filter(item => item.repoId !== repoId)
+    extras.push(worktree)
+    task.extra_worktrees = extras
+  }
+
+  _removeTaskWorktree(task, repoId) {
+    const primaryId = task.repo_id ?? DEFAULT_REPO_ID
+    if (repoId === primaryId) delete task.worktree
+    else if (Array.isArray(task.extra_worktrees)) {
+      task.extra_worktrees = task.extra_worktrees.filter(item => item.repoId !== repoId)
+      if (task.extra_worktrees.length === 0) delete task.extra_worktrees
+    }
+  }
+
+  _normalizeRepoPath(rawPath, repoId) {
+    const text = assertString(rawPath, 'path', { max: 300 })
+    if (path.isAbsolute(text)) throw new TeamError('INVALID_ARGS', 'repository path must be relative to the project root')
+    const resolved = path.resolve(this.root, text)
+    const relative = path.relative(this.root, resolved)
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      throw new TeamError('INVALID_ARGS', 'repository path must stay inside the project root')
+    }
+    const normalized = relative ? relative.split(path.sep).join('/') : '.'
+    if (normalized === '.super-team' || normalized.startsWith('.super-team/')) {
+      throw new TeamError('INVALID_ARGS', 'repository path cannot point inside .super-team')
+    }
+    if (repoId === DEFAULT_REPO_ID && normalized !== '.') {
+      throw new TeamError('INVALID_ARGS', 'the main repository path must stay "."')
+    }
+    return normalized
+  }
+
+  _repoSummary(config) {
+    const releaseId = this._releaseRepoId(config)
+    return {
+      repos: this._repos(config).map(repo => this._repoPublic(repo, config)),
+      default_repo_id: DEFAULT_REPO_ID,
+      release_repo_id: releaseId,
+      hint: 'Each ticket belongs to one repository. Unversioned tickets remain backlog. The release gate runs in the configured release repository.',
+    }
+  }
+
+  async repoList(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      return this._repoSummary(config)
+    })
+  }
+
+  async repoAdd(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const id = assertString(args.id ?? args.repo_id, 'id', { max: 40 })
+      if (!REPO_ID_RE.test(id)) {
+        throw new TeamError('INVALID_ARGS', 'repository id must use lowercase letters, digits, "_" or "-" and be at most 40 characters')
+      }
+      const repos = [...this._repos(config)]
+      if (repos.some(repo => repo.id === id)) throw new TeamError('REPO_EXISTS', `repository ${id} already exists`)
+      const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : id
+      const repoPath = this._normalizeRepoPath(args.path, id)
+      const repo = {
+        id,
+        name,
+        path: repoPath,
+        integrationCommand: normalizeRepoIntegrationCommand(args.integration_command ?? args.integrationCommand ?? '', `repo ${id} integration_command`),
+        integrationTimeoutMs: normalizeRepoIntegrationTimeout(args.integration_timeout_ms ?? args.integrationTimeoutMs, config.settings.integrationTimeoutMs),
+        enabled: args.enabled === undefined ? true : args.enabled === true,
+      }
+      const root = this._repoRoot(repo)
+      let stat
+      try { stat = await fs.stat(root) } catch { stat = null }
+      if (!stat || !stat.isDirectory()) throw new TeamError('REPO_PATH_INVALID', `repository path ${JSON.stringify(repo.path)} is not an existing directory`)
+      const repoState = await this._repoState(repo)
+      if (!repoState.supported) throw new TeamError('REPO_PATH_INVALID', `repository ${id} path ${JSON.stringify(repo.path)} is not a git repository root: ${repoState.reason}`)
+      config.repos = [...repos, repo]
+      await this._writeJson(this.configFile, config)
+      await this._appendEvent({ event: 'repo_added', repoId: id, path: repo.path })
+      return { added: true, repo: this._repoPublic(repo, config), ...this._repoSummary(config) }
+    })
+  }
+
+  async repoUpdate(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const repoId = assertString(args.repo_id ?? args.id, 'repo_id', { max: 40 })
+      const repos = [...this._repos(config)]
+      const index = repos.findIndex(repo => repo.id === repoId)
+      if (index === -1) throw new TeamError('REPO_NOT_FOUND', `unknown repository ${repoId}`)
+      const repo = { ...repos[index] }
+      if (args.name !== undefined) repo.name = assertString(args.name, 'name', { max: 120 })
+      if (args.path !== undefined) {
+        const nextPath = this._normalizeRepoPath(args.path, repoId)
+        if (nextPath !== repo.path) {
+          const used = state.tasks.some(task => this._taskRepoIds(task).includes(repoId)
+            && this._taskWorktrees(task).some(worktree => (worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID) === repoId))
+          if (used) throw new TeamError('REPO_IN_USE', `repository ${repoId} has task worktrees; clean or deliver them before changing its path`)
+          const root = this._repoRoot({ ...repo, path: nextPath })
+          let stat
+          try { stat = await fs.stat(root) } catch { stat = null }
+          if (!stat || !stat.isDirectory()) throw new TeamError('REPO_PATH_INVALID', `repository path ${JSON.stringify(nextPath)} is not an existing directory`)
+          const repoState = await this._repoState({ ...repo, path: nextPath })
+          if (!repoState.supported) throw new TeamError('REPO_PATH_INVALID', `repository ${repoId} path ${JSON.stringify(nextPath)} is not a git repository root: ${repoState.reason}`)
+          repo.path = nextPath
+        }
+      }
+      if (args.integration_command !== undefined || args.integrationCommand !== undefined) {
+        repo.integrationCommand = normalizeRepoIntegrationCommand(args.integration_command ?? args.integrationCommand, `repo ${repoId} integration_command`)
+      }
+      if (args.integration_timeout_ms !== undefined || args.integrationTimeoutMs !== undefined) {
+        const raw = args.integration_timeout_ms ?? args.integrationTimeoutMs
+        if (!Number.isInteger(raw) || raw < MIN_INTEGRATION_TIMEOUT_MS || raw > MAX_INTEGRATION_TIMEOUT_MS) {
+          throw new TeamError('INVALID_ARGS', `integration_timeout_ms must be an integer between ${MIN_INTEGRATION_TIMEOUT_MS} and ${MAX_INTEGRATION_TIMEOUT_MS}`)
+        }
+        repo.integrationTimeoutMs = raw
+      }
+      if (args.enabled !== undefined) {
+        if (typeof args.enabled !== 'boolean') throw new TeamError('INVALID_ARGS', 'enabled must be a boolean')
+        if (repoId === DEFAULT_REPO_ID && args.enabled === false) {
+          throw new TeamError('REPO_IN_USE', 'the main repository cannot be disabled')
+        }
+        repo.enabled = args.enabled
+      }
+      repos[index] = repo
+      config.repos = repos
+      await this._writeJson(this.configFile, config)
+      await this._appendEvent({ event: 'repo_updated', repoId, fields: Object.keys(args).filter(key => ['name', 'path', 'integration_command', 'integrationCommand', 'integration_timeout_ms', 'integrationTimeoutMs', 'enabled'].includes(key)) })
+      return { updated: true, repo: this._repoPublic(repo, config), ...this._repoSummary(config) }
+    })
+  }
+
+  async repoRemove(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const repoId = assertString(args.repo_id ?? args.id, 'repo_id', { max: 40 })
+      if (repoId === DEFAULT_REPO_ID) throw new TeamError('REPO_IN_USE', 'the main repository cannot be removed')
+      const repos = this._repos(config)
+      if (!repos.some(repo => repo.id === repoId)) throw new TeamError('REPO_NOT_FOUND', `unknown repository ${repoId}`)
+      const used = state.tasks.some(task => this._taskRepoIds(task).includes(repoId))
+      if (used) throw new TeamError('REPO_IN_USE', `repository ${repoId} is referenced by existing tickets and cannot be removed`)
+      if (config.release_repo_id === repoId) {
+        throw new TeamError('REPO_IN_USE', `repository ${repoId} is the configured release repository; choose another release repository first`)
+      }
+      const remaining = repos.filter(repo => repo.id !== repoId)
+      config.repos = remaining.some(repo => repo.id === DEFAULT_REPO_ID) ? remaining : [{
+        id: DEFAULT_REPO_ID,
+        name: '主仓库',
+        path: '.',
+        integrationCommand: config.settings.integrationCommand ?? '',
+        integrationTimeoutMs: config.settings.integrationTimeoutMs ?? DEFAULT_INTEGRATION_TIMEOUT_MS,
+        enabled: true,
+      }, ...remaining]
+      await this._writeJson(this.configFile, config)
+      await this._appendEvent({ event: 'repo_removed', repoId })
+      return { removed: true, repo_id: repoId, ...this._repoSummary(config) }
+    })
+  }
+
+  async repoSetRelease(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const repo = this._resolveRepoId(config, args.repo_id ?? args.id)
+      config.release_repo_id = repo.id
+      await this._writeJson(this.configFile, config)
+      await this._appendEvent({ event: 'repo_release_selected', repoId: repo.id })
+      return { release_repo_id: repo.id, ...this._repoSummary(config) }
+    })
+  }
+
+  async _repoState(repo = null) {
+    const repoRoot = repo ? this._repoRoot(repo) : path.resolve(this.root)
     try {
-      const top = path.resolve(await this._git(['rev-parse', '--show-toplevel']))
-      const root = path.resolve(this.root)
+      const top = path.resolve(await this._git(['rev-parse', '--show-toplevel'], { cwd: repoRoot }))
+      const root = path.resolve(repoRoot)
       const left = process.platform === 'win32' ? top.toLowerCase() : top
       const right = process.platform === 'win32' ? root.toLowerCase() : root
       if (left !== right) {
-        return { supported: false, reason: 'the project root is not the git repository root' }
+        return { supported: false, reason: `${repoRoot} is not the git repository root` }
       }
-      const head = await this._git(['rev-parse', 'HEAD'])
+      const head = await this._git(['rev-parse', 'HEAD'], { cwd: repoRoot })
       const dirty = await this._git([
         'status', '--porcelain', '--untracked-files=no', '--', '.', ':(exclude).super-team',
-      ])
+      ], { cwd: repoRoot })
       return {
         supported: true,
         head,
@@ -3269,9 +3797,9 @@ export class TeamStore {
     }
   }
 
-  async _ensureWorktreeExclude() {
-    const raw = await this._git(['rev-parse', '--git-common-dir'])
-    const commonDir = path.isAbsolute(raw) ? raw : path.resolve(this.root, raw)
+  async _ensureWorktreeExclude(repoRoot = this.root) {
+    const raw = await this._git(['rev-parse', '--git-common-dir'], { cwd: repoRoot })
+    const commonDir = path.isAbsolute(raw) ? raw : path.resolve(repoRoot, raw)
     const excludeFile = path.join(commonDir, 'info', 'exclude')
     let current = ''
     try {
@@ -3285,17 +3813,16 @@ export class TeamStore {
     await fs.appendFile(excludeFile, `${separator}# dsh-super-agent-team task worktrees\n.super-team/worktrees/\n`, 'utf8')
   }
 
-  async _worktreeReadiness() {
-    const repo = await this._repoState()
-    if (!repo.supported) return { supported: false, available: false, reason: repo.reason }
-    if (!repo.clean) return { supported: true, available: false, reason: repo.reason }
-    return { supported: true, available: true, reason: null, head: repo.head }
+  async _worktreeReadiness(repo = null) {
+    const state = await this._repoState(repo)
+    if (!state.supported) return { supported: false, available: false, reason: state.reason }
+    if (!state.clean) return { supported: true, available: false, reason: state.reason }
+    return { supported: true, available: true, reason: null, head: state.head }
   }
 
   _worktreeHolders(state, excludeTaskId = null) {
     return state.tasks.filter(task => task.id !== excludeTaskId
-      && task.worktree
-      && !task.worktree.integratedAt
+      && this._taskWorktrees(task).some(worktree => !worktree.integratedAt)
       && ['active', 'delivering', 'ready_delivery', 'pending', 'needs_human'].includes(task.status))
   }
 
@@ -3321,10 +3848,15 @@ export class TeamStore {
     }
   }
 
-  async _parallelReadiness(config, state) {
+  async _parallelReadiness(config, state, repo = null) {
     const requested = config.settings.maxParallelWorkers ?? 1
     if (requested <= 1) return { requested, effective: 1, available: false, reason: 'maxParallelWorkers is 1' }
-    if (!config.settings.integrationCommand?.trim()) {
+    const integrationCommand = repo
+      ? (repo.integrationCommand ?? '')
+      : (Array.isArray(config.repos)
+          ? (this._repos(config).some(item => item.enabled !== false && (item.integrationCommand ?? '').trim()) ? 'configured' : '')
+          : (config.settings.integrationCommand ?? ''))
+    if (!integrationCommand.trim()) {
       return { requested, effective: 1, available: false, reason: 'integrationCommand is not configured' }
     }
     const shared = state.tasks.find(task => ['active', 'delivering', 'ready_delivery'].includes(task.status)
@@ -3338,57 +3870,71 @@ export class TeamStore {
         reason: `task ${shared.id} is still working in the shared project workspace`,
       }
     }
-    const repo = await this._repoState()
-    if (!repo.supported) return { requested, effective: 1, available: false, reason: repo.reason }
-    if (!repo.clean) return { requested, effective: 1, available: false, reason: repo.reason }
-    return { requested, effective: requested, available: true, reason: null, head: repo.head }
+    if (!repo) {
+      if (Array.isArray(config.repos)) return { requested, effective: requested, available: true, reason: null, head: null }
+      const defaultState = await this._repoState(null)
+      if (!defaultState.supported) return { requested, effective: 1, available: false, reason: defaultState.reason }
+      if (!defaultState.clean) return { requested, effective: 1, available: false, reason: defaultState.reason }
+      return { requested, effective: requested, available: true, reason: null, head: defaultState.head }
+    }
+    const repoState = await this._repoState(repo)
+    if (!repoState.supported) return { requested, effective: 1, available: false, reason: repoState.reason }
+    if (!repoState.clean) return { requested, effective: 1, available: false, reason: repoState.reason }
+    return { requested, effective: requested, available: true, reason: null, head: repoState.head }
   }
 
-  async _ensureTaskWorktree(task, readiness) {
-    if (task.worktree) {
+  async _ensureTaskWorktree(task, readiness, repo = null) {
+    const repoId = repo?.id ?? task.repo_id ?? DEFAULT_REPO_ID
+    const repoRoot = repo ? this._repoRoot(repo) : this.root
+    const existing = this._findTaskWorktree(task, repoId)
+    if (existing) {
       try {
-        await fs.access(task.worktree.path)
-        delete task.worktree.removedAt
-        delete task.worktree.cleanupError
-        return task.worktree
+        await fs.access(existing.path)
+        delete existing.removedAt
+        delete existing.cleanupError
+        return existing
       } catch (error) {
-        if (error?.code !== 'ENOENT' || !task.worktree.removedAt) {
-          throw new TeamError('WORKTREE_MISSING', `task ${task.id} worktree is missing: ${task.worktree.path}`)
+        if (error?.code !== 'ENOENT' || !existing.removedAt) {
+          throw new TeamError('WORKTREE_MISSING', `task ${task.id} worktree is missing: ${existing.path}`)
         }
         try {
-          await this._git(['rev-parse', '--verify', `refs/heads/${task.worktree.branch}`], { code: 'WORKTREE_BRANCH_MISSING' })
-          await this._ensureWorktreeExclude()
-          await fs.mkdir(path.dirname(task.worktree.path), { recursive: true })
-          await this._git(['worktree', 'add', task.worktree.path, task.worktree.branch], { label: 'git worktree restore' })
+          await this._git(['rev-parse', '--verify', `refs/heads/${existing.branch}`], { cwd: repoRoot, code: 'WORKTREE_BRANCH_MISSING' })
+          await this._ensureWorktreeExclude(repoRoot)
+          await fs.mkdir(path.dirname(existing.path), { recursive: true })
+          await this._git(['worktree', 'add', existing.path, existing.branch], { cwd: repoRoot, label: 'git worktree restore' })
         } catch (restoreError) {
-          throw new TeamError('WORKTREE_RESTORE_FAILED', `task ${task.id} worktree ${task.worktree.path} could not be restored from branch ${task.worktree.branch}: ${errorText(restoreError, 1200)}`)
+          throw new TeamError('WORKTREE_RESTORE_FAILED', `task ${task.id} worktree ${existing.path} could not be restored from branch ${existing.branch}: ${errorText(restoreError, 1200)}`)
         }
-        delete task.worktree.removedAt
-        delete task.worktree.cleanupError
-        task.worktree.restoredAt = nowIso()
-        return task.worktree
+        delete existing.removedAt
+        delete existing.cleanupError
+        existing.restoredAt = nowIso()
+        return existing
       }
     }
     if (!readiness.available) {
       throw new TeamError('WORKTREE_UNAVAILABLE', `worktree isolation is unavailable: ${readiness.reason ?? 'parallel workers are not ready'}`)
     }
-    await this._ensureWorktreeExclude()
+    await this._ensureWorktreeExclude(repoRoot)
     const branch = `superteam-${task.id.toLowerCase()}-${randomUUID().slice(0, 8)}`
-    const worktreePath = path.join(this.dir, 'worktrees', task.id)
+    const worktreePath = repoId === DEFAULT_REPO_ID
+      ? path.join(this.dir, 'worktrees', task.id)
+      : path.join(this.dir, 'worktrees', repoId, task.id)
     await fs.mkdir(path.dirname(worktreePath), { recursive: true })
-    await this._git(['worktree', 'add', '-b', branch, worktreePath, readiness.head ?? 'HEAD'], { label: 'git worktree add' })
-    task.worktree = {
+    await this._git(['worktree', 'add', '-b', branch, worktreePath, readiness.head ?? 'HEAD'], { cwd: repoRoot, label: 'git worktree add' })
+    const worktree = {
       path: worktreePath,
       branch,
       baseCommit: readiness.head ?? null,
       projectRoot: this.root,
+      repoId,
+      repoRoot,
       createdAt: nowIso(),
     }
-    return task.worktree
+    this._setTaskWorktree(task, repoId, worktree)
+    return worktree
   }
 
-  async _describeTaskWorktree(task) {
-    const worktree = task.worktree
+  async _describeTaskWorktree(task, worktree = task.worktree) {
     const exists = await fileExists(worktree.path)
     let dirty = null
     let changes = []
@@ -3414,6 +3960,7 @@ export class TeamStore {
     return {
       task_id: task.id,
       title: task.title,
+      repo_id: worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID,
       task_status: task.status,
       revision: task.revision,
       path: worktree.path,
@@ -3434,28 +3981,29 @@ export class TeamStore {
     }
   }
 
-  async _discardTaskWorktree(task) {
-    const worktree = task.worktree
-    if (!worktree) return
-    try {
-      await this._git(['worktree', 'remove', '--force', worktree.path], { label: 'discard unclaimed task worktree' })
-    } catch {
-      // A leftover ignored directory is visible to the user and will not be treated as an active claim.
-    }
-    try {
-      await this._git(['branch', '-D', worktree.branch], { label: 'discard unclaimed task branch' })
-    } catch {
-      // The branch was never created or is already gone.
+  async _discardTaskWorktree(task, repoRoot = null) {
+    for (const worktree of this._taskWorktrees(task)) {
+      const cwd = worktree.repoRoot ?? repoRoot ?? this.root
+      try {
+        await this._git(['worktree', 'remove', '--force', worktree.path], { cwd, label: 'discard unclaimed task worktree' })
+      } catch {
+        // A leftover ignored directory is visible to the user and will not be treated as an active claim.
+      }
+      try {
+        await this._git(['branch', '-D', worktree.branch], { cwd, label: 'discard unclaimed task branch' })
+      } catch {
+        // The branch was never created or is already gone.
+      }
     }
     delete task.worktree
+    delete task.extra_worktrees
   }
 
   _integrationReworkTarget(task, index) {
     return reworkTargetForIntegration(task.steps, index)
   }
 
-  async _commitTaskWorktree(task, message = `superteam: ${task.id} ${task.title}`) {
-    const worktree = task.worktree
+  async _commitTaskWorktree(task, message = `superteam: ${task.id} ${task.title}`, worktree = task.worktree) {
     await this._git(['add', '-A'], { cwd: worktree.path, label: 'git add task worktree' })
     const staged = await this._git(['status', '--porcelain'], { cwd: worktree.path })
     if (!staged) return false
@@ -3484,104 +4032,146 @@ export class TeamStore {
   }
 
   async _integrateTask(config, task) {
-    const worktree = task.worktree
-    if (!worktree) return null
-    const mainBefore = await this._git(['rev-parse', 'HEAD'])
-    const repoBefore = await this._repoState()
-    if (!repoBefore.supported) {
-      throw new TeamError('INTEGRATION_UNAVAILABLE', `cannot integrate ${task.id}: ${repoBefore.reason}`)
-    }
-    if (!repoBefore.clean) {
-      throw new TeamError('INTEGRATION_MAIN_DIRTY', `cannot integrate ${task.id}: ${repoBefore.reason}`)
-    }
-    try {
-      await this._commitTaskWorktree(task)
-    } catch (error) {
-      const wrapped = new TeamError('INTEGRATION_COMMIT_FAILED', `committing ${task.id} worktree failed: ${error instanceof Error ? error.message : String(error)}`)
-      wrapped.details = { stage: 'commit', main_before: mainBefore }
-      throw wrapped
-    }
-    const integrationId = randomUUID().slice(0, 8)
-    const integrationBranch = `superteam-integration-${task.id.toLowerCase()}-${integrationId}`
-    const integrationPath = path.join(this.dir, 'worktrees', `_integration-${task.id}-${integrationId}`)
-    let created = false
-    try {
-      await this._ensureWorktreeExclude()
-      await fs.mkdir(path.dirname(integrationPath), { recursive: true })
-      await this._git(['worktree', 'add', '-b', integrationBranch, integrationPath, mainBefore], { label: 'git integration worktree add' })
-      created = true
-      try {
-        await this._git(['merge', '--no-ff', '--no-edit', worktree.branch], {
-          cwd: integrationPath,
-          label: 'git merge task branch',
+    const worktrees = this._taskWorktrees(task)
+    if (worktrees.length === 0) return null
+    const results = []
+    for (const worktree of worktrees) {
+      const repoDef = this._resolveRepoId(config, worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID, { allowDisabled: true })
+      if (worktree.integratedAt) {
+        const previous = task.integration?.repos?.find(item => item.repo_id === repoDef.id) ?? null
+        results.push(previous ?? {
+          repo_id: repoDef.id,
+          merged: true,
+          strategy: 'serial-worktree-ff',
+          base_commit: worktree.baseCommit ?? null,
+          merge_commit: worktree.integratedCommit ?? null,
+          command: repoDef.integrationCommand?.trim() ?? '',
+          output_path: null,
+          output_bytes: null,
+          at: worktree.integratedAt,
+          worktree_path: worktree.path,
+          branch: worktree.branch,
         })
+        continue
+      }
+      const repoRoot = this._repoRoot(repoDef)
+      const mainBefore = await this._git(['rev-parse', 'HEAD'], { cwd: repoRoot })
+      const repoBefore = await this._repoState(repoDef)
+      if (!repoBefore.supported) {
+        throw new TeamError('INTEGRATION_UNAVAILABLE', `cannot integrate ${task.id} (${repoDef.id}): ${repoBefore.reason}`)
+      }
+      if (!repoBefore.clean) {
+        throw new TeamError('INTEGRATION_MAIN_DIRTY', `cannot integrate ${task.id} (${repoDef.id}): ${repoBefore.reason}`)
+      }
+      try {
+        await this._commitTaskWorktree(task, `superteam: ${task.id} ${task.title}`, worktree)
       } catch (error) {
-        const wrapped = new TeamError('INTEGRATION_CONFLICT', `merging ${task.id} (${worktree.branch}) into the current main line conflicted; the task branch was kept. ${error instanceof Error ? error.message : String(error)}`)
-        wrapped.details = { stage: 'merge', main_before: mainBefore, merge_clean: false }
+        const wrapped = new TeamError('INTEGRATION_COMMIT_FAILED', `committing ${task.id} worktree (${repoDef.id}) failed: ${error instanceof Error ? error.message : String(error)}`)
+        wrapped.details = { stage: 'commit', main_before: mainBefore, repo_id: repoDef.id, branch: worktree.branch, worktree_path: worktree.path }
         throw wrapped
       }
-      let regression = { ok: true, output: '' }
-      const integrationCommand = config.settings.integrationCommand?.trim() ?? ''
-      if (integrationCommand) {
+      const integrationId = randomUUID().slice(0, 8)
+      const integrationBranch = `superteam-integration-${task.id.toLowerCase()}-${integrationId}`
+      const integrationPath = path.join(this.dir, 'worktrees', `_integration-${task.id}-${worktrees.length > 1 ? `${repoDef.id}-` : ''}${integrationId}`)
+      let created = false
+      try {
+        await this._ensureWorktreeExclude(repoRoot)
+        await fs.mkdir(path.dirname(integrationPath), { recursive: true })
+        await this._git(['worktree', 'add', '-b', integrationBranch, integrationPath, mainBefore], { cwd: repoRoot, label: 'git integration worktree add' })
+        created = true
         try {
-          regression = await this._runIntegrationCommand(integrationCommand, integrationPath, config.settings.integrationTimeoutMs)
+          await this._git(['merge', '--no-ff', '--no-edit', worktree.branch], {
+            cwd: integrationPath,
+            label: 'git merge task branch',
+          })
         } catch (error) {
-          regression = { ok: false, output: error instanceof Error ? error.message : String(error) }
-        }
-        if (!regression.ok) {
-          const wrapped = new TeamError('INTEGRATION_REGRESSION_FAILED', `integration regression failed for ${task.id} after merging ${worktree.branch}.`)
-          wrapped.details = {
-            stage: 'regression',
-            main_before: mainBefore,
-            merge_clean: true,
-            output: stableOutput(regression.output, 6000),
-          }
+          const wrapped = new TeamError('INTEGRATION_CONFLICT', `merging ${task.id} (${repoDef.id}/${worktree.branch}) into the current main line conflicted; the task branch was kept. ${error instanceof Error ? error.message : String(error)}`)
+          wrapped.details = { stage: 'merge', main_before: mainBefore, merge_clean: false, repo_id: repoDef.id, branch: worktree.branch, worktree_path: worktree.path }
           throw wrapped
         }
-      }
-      const mainNow = await this._git(['rev-parse', 'HEAD'])
-      if (mainNow !== mainBefore) {
-        throw new TeamError('INTEGRATION_MAIN_MOVED', `main HEAD moved from ${mainBefore} to ${mainNow} while integrating ${task.id}`)
-      }
-      const repoNow = await this._repoState()
-      if (!repoNow.supported || !repoNow.clean) {
-        throw new TeamError('INTEGRATION_MAIN_DIRTY', `cannot fast-forward ${task.id}: ${repoNow.reason ?? 'main worktree is not clean'}`)
-      }
-      try {
-        await this._git(['merge', '--ff-only', integrationBranch], { label: 'git merge --ff-only integration' })
-      } catch (error) {
-        throw new TeamError('INTEGRATION_MAIN_DIRTY', `fast-forwarding the main line failed for ${task.id}: ${error instanceof Error ? error.message : String(error)}`)
-      }
-      task.worktree.integratedAt = nowIso()
-      task.worktree.integratedCommit = await this._git(['rev-parse', 'HEAD'])
-      task.worktree.finalCommit = task.worktree.integratedCommit
-      const outputText = String(regression.output ?? '')
-      const artifact = await this._writeTaskArtifact(task.id, `integration-success-${fileStamp(task.worktree.integratedAt)}.log`, outputText)
-      task.integration = {
-        merged: true,
-        strategy: 'serial-worktree-ff',
-        base_commit: worktree.baseCommit ?? null,
-        merge_commit: task.worktree.integratedCommit,
-        command: integrationCommand,
-        output_path: artifact.path,
-        output_bytes: artifact.bytes,
-        at: task.worktree.integratedAt,
-      }
-      return task.integration
-    } finally {
-      if (created) {
-        try {
-          await this._git(['worktree', 'remove', '--force', integrationPath], { label: 'git integration cleanup' })
-        } catch {
-          // A failed cleanup is observable by the leftover ignored directory, never a reason to alter the task state.
+        let regression = { ok: true, output: '' }
+        const integrationCommand = repoDef.integrationCommand?.trim() ?? ''
+        if (integrationCommand) {
+          try {
+            regression = await this._runIntegrationCommand(integrationCommand, integrationPath, repoDef.integrationTimeoutMs ?? config.settings.integrationTimeoutMs)
+          } catch (error) {
+            regression = { ok: false, output: error instanceof Error ? error.message : String(error) }
+          }
+          if (!regression.ok) {
+            const wrapped = new TeamError('INTEGRATION_REGRESSION_FAILED', `integration regression failed for ${task.id} (${repoDef.id}) after merging ${worktree.branch}.`)
+            wrapped.details = {
+              stage: 'regression',
+              main_before: mainBefore,
+              merge_clean: true,
+              output: stableOutput(regression.output, 6000),
+              repo_id: repoDef.id,
+              branch: worktree.branch,
+              worktree_path: worktree.path,
+            }
+            throw wrapped
+          }
+        }
+        const mainNow = await this._git(['rev-parse', 'HEAD'], { cwd: repoRoot })
+        if (mainNow !== mainBefore) {
+          throw new TeamError('INTEGRATION_MAIN_MOVED', `main HEAD of ${repoDef.id} moved from ${mainBefore} to ${mainNow} while integrating ${task.id}`)
+        }
+        const repoNow = await this._repoState(repoDef)
+        if (!repoNow.supported || !repoNow.clean) {
+          throw new TeamError('INTEGRATION_MAIN_DIRTY', `cannot fast-forward ${task.id}: ${repoNow.reason ?? 'main worktree is not clean'}`)
         }
         try {
-          await this._git(['branch', '-D', integrationBranch], { label: 'git integration branch cleanup' })
-        } catch {
-          // The branch is already merged or was never created; leave it for manual inspection.
+          await this._git(['merge', '--ff-only', integrationBranch], { cwd: repoRoot, label: 'git merge --ff-only integration' })
+        } catch (error) {
+          throw new TeamError('INTEGRATION_MAIN_DIRTY', `fast-forwarding the main line failed for ${task.id}: ${error instanceof Error ? error.message : String(error)}`)
+        }
+        worktree.integratedAt = nowIso()
+        worktree.integratedCommit = await this._git(['rev-parse', 'HEAD'], { cwd: repoRoot })
+        worktree.finalCommit = worktree.integratedCommit
+        const outputText = String(regression.output ?? '')
+        const artifactName = `${worktrees.length > 1 ? `integration-success-${repoDef.id}-` : 'integration-success-'}${fileStamp(worktree.integratedAt)}.log`
+        const artifact = await this._writeTaskArtifact(task.id, artifactName, outputText)
+        results.push({
+          repo_id: repoDef.id,
+          merged: true,
+          strategy: 'serial-worktree-ff',
+          base_commit: worktree.baseCommit ?? null,
+          merge_commit: worktree.integratedCommit,
+          command: integrationCommand,
+          output_path: artifact.path,
+          output_bytes: artifact.bytes,
+          at: worktree.integratedAt,
+          worktree_path: worktree.path,
+          branch: worktree.branch,
+        })
+      } finally {
+        if (created) {
+          try {
+            await this._git(['worktree', 'remove', '--force', integrationPath], { cwd: repoRoot, label: 'git integration cleanup' })
+          } catch {
+            // A failed cleanup is observable by the leftover ignored directory, never a reason to alter the task state.
+          }
+          try {
+            await this._git(['branch', '-D', integrationBranch], { cwd: repoRoot, label: 'git integration branch cleanup' })
+          } catch {
+            // The branch is already merged or was never created; leave it for manual inspection.
+          }
         }
       }
     }
+    const primary = results[0]
+    task.integration = {
+      merged: results.every(item => item.merged === true),
+      strategy: 'serial-worktree-ff',
+      repo_id: primary?.repo_id ?? task.repo_id ?? DEFAULT_REPO_ID,
+      base_commit: primary?.base_commit ?? null,
+      merge_commit: primary?.merge_commit ?? null,
+      command: primary?.command ?? '',
+      output_path: primary?.output_path ?? null,
+      output_bytes: primary?.output_bytes ?? null,
+      at: primary?.at ?? nowIso(),
+      repos: results,
+    }
+    return task.integration
   }
 
   async employeeClaim(args = {}) {
@@ -3590,8 +4180,8 @@ export class TeamStore {
       const employees = await this.ledger.readAllEmployees()
       const employee = this._employee(config, employees, assertString(args.employee_uid, 'employee_uid', { max: 32 }))
       if (!employee.enabled) throw new TeamError('EMPLOYEE_DISABLED', `employee ${employee.uid} ${employee.name} is disabled`)
-      if (!employee.wake?.enabled) {
-        throw new TeamError('EMPLOYEE_WAKE_DISABLED', `employee ${employee.uid} ${employee.name} does not have autonomous wake enabled; the PM dispatches their workers`)
+      if (!employeeUsesSeat(employee)) {
+        throw new TeamError('EMPLOYEE_WAKE_DISABLED', `employee ${employee.uid} ${employee.name} does not have autonomous wake or direct-chat dispatch enabled; the PM dispatches their workers`)
       }
       const sessionId = assertString(args.sessionId, 'sessionId', { max: 200 })
       const chat = await this.ledger.readEmployeeChat(employee.uid)
@@ -3612,7 +4202,6 @@ export class TeamStore {
       }
       const running = state.tasks.filter(task => ['active', 'delivering'].includes(task.status))
       const baseReadiness = await this._parallelReadiness(config, state)
-      const worktreeReadiness = await this._worktreeReadiness()
       const iteration = await this._readIterationStateUnsafe(config)
       const versions = await this._listVersionsUnsafe()
       const candidate = this._employeeCandidate(config, state, employee, baseReadiness, (task) => this._versionPendingTaskAllowed(task, state, iteration, versions))
@@ -3632,17 +4221,33 @@ export class TeamStore {
       const roleId = task.steps[task.currentIndex]
       if (!config.roles[roleId]?.assignable) throw new TeamError('ROLE_NOT_ASSIGNABLE', `role ${roleId} cannot execute task steps`)
       await this._assertVersionTaskClaimableUnsafe(config, state, task)
-      let effectiveMax = candidate.effectiveMax
-      const createdWorktree = !task.worktree
-      if (!worktreeReadiness.supported) {
-        throw new TeamError('WORKTREE_UNAVAILABLE', `employee task work requires a git repository worktree: ${worktreeReadiness.reason ?? 'git worktree isolation is unavailable'}`)
+      const repoDefs = this._taskRepoIds(task).map(id => this._resolveRepoId(config, id))
+      const repoDef = repoDefs[0]
+      const worktreeReadiness = await this._worktreeReadiness(repoDef)
+      const worktreeReadinesses = []
+      for (const candidateRepo of repoDefs) {
+        worktreeReadinesses.push({
+          repo: candidateRepo,
+          readiness: candidateRepo.id === repoDef.id ? worktreeReadiness : await this._worktreeReadiness(candidateRepo),
+        })
       }
-      if (createdWorktree && !worktreeReadiness.available) {
-        throw new TeamError('WORKTREE_UNAVAILABLE', `employee task work requires an isolated worktree, but ${worktreeReadiness.reason ?? 'git worktree isolation is unavailable'}`)
+      let effectiveMax = candidate.effectiveMax
+      if (baseReadiness.requested > 1 && repoDefs.some(item => !(item.integrationCommand ?? '').trim())) effectiveMax = 1
+      const createdWorktree = !task.worktree
+      for (const entry of worktreeReadinesses) {
+        if (!entry.readiness.supported) {
+          throw new TeamError('WORKTREE_UNAVAILABLE', `employee task work repository ${entry.repo.id} requires a git repository worktree: ${entry.readiness.reason ?? 'git worktree isolation is unavailable'}`)
+        }
+        if (!this._findTaskWorktree(task, entry.repo.id) && !entry.readiness.available) {
+          throw new TeamError('WORKTREE_UNAVAILABLE', `employee task work repository ${entry.repo.id} requires an isolated worktree, but ${entry.readiness.reason ?? 'git worktree isolation is unavailable'}`)
+        }
       }
       try {
-        await this._ensureTaskWorktree(task, worktreeReadiness)
+        for (const entry of worktreeReadinesses) {
+          await this._ensureTaskWorktree(task, entry.readiness, entry.repo)
+        }
       } catch (error) {
+        if (createdWorktree) await this._discardTaskWorktree(task)
         if (error instanceof TeamError) throw error
         throw new TeamError('WORKTREE_UNAVAILABLE', `cannot start isolated employee work: ${error instanceof Error ? error.message : String(error)}`)
       }
@@ -3671,7 +4276,8 @@ export class TeamStore {
         claimant: 'employee-seat',
         seatSessionId: sessionId,
         worktreePath: task.worktree?.path ?? null,
-        baseCommit: task.worktree?.baseCommit ?? baseReadiness.head ?? null,
+        repoId: repoDef.id,
+        baseCommit: task.worktree?.baseCommit ?? worktreeReadiness.head ?? null,
         model: resolvedModel,
       }
       task.status = 'active'
@@ -3694,6 +4300,9 @@ export class TeamStore {
         claimed_by: 'employee-seat',
         task_id: task.id,
         revision: task.revision,
+        repo_id: repoDef.id,
+        repo_ids: [...repoDefs.map(item => item.id)],
+        repo_path: repoDef.path,
         role: roleId,
         employee_uid: employee.uid,
         employee_name: employee.name,
@@ -3707,6 +4316,12 @@ export class TeamStore {
         instruction,
         worktree_path: task.worktree?.path ?? null,
         worktree_branch: task.worktree?.branch ?? null,
+        worktrees: this._taskWorktrees(task).map(worktree => ({
+          repo_id: worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID,
+          path: worktree.path,
+          branch: worktree.branch,
+          base_commit: worktree.baseCommit ?? null,
+        })),
         base_commit: task.active.baseCommit ?? null,
         parallel: {
           requested: baseReadiness.requested,
@@ -4134,7 +4749,7 @@ export class TeamStore {
       if (outcome === 'done'
         && index === task.steps.length - 1
         && task.worktree
-        && !task.worktree.integratedAt) {
+        && this._taskWorktrees(task).some(worktree => !worktree.integratedAt)) {
         const otherSerial = state.tasks.find(item => item.id !== task.id
           && item.status === 'active'
           && item.active?.kind === 'work'
@@ -4251,7 +4866,7 @@ export class TeamStore {
       let integration = null
       let integrationFailure = null
       let integrationReworkTarget = null
-      if (outcome === 'done' && nextStatus === 'ready_delivery' && task.worktree && !task.worktree.integratedAt) {
+      if (outcome === 'done' && nextStatus === 'ready_delivery' && this._taskWorktrees(task).some(worktree => !worktree.integratedAt)) {
         try {
           integration = await this._integrateTask(config, task)
         } catch (error) {
@@ -4264,28 +4879,36 @@ export class TeamStore {
             code,
             message: error instanceof Error ? error.message : String(error),
             stage: details.stage ?? 'integration',
+            repo_id: details.repo_id ?? task.repo_id ?? DEFAULT_REPO_ID,
             output_path: artifact.path,
             output_bytes: artifact.bytes,
             main_before: details.main_before ?? null,
-            branch: task.worktree.branch,
-            worktree_path: task.worktree.path,
+            branch: details.branch ?? task.worktree?.branch ?? null,
+            worktree_path: details.worktree_path ?? task.worktree?.path ?? null,
           }
           task.integrationFailures = [...(task.integrationFailures ?? []), integrationFailure]
+          for (const worktree of this._taskWorktrees(task)) {
+            delete worktree.integratedAt
+            delete worktree.integratedCommit
+            delete worktree.finalCommit
+          }
+          delete task.integration
           const target = reworkTargetForIntegration(task.steps, index)
           historyEntry.integration_failed = true
           historyEntry.rework_target = target
           integrationReworkTarget = target
           nextIndex = target
           clearResultsFrom(task, target)
-          if (code === 'INTEGRATION_REGRESSION_FAILED' && details.merge_clean && details.main_before) {
+          const syncPath = details.worktree_path ?? task.worktree?.path
+          if (code === 'INTEGRATION_REGRESSION_FAILED' && details.merge_clean && details.main_before && syncPath) {
             try {
               await this._git(['merge', '--no-edit', details.main_before], {
-                cwd: task.worktree.path,
+                cwd: syncPath,
                 label: 'sync main into task branch',
               })
             } catch (syncError) {
               try {
-                await this._git(['merge', '--abort'], { cwd: task.worktree.path, label: 'abort main sync' })
+                await this._git(['merge', '--abort'], { cwd: syncPath, label: 'abort main sync' })
               } catch {
                 // The worker will see the conflicted worktree and the integration feedback.
               }
@@ -4435,24 +5058,31 @@ export class TeamStore {
         risks: '',
       })
       await this._saveState(config, state)
-      let worktreeCleanup = null
+      const worktreeCleanups = []
       let worktreeCleanupChanged = false
-      if (task.worktree?.integratedAt && task.worktree.removedAt && !(await fileExists(task.worktree.path))) {
-        worktreeCleanup = { removed: true, already_removed: true, path: task.worktree.path }
-      } else if (task.worktree?.integratedAt) {
+      for (const worktree of this._taskWorktrees(task)) {
+        if (!worktree.integratedAt) continue
+        const repoId = worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID
+        if (worktree.removedAt && !(await fileExists(worktree.path))) {
+          worktreeCleanups.push({ removed: true, already_removed: true, path: worktree.path, repo_id: repoId })
+          continue
+        }
+        const repoDef = this._resolveRepoId(config, repoId, { allowDisabled: true })
+        const repoRoot = worktree.repoRoot ?? this._repoRoot(repoDef)
         try {
-          await this._git(['worktree', 'remove', task.worktree.path], { label: 'remove delivered task worktree' })
-          task.worktree.removedAt = at
-          delete task.worktree.cleanupError
+          await this._git(['worktree', 'remove', worktree.path], { cwd: repoRoot, label: 'remove delivered task worktree' })
+          worktree.removedAt = at
+          delete worktree.cleanupError
           worktreeCleanupChanged = true
-          worktreeCleanup = { removed: true, path: task.worktree.path }
+          worktreeCleanups.push({ removed: true, path: worktree.path, repo_id: repoId })
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
-          task.worktree.cleanupError = message
+          worktree.cleanupError = message
           worktreeCleanupChanged = true
-          worktreeCleanup = { removed: false, path: task.worktree.path, error: message }
+          worktreeCleanups.push({ removed: false, path: worktree.path, repo_id: repoId, error: message })
         }
       }
+      const worktreeCleanup = worktreeCleanups[0] ?? null
       if (worktreeCleanupChanged) await this._saveState(config, state)
       await this._appendEvent({ event: 'delivered', taskId: task.id, role: 'pm', employeeUid: pmEmployeeUid ?? null, deliveryPath: task.deliveryPath, worktree_cleanup: worktreeCleanup })
       const iterationContext = await this._reconcileIterationUnsafe(config, state)
@@ -4464,8 +5094,11 @@ export class TeamStore {
         delivery_path: task.deliveryPath,
         pm_memory_recorded: pmMemoryRecorded,
         worktree_cleanup: worktreeCleanup,
+        ...(worktreeCleanups.length > 1 ? { worktrees_cleanup: worktreeCleanups } : {}),
         version_id: task.version_id ?? null,
         version_gate: task.version_gate === true,
+        repo_id: task.repo_id ?? DEFAULT_REPO_ID,
+        repo_ids: (task.repo_ids?.length ? [...task.repo_ids] : [task.repo_id ?? DEFAULT_REPO_ID]),
         iteration: iterationContext.summary,
         hint: task.version_id
           ? (task.version_gate
@@ -4544,8 +5177,8 @@ export class TeamStore {
       const employee = this._resolveEmployeeTarget(config, employees, office, args.employee_uid)
       const uid = employee.uid
       const action = args.action
-      if (!['read', 'search', 'append', 'replace'].includes(action)) {
-        throw new TeamError('INVALID_ARGS', 'action must be read, search, append, or replace')
+      if (!['read', 'search', 'append', 'replace', 'forget'].includes(action)) {
+        throw new TeamError('INVALID_ARGS', 'action must be read, search, append, replace, or forget')
       }
       if (action === 'read') {
         const content = await this._readEmployeeMemory(uid)
@@ -4575,6 +5208,40 @@ export class TeamStore {
           max_chars: maxChars,
           max_results: maxResults,
           ...result,
+        }
+      }
+      if (action === 'forget') {
+        const query = assertString(args.query, 'query', { max: 200 })
+        const needle = query.toLowerCase()
+        const before = await this._readEmployeeMemory(uid)
+        const blocks = memoryBlocks(before)
+        const drop = new Set()
+        for (const [index, block] of blocks.entries()) {
+          if (block.type === 'entry') {
+            if (block.lines.join('\n').toLowerCase().includes(needle)) drop.add(index)
+          } else if (/^\s*[-*]\s+/.test(block.lines[0] ?? '') && block.lines.join('\n').toLowerCase().includes(needle)) {
+            drop.add(index)
+          }
+        }
+        if (drop.size === 0) throw new TeamError('MEMORY_NOT_FOUND', `no memory entry matches ${JSON.stringify(query)}`)
+        const next = blocks.filter((_, index) => !drop.has(index)).map(block => block.lines.join('\n')).join('\n')
+        await this.ledger.replaceEmployeeMemory(uid, next, { historyLimit: MEMORY_HISTORY_LIMIT, organized: false })
+        await this._appendEvent({
+          event: 'employee_memory_forgotten',
+          employeeUid: uid,
+          role: null,
+          reason: 'manual',
+          forgotten: drop.size,
+          query,
+          charsBefore: countChars(before),
+          charsAfter: countChars(next),
+        })
+        return {
+          employee_uid: uid,
+          employee_name: employee.name,
+          action: 'forget',
+          removed: drop.size,
+          chars: countChars(next),
         }
       }
       const content = assertString(args.content, 'content', { max: action === 'replace' ? MAX_MEMORY_REPLACE_CHARS : MAX_MEMORY_NOTE_CHARS })
@@ -4656,6 +5323,7 @@ export class TeamStore {
       status: activity.status,
       working: activity.status === 'working',
       wake_enabled: Boolean(employee.wake?.enabled),
+      dispatch_via_chat: employee.dispatch_via_chat === true,
       current_tasks: activity.current_tasks.map((task) => ({
         id: task.id,
         title: task.title,
@@ -5344,11 +6012,24 @@ export class TeamStore {
       if (roles.includes('pm') && wake.enabled) {
         throw new TeamError('EMPLOYEE_WAKE_PM', 'an employee holding the pm role uses the project tick/watch instead of per-employee autonomous wake')
       }
-      if (!enabled) wake = { ...wake, enabled: false }
-      if (wake.enabled) {
+      let dispatchViaChat = existing?.dispatch_via_chat === true
+      if (args.dispatch_via_chat !== undefined) {
+        if (args.dispatch_via_chat !== null && typeof args.dispatch_via_chat !== 'boolean') {
+          throw new TeamError('INVALID_ARGS', 'dispatch_via_chat must be a boolean')
+        }
+        dispatchViaChat = args.dispatch_via_chat === true
+      }
+      if (roles.includes('pm') && dispatchViaChat) {
+        throw new TeamError('EMPLOYEE_WAKE_PM', 'an employee holding the pm role uses the project headquarters session instead of per-employee direct-chat dispatch')
+      }
+      if (!enabled) {
+        wake = { ...wake, enabled: false }
+        dispatchViaChat = false
+      }
+      if (wake.enabled || dispatchViaChat) {
         const chat = existing ? await this.ledger.readEmployeeChat(uid) : null
         if (!chat) {
-          throw new TeamError('EMPLOYEE_CHAT_REQUIRED', `open the direct chat for employee ${uid ?? '(new employee)'} once before enabling autonomous wake`)
+          throw new TeamError('EMPLOYEE_CHAT_REQUIRED', `open the direct chat for employee ${uid ?? '(new employee)'} once before enabling autonomous wake or direct-chat dispatch`)
         }
       }
       if (existing) {
@@ -5359,6 +6040,7 @@ export class TeamStore {
           charter,
           model,
           wake,
+          dispatch_via_chat: dispatchViaChat,
           enabled,
           createdAt: existing.createdAt,
           updatedAt: nowIso(),
@@ -5377,13 +6059,13 @@ export class TeamStore {
           role: null,
           employeeUid: uid,
           actorEmployeeUid: office.pmEmployeeUid ?? null,
-          fields: Object.keys(args).filter(key => ['name', 'roles', 'charter', 'model', 'clear_model', 'wake', 'wake_enabled', 'wake_every_minutes', 'enabled'].includes(key)),
+          fields: Object.keys(args).filter(key => ['name', 'roles', 'charter', 'model', 'clear_model', 'wake', 'wake_enabled', 'wake_every_minutes', 'dispatch_via_chat', 'enabled'].includes(key)),
         })
         return {
           action: 'set',
           employee: this._publicEmployee(updated, config, office),
           primary_pm_uid: primaryPmUid,
-          note: 'The employee change applies to later claims and future workers; already active workers keep their current model and prompt. Memory and chat data are not removed.',
+          note: 'The employee change applies to later claims, future workers, and the employee direct chat (a live chat gets a model selection for its next step; clearing the model restores the current default). Already active task workers keep their current model and prompt. Memory and chat data are not removed.',
         }
       }
       const created = await this.ledger.createEmployee({
@@ -5392,6 +6074,7 @@ export class TeamStore {
         charter,
         model,
         wake,
+        dispatch_via_chat: dispatchViaChat,
         enabled,
       }, {
         memoryContent: (newUid) => this._memoryHeader({ uid: newUid, name, roles }),
@@ -5462,6 +6145,18 @@ export class TeamStore {
         }
         next.lockLeaseMinutes = args.lock_lease_minutes
       }
+      if (args.memory_max_entries !== undefined) {
+        if (!Number.isInteger(args.memory_max_entries) || args.memory_max_entries < 5 || args.memory_max_entries > 200) {
+          throw new TeamError('INVALID_ARGS', 'memory_max_entries must be an integer between 5 and 200')
+        }
+        next.memoryMaxEntries = args.memory_max_entries
+      }
+      if (args.memory_retention_days !== undefined) {
+        if (!Number.isInteger(args.memory_retention_days) || args.memory_retention_days < 0 || args.memory_retention_days > 3650) {
+          throw new TeamError('INVALID_ARGS', 'memory_retention_days must be an integer between 0 and 3650 (0 keeps entries without age expiry)')
+        }
+        next.memoryRetentionDays = args.memory_retention_days
+      }
       if (args.serial_roles !== undefined) {
         if (!Array.isArray(args.serial_roles) || args.serial_roles.some(roleId => typeof roleId !== 'string')) {
           throw new TeamError('INVALID_ARGS', 'serial_roles must be an array of role ids')
@@ -5488,10 +6183,21 @@ export class TeamStore {
         }
         next.roleConcurrency = roleConcurrency
       }
-      if (next.maxParallelWorkers > 1 && !next.integrationCommand.trim()) {
+      const hasRepoIntegration = (Array.isArray(config.repos) ? config.repos : []).some(repo => repo.enabled !== false
+        && (repo.id === DEFAULT_REPO_ID
+          ? (args.integration_command !== undefined ? next.integrationCommand : repo.integrationCommand ?? next.integrationCommand)
+          : repo.integrationCommand)?.trim())
+      if (next.maxParallelWorkers > 1 && !next.integrationCommand.trim() && !hasRepoIntegration) {
         throw new TeamError('INTEGRATION_COMMAND_REQUIRED', 'max_parallel_workers > 1 requires an integration_command so every parallel task is merged and regression-tested serially')
       }
       config.settings = next
+      if (Array.isArray(config.repos)) {
+        config.repos = config.repos.map(repo => repo.id !== DEFAULT_REPO_ID ? repo : {
+          ...repo,
+          ...(args.integration_command !== undefined ? { integrationCommand: next.integrationCommand } : {}),
+          ...(args.integration_timeout_ms !== undefined ? { integrationTimeoutMs: next.integrationTimeoutMs } : {}),
+        })
+      }
       await this._writeJson(this.configFile, config)
       await this._writeBoard(config, state)
       await this._appendEvent({
@@ -5507,6 +6213,8 @@ export class TeamStore {
           maxParallelWorkers: next.maxParallelWorkers,
           integrationCommand: next.integrationCommand,
           integrationTimeoutMs: next.integrationTimeoutMs,
+          memoryMaxEntries: next.memoryMaxEntries,
+          memoryRetentionDays: next.memoryRetentionDays,
           serialRoles: [...next.serialRoles],
           roleConcurrency: { ...next.roleConcurrency },
           lockLeaseMinutes: next.lockLeaseMinutes,
@@ -5534,10 +6242,15 @@ export class TeamStore {
         : assertString(args.task_id, 'task_id', { max: 40 })
       const worktrees = []
       for (const task of state.tasks) {
-        if (!task.worktree) continue
         if (taskId && task.id !== taskId) continue
-        if (args.include_removed !== true && task.worktree.removedAt && !(await fileExists(task.worktree.path))) continue
-        worktrees.push(await this._describeTaskWorktree(task))
+        const repoFilter = args.repo_id === undefined || args.repo_id === null || args.repo_id === ''
+          ? null
+          : this._resolveRepoId(config, args.repo_id, { allowDisabled: true }).id
+        for (const worktree of this._taskWorktrees(task)) {
+          if (repoFilter && (worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID) !== repoFilter) continue
+          if (args.include_removed !== true && worktree.removedAt && !(await fileExists(worktree.path))) continue
+          worktrees.push(await this._describeTaskWorktree(task, worktree))
+        }
       }
       return {
         total: worktrees.length,
@@ -5568,108 +6281,116 @@ export class TeamStore {
       const task = state.tasks.find(item => item.id === taskId)
       if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
       this._assertTaskRevision(task, args.expected_revision)
-      const worktree = task.worktree
-      if (!worktree) throw new TeamError('WORKTREE_NOT_FOUND', `task ${taskId} has no recorded worktree`)
+      const worktrees = this._taskWorktrees(task)
+      if (worktrees.length === 0) throw new TeamError('WORKTREE_NOT_FOUND', `task ${taskId} has no recorded worktree`)
       if (['active', 'delivering'].includes(task.status)) {
         throw new TeamError('WORKTREE_IN_USE', `task ${taskId} is ${task.status}; finish or stop its active work before cleaning its worktree`)
       }
       const at = nowIso()
-      if (!(await fileExists(worktree.path))) {
-        try {
-          await this._git(['worktree', 'prune'], { label: 'git worktree prune' })
-        } catch {
-          // Recording the missing directory is still useful; git can prune a stale registration later.
+      const results = []
+      for (const worktree of worktrees) {
+        const repoId = worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID
+        const repoDef = this._resolveRepoId(config, repoId, { allowDisabled: true })
+        const repoRoot = worktree.repoRoot ?? this._repoRoot(repoDef)
+        const base = {
+          task_id: task.id,
+          repo_id: repoId,
+          worktree_path: worktree.path,
+          worktree_branch: worktree.branch,
+          integrated: Boolean(worktree.integratedAt),
         }
-        if (worktree.removedAt) {
-          return {
+        if (!(await fileExists(worktree.path))) {
+          try {
+            await this._git(['worktree', 'prune'], { cwd: repoRoot, label: 'git worktree prune' })
+          } catch {
+            // Recording the missing directory is still useful; git can prune a stale registration later.
+          }
+          if (worktree.removedAt) {
+            results.push({
+              removed: true,
+              already_removed: true,
+              ...base,
+              directory_existed: false,
+              archived_changes: false,
+              archived_commit: null,
+              discarded_changes: false,
+            })
+            continue
+          }
+          worktree.removedAt = at
+          delete worktree.cleanupError
+          task.updatedAt = at
+          await this._saveState(config, state)
+          await this._appendEvent({ event: 'worktree_cleaned', taskId: task.id, role: 'pm', repoId, branch: worktree.branch, path: worktree.path, directory_existed: false, archived_commit: null })
+          results.push({
             removed: true,
-            already_removed: true,
-            task_id: task.id,
-            task_status: task.status,
-            task_revision: task.revision,
-            worktree_path: worktree.path,
-            worktree_branch: worktree.branch,
+            already_removed: false,
+            ...base,
             directory_existed: false,
             archived_changes: false,
             archived_commit: null,
             discarded_changes: false,
-            integrated: Boolean(worktree.integratedAt),
-          }
+          })
+          continue
+        }
+        const described = await this._describeTaskWorktree(task, worktree)
+        if (described.inspect_error) {
+          throw new TeamError('WORKTREE_INSPECT_FAILED', `cannot safely inspect worktree ${worktree.path} for ${task.id}: ${described.inspect_error}`)
+        }
+        if (described.dirty && !archiveChanges && !discardChanges) {
+          throw new TeamError('WORKTREE_DIRTY', `worktree ${worktree.path} for ${task.id} has uncommitted or untracked changes (${described.changes?.length ?? 'some'} shown); commit/clean them, or pass archive_changes=true to commit a cleanup snapshot to the task branch, or discard_changes=true to delete them`)
+        }
+        let archivedCommit = null
+        if (described.dirty && archiveChanges) {
+          const committed = await this._commitTaskWorktree(task, `superteam: ${task.id} cleanup snapshot`, worktree)
+          if (!committed) throw new TeamError('WORKTREE_DIRTY', `worktree ${worktree.path} for ${task.id} reported changes but nothing could be committed`)
+          archivedCommit = await this._git(['rev-parse', 'HEAD'], { cwd: worktree.path })
+        }
+        try {
+          await this._git(['worktree', 'remove', '--force', worktree.path], { cwd: repoRoot, label: 'remove task worktree' })
+        } catch (error) {
+          throw new TeamError('WORKTREE_CLEANUP_FAILED', `could not remove worktree ${worktree.path} for ${task.id}: ${errorText(error, 1200)}`)
         }
         worktree.removedAt = at
         delete worktree.cleanupError
+        if (archivedCommit) worktree.cleanupCommit = archivedCommit
+        else delete worktree.cleanupCommit
         task.updatedAt = at
         await this._saveState(config, state)
-        await this._appendEvent({ event: 'worktree_cleaned', taskId: task.id, role: 'pm', branch: worktree.branch, path: worktree.path, directory_existed: false, archived_commit: null })
-        return {
+        await this._appendEvent({
+          event: 'worktree_cleaned',
+          taskId: task.id,
+          role: 'pm',
+          repoId,
+          branch: worktree.branch,
+          path: worktree.path,
+          directory_existed: true,
+          dirty_before: described.dirty === true,
+          archived_commit: archivedCommit,
+          discarded_changes: described.dirty === true && discardChanges,
+          integrated: Boolean(worktree.integratedAt),
+        })
+        results.push({
           removed: true,
           already_removed: false,
-          task_id: task.id,
-          task_status: task.status,
-          task_revision: task.revision,
-          worktree_path: worktree.path,
-          worktree_branch: worktree.branch,
-          directory_existed: false,
-          archived_changes: false,
-          archived_commit: null,
-          discarded_changes: false,
+          ...base,
+          directory_existed: true,
+          dirty_before: described.dirty === true,
+          archived_changes: Boolean(archivedCommit),
+          archived_commit: archivedCommit,
+          discarded_changes: described.dirty === true && discardChanges,
           integrated: Boolean(worktree.integratedAt),
-        }
+        })
       }
-      const described = await this._describeTaskWorktree(task)
-      if (described.inspect_error) {
-        throw new TeamError('WORKTREE_INSPECT_FAILED', `cannot safely inspect worktree ${worktree.path} for ${task.id}: ${described.inspect_error}`)
-      }
-      if (described.dirty && !archiveChanges && !discardChanges) {
-        throw new TeamError('WORKTREE_DIRTY', `worktree ${worktree.path} for ${task.id} has uncommitted or untracked changes (${described.changes?.length ?? 'some'} shown); commit/clean them, or pass archive_changes=true to commit a cleanup snapshot to the task branch, or discard_changes=true to delete them`)
-      }
-      let archivedCommit = null
-      if (described.dirty && archiveChanges) {
-        const committed = await this._commitTaskWorktree(task, `superteam: ${task.id} cleanup snapshot`)
-        if (!committed) throw new TeamError('WORKTREE_DIRTY', `worktree ${worktree.path} for ${task.id} reported changes but nothing could be committed`)
-        archivedCommit = await this._git(['rev-parse', 'HEAD'], { cwd: worktree.path })
-      }
-      try {
-        await this._git(['worktree', 'remove', '--force', worktree.path], { label: 'remove task worktree' })
-      } catch (error) {
-        throw new TeamError('WORKTREE_CLEANUP_FAILED', `could not remove worktree ${worktree.path} for ${task.id}: ${errorText(error, 1200)}`)
-      }
-      worktree.removedAt = at
-      delete worktree.cleanupError
-      if (archivedCommit) worktree.cleanupCommit = archivedCommit
-      else delete worktree.cleanupCommit
-      task.updatedAt = at
-      await this._saveState(config, state)
-      await this._appendEvent({
-        event: 'worktree_cleaned',
-        taskId: task.id,
-        role: 'pm',
-        branch: worktree.branch,
-        path: worktree.path,
-        directory_existed: true,
-        dirty_before: described.dirty === true,
-        archived_commit: archivedCommit,
-        discarded_changes: described.dirty === true && discardChanges,
-        integrated: Boolean(worktree.integratedAt),
-      })
+      const primary = results[0]
       return {
-        removed: true,
-        already_removed: false,
-        task_id: task.id,
+        ...primary,
         task_status: task.status,
         task_revision: task.revision,
-        worktree_path: worktree.path,
-        worktree_branch: worktree.branch,
-        directory_existed: true,
-        dirty_before: described.dirty === true,
-        archived_changes: Boolean(archivedCommit),
-        archived_commit: archivedCommit,
-        discarded_changes: described.dirty === true && discardChanges,
-        integrated: Boolean(worktree.integratedAt),
+        ...(results.length > 1 ? { worktrees: results } : {}),
       }
     })
   }
-
   async applyTeamTemplate(args = {}) {
     return this._lock(async () => {
       const { config, state } = await this._initUnsafe()
@@ -5876,6 +6597,8 @@ export class TeamStore {
       co_assignee_roles: [...(task.co_assignee_roles ?? [])],
       version_id: task.version_id ?? null,
       version_gate: task.version_gate === true,
+      repo_id: task.repo_id ?? DEFAULT_REPO_ID,
+      repo_ids: (task.repo_ids?.length ? [...task.repo_ids] : [task.repo_id ?? DEFAULT_REPO_ID]),
       steps: [...task.steps],
       current_index: task.currentIndex,
       current_role: currentRole,
@@ -6628,6 +7351,8 @@ export class TeamStore {
           delivery_path: task.deliveryPath ?? null,
           version_id: task.version_id ?? null,
           version_gate: task.version_gate === true,
+          repo_id: task.repo_id ?? DEFAULT_REPO_ID,
+          repo_ids: (task.repo_ids?.length ? [...task.repo_ids] : [task.repo_id ?? DEFAULT_REPO_ID]),
           reporter_role: task.reporter_role ?? 'pm',
           reporter_employee_uid: task.reporter_employee_uid ?? null,
           assignee_role: task.assignee_role ?? task.steps[task.currentIndex] ?? null,
@@ -6646,6 +7371,7 @@ export class TeamStore {
           closed_by: task.closed_by ?? null,
           custom_fields: { ...(task.custom_fields ?? {}) },
           worktree: task.worktree ? { ...task.worktree } : null,
+          extra_worktrees: (task.extra_worktrees ?? []).map(worktree => ({ ...worktree })),
           integration: task.integration ? { ...task.integration } : null,
           integration_failures: (task.integrationFailures ?? []).slice(-3),
         }
@@ -6685,10 +7411,15 @@ export class TeamStore {
         },
         roles,
         employees: employeesPublic,
+        repos: this._repos(config).map(repo => this._repoPublic(repo, config)),
+        default_repo_id: DEFAULT_REPO_ID,
+        release_repo_id: this._releaseRepoId(config),
         default_steps: [...config.settings.defaultSteps],
         settings: {
           maxFailures: config.settings.maxFailures,
           memoryWarnChars: config.settings.memoryWarnChars,
+          memoryMaxEntries: config.settings.memoryMaxEntries,
+          memoryRetentionDays: config.settings.memoryRetentionDays,
           staleAfterMinutes: config.settings.staleAfterMinutes,
           maxParallelWorkers: config.settings.maxParallelWorkers,
           integrationCommand: config.settings.integrationCommand,
@@ -6853,6 +7584,8 @@ export class TeamStore {
       const role = config.roles[roleId]
       if (!role?.assignable) throw new TeamError('VERSION_GATE_INVALID', `release-gate role ${roleId} is not assignable in the current team`)
     }
+    const gateRepoId = this._releaseRepoId(config)
+    if (!gateRepoId) throw new TeamError('VERSION_GATE_INVALID', `version ${version.id} has no enabled release repository`)
     const taskId = `T${String(state.nextTaskNumber).padStart(4, '0')}`
     state.nextTaskNumber += 1
     const label = version.label || version.id
@@ -6886,6 +7619,7 @@ export class TeamStore {
       deliveryPath: null,
       version_id: version.id,
       version_gate: true,
+      repo_id: gateRepoId,
       reporter_role: 'pm',
       reporter_employee_uid: null,
       assignee_role: steps[0],
@@ -7654,11 +8388,24 @@ export class TeamStore {
       const gateSteps = gate?.steps?.join(' -> ') ?? (version.policy?.gate_steps ?? []).join(' -> ')
       const at = nowIso()
       const releasePath = `versions/${version.id}/release.md`
+      const repoIds = [...new Set(version.ticket_ids
+        .flatMap(ticketId => this._taskRepoIds(state.tasks.find(task => task.id === ticketId)))
+        .concat(gate?.repo_id ?? this._releaseRepoId(config) ?? DEFAULT_REPO_ID))]
+      const repoShas = {}
+      try {
+        for (const repoId of repoIds) {
+          const repoDef = this._resolveRepoId(config, repoId, { allowDisabled: true })
+          repoShas[repoId] = await this._git(['rev-parse', 'HEAD'], { cwd: this._repoRoot(repoDef) })
+        }
+      } catch (error) {
+        throw new TeamError('RELEASE_REPO_UNAVAILABLE', `cannot read repository HEAD for version ${versionId} release: ${error instanceof Error ? error.message : String(error)}`)
+      }
       const lines = [
         `# ${version.id}${version.label ? ` — ${version.label}` : ''} ${version.title}`,
         '',
         `- Released at: ${at}`,
         `- Gate task: ${gate?.id ?? '（未找到）'} (steps: ${gateSteps})`,
+        ...repoIds.map(repoId => `- Repo ${repoId}: ${repoShas[repoId]}`),
         `- Goal: ${config.project.goal || version.objective}`,
         `- Release criteria: ${version.release_criteria}`,
         `- Release window: ${earliest ?? 'immediate'}`,
@@ -7675,9 +8422,10 @@ export class TeamStore {
         path: releasePath,
         gate_task_id: gate?.id ?? null,
         summary: report.slice(0, 2000),
+        repos: repoShas,
       }
       await this._writeVersionUnsafe(version)
-      await this._appendEvent({ event: 'version_released', role: 'pm', versionId, releasePath, gateTaskId: gate?.id ?? null })
+      await this._appendEvent({ event: 'version_released', role: 'pm', versionId, releasePath, gateTaskId: gate?.id ?? null, repos: repoShas })
       const after = await this._reconcileIterationUnsafe(config, state)
       return {
         released: true,
@@ -7685,6 +8433,7 @@ export class TeamStore {
         revision: version.revision,
         release_path: releasePath,
         released_at: at,
+        repos: repoShas,
         version: summarizeVersion(version, { versions: after.versions, tasks: state.tasks, iteration: after.iteration }),
         iteration: after.summary,
         note: 'Send one version release report to the user. The plugin-level released state is not push/deploy; external actions still require explicit user approval.',
@@ -7836,6 +8585,8 @@ export class TeamStore {
       depends_on: [...(task.depends_on ?? [])],
       version_id: task.version_id ?? null,
       version_gate: task.version_gate === true,
+      repo_id: task.repo_id ?? DEFAULT_REPO_ID,
+      repo_ids: (task.repo_ids?.length ? [...task.repo_ids] : [task.repo_id ?? DEFAULT_REPO_ID]),
       reporter_role: task.reporter_role ?? 'pm',
       reporter_employee_uid: task.reporter_employee_uid ?? null,
       reporter_employee_name: task.reporter_employee_uid ? employeeByUid.get(task.reporter_employee_uid)?.name ?? null : null,
@@ -7970,6 +8721,9 @@ export class TeamStore {
       const label = args.label === undefined ? null : assertString(args.label, 'label', { max: 40 })
       const parentId = args.parent_id === undefined || args.parent_id === null || args.parent_id === '' ? null : assertString(args.parent_id, 'parent_id', { max: 40 })
       const versionId = args.version_id === undefined || args.version_id === null || args.version_id === '' ? null : this._assertVersionId(args.version_id)
+      const repoId = args.repo_id === undefined || args.repo_id === null || args.repo_id === ''
+        ? null
+        : this._resolveRepoId(config, args.repo_id, { allowDisabled: true }).id
       const assigneeRole = args.assignee_role === undefined || args.assignee_role === null || args.assignee_role === '' ? null : assertString(args.assignee_role, 'assignee_role', { max: 32 })
       const reporterRole = args.reporter_role === undefined || args.reporter_role === null || args.reporter_role === '' ? null : assertString(args.reporter_role, 'reporter_role', { max: 32 })
       const assigneeEmployee = args.assignee_employee_uid === undefined || args.assignee_employee_uid === null || args.assignee_employee_uid === '' ? null : assertString(args.assignee_employee_uid, 'assignee_employee_uid', { max: 32 })
@@ -7987,6 +8741,7 @@ export class TeamStore {
         if (label && !(task.labels ?? []).includes(label)) return false
         if (parentId && task.parent_id !== parentId) return false
         if (versionId && task.version_id !== versionId) return false
+        if (repoId && !this._taskRepoIds(task).includes(repoId)) return false
         if (assigneeRole && !ticketAssigneeRoles(task).includes(assigneeRole)) return false
         if (reporterRole && (task.reporter_role ?? 'pm') !== reporterRole) return false
         if (assigneeEmployee && task.assignee_employee_uid !== assigneeEmployee) return false

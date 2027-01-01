@@ -9,7 +9,7 @@ import { cloneBuiltinTemplates } from '../src/team-templates.mjs'
 import { readTaskHistory, snapshotLedger } from './storage-helpers.mjs'
 import { initGitRepo } from './git-fixture.mjs'
 
-async function makeHost(t, { preset = 'superteam', presetForSession = null, schedule = null, liveSessions = null, withWorkspaceRegistry = true, subagents = null, sessionQuery = null, sessionProjections = null } = {}) {
+async function makeHost(t, { preset = 'superteam', presetForSession = null, schedule = null, liveSessions = null, withWorkspaceRegistry = true, subagents = null, sessionQuery = null, sessionProjections = null, defaultModel = null, agentStatus = 'idle' } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-host-test-'))
   const templateDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-host-templates-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
@@ -61,6 +61,7 @@ async function makeHost(t, { preset = 'superteam', presetForSession = null, sche
     sessionQuery,
     sessionProjections,
     sessionController,
+    agentDefaultModel: defaultModel ? { currentSelection: () => defaultModel } : undefined,
     agentPresets: { presetForSession: presetForSession ?? (() => preset) },
     sessionTitle: { rename: (session, title) => renamed.push({ session, title }) },
     workspaceRegistry: withWorkspaceRegistry ? workspaceRegistry : undefined,
@@ -79,7 +80,7 @@ async function makeHost(t, { preset = 'superteam', presetForSession = null, sche
     agents: {
       get: (sessionId) => (liveIds && !liveIds.has(sessionId)) ? undefined : ({
         session: { id: sessionId },
-        status: 'idle',
+        status: agentStatus,
         cancel: (cause) => cancelled.push({ sessionId, cause }),
         model: {
           select: (selection) => {
@@ -1226,6 +1227,61 @@ test('Host ensureEmployeeChatStarted applies the role model to an existing worke
   })
 })
 
+test('Host saveEmployee resyncs the live employee direct chat model and clears back to the default', async (t) => {
+  const defaultModel = { provider: 'base-provider', model: 'base-model', reasoningEffort: 'medium' }
+  const host = await makeHost(t, { defaultModel })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-live' })
+  host.selectedModels.length = 0
+
+  const saved = await host.call('saveEmployee', {
+    sessionId: 'session-pm-a',
+    employee_uid: 'E0005',
+    model: { provider: 'doubao-local', model: 'kimi-k3.2-flash', reasoning_effort: 'high' },
+  })
+  assert.equal(saved.ok, true, JSON.stringify(saved.error ?? null))
+  assert.equal(saved.value.chat_model?.applied, true)
+  assert.equal(saved.value.chat_model?.source, 'employee')
+  assert.deepEqual(host.selectedModels.at(-1), {
+    sessionId: 'seat-live',
+    selection: { provider: 'doubao-local', model: 'kimi-k3.2-flash', reasoningEffort: 'high' },
+  })
+
+  host.selectedModels.length = 0
+  const cleared = await host.call('saveEmployee', {
+    sessionId: 'session-pm-a',
+    employee_uid: 'E0005',
+    clear_model: true,
+  })
+  assert.equal(cleared.ok, true, JSON.stringify(cleared.error ?? null))
+  assert.equal(cleared.value.chat_model?.applied, true)
+  assert.equal(cleared.value.chat_model?.source, 'default')
+  assert.deepEqual(host.selectedModels.at(-1), {
+    sessionId: 'seat-live',
+    selection: { provider: 'base-provider', model: 'base-model', reasoningEffort: 'medium' },
+  })
+})
+
+test('Host ensureEmployeeChatStarted still applies the saved model while the direct chat is running', async (t) => {
+  const host = await makeHost(t, {
+    presetForSession: (session) => session.id === 'existing-worker' ? 'superteam-worker' : 'superteam',
+    agentStatus: 'running',
+  })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'existing-worker' })
+  await setTesterModel(host)
+  host.selectedModels.length = 0
+  const ensured = await host.call('ensureEmployeeChatStarted', { sessionId: 'existing-worker' })
+  assert.equal(ensured.ok, true, JSON.stringify(ensured.error ?? null))
+  assert.equal(ensured.value.reason, 'session-running')
+  assert.equal(ensured.value.model.applied, true)
+  assert.deepEqual(host.selectedModels.at(-1)?.selection, {
+    provider: 'doubao-local',
+    model: 'kimi-k3.2-flash',
+    reasoningEffort: 'high',
+  })
+})
+
 test('Host ensureEmployeeChatStarted repairs a direct chat created under the wrong preset', async (t) => {
   const host = await makeHost(t, {
     presetForSession: (session) => {
@@ -1866,6 +1922,20 @@ test('Host employee name/wake settings and forced meeting interrupt an autonomou
   assert.equal(savedEmployee.name, chosenName)
   assert.equal(savedEmployee.wake.enabled, true)
   assert.equal(savedEmployee.wake.every_minutes, 15)
+  const dispatchSaved = await host.call('saveEmployee', {
+    sessionId: 'session-pm-a',
+    employee_uid: 'E0005',
+    dispatch_via_chat: true,
+  })
+  assert.equal(dispatchSaved.ok, true, JSON.stringify(dispatchSaved.error ?? null))
+  assert.equal(dispatchSaved.value.panel.employees.find((employee) => employee.uid === 'E0005').dispatch_via_chat, true)
+  const dispatchCleared = await host.call('saveEmployee', {
+    sessionId: 'session-pm-a',
+    employee_uid: 'E0005',
+    dispatch_via_chat: false,
+  })
+  assert.equal(dispatchCleared.ok, true, JSON.stringify(dispatchCleared.error ?? null))
+  assert.equal(dispatchCleared.value.panel.employees.find((employee) => employee.uid === 'E0005').dispatch_via_chat, false)
   const chat = await host.call('getEmployeeChat', { workspace_id: 'ws-a', employee_uid: 'E0005' })
   assert.equal(chat.value.chat.title, `测试 / 验收 · ${chosenName}`)
 
@@ -2226,6 +2296,45 @@ test('Host version plan RPCs create, edit, activate and cancel only for the prim
   })
   assert.equal(invalid.ok, false)
   assert.equal(invalid.error.code, 'superteam/invalid-args')
+})
+
+test('Host repository RPCs register member repos and tickets carry repo_id', async (t) => {
+  const host = await makeHost(t)
+  await host.store.status({ sessionId: 'session-pm-a' })
+  await fs.mkdir(path.join(host.root, 'design'), { recursive: true })
+  initGitRepo(path.join(host.root, 'design'))
+  const added = await host.call('addRepo', {
+    sessionId: 'session-pm-a',
+    id: 'design',
+    name: 'Design',
+    path: 'design',
+    integration_command: 'node -e "process.exit(0)"',
+  })
+  assert.equal(added.ok, true, JSON.stringify(added.error ?? null))
+  assert.equal(added.value.repo_result.repo.id, 'design')
+  assert.equal(added.value.panel.repos.some(repo => repo.id === 'design'), true)
+  const created = await host.call('createTicket', {
+    sessionId: 'session-pm-a',
+    title: 'Design ticket',
+    objective: 'Design it.',
+    acceptance: 'Done.',
+    repo_id: 'design',
+  })
+  assert.equal(created.ok, true, JSON.stringify(created.error ?? null))
+  assert.equal(created.value.ticket_result.repo_id, 'design')
+  assert.equal(created.value.panel.tasks.find(task => task.id === created.value.ticket_result.task_id).repo_id, 'design')
+  const released = await host.call('setReleaseRepo', { sessionId: 'session-pm-a', repo_id: 'design' })
+  assert.equal(released.ok, true, JSON.stringify(released.error ?? null))
+  assert.equal(released.value.panel.release_repo_id, 'design')
+  const updated = await host.call('updateRepo', { sessionId: 'session-pm-a', repo_id: 'design', name: 'Design repo' })
+  assert.equal(updated.ok, true, JSON.stringify(updated.error ?? null))
+  assert.equal(updated.value.repo_result.repo.name, 'Design repo')
+  const denied = await host.call('addRepo', { sessionId: 'session-pm-b', id: 'bad', path: 'design' })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'superteam/not-primary-pm')
+  const removed = await host.call('removeRepo', { sessionId: 'session-pm-a', repo_id: 'design' })
+  assert.equal(removed.ok, false)
+  assert.equal(removed.error.code, 'superteam/repo-in-use')
 })
 
 test('Host ticket type and manual ticket RPCs enforce primary-PM writes and dynamic types', async (t) => {

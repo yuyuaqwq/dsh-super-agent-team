@@ -285,7 +285,7 @@ test('client role form selects models and reasoning effort from the DSH catalog 
 })
 
 test('client template tab exposes preview, guarded apply and custom template editing', () => {
-  assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'documents', 'mailbox', 'templates', 'watch'\]/)
+  assert.match(source, /const TOP_TAB_IDS = \['overview', 'tasks', 'versions', 'team', 'roles', 'repos', 'tools', 'documents', 'mailbox', 'templates', 'watch'\]/)
   assert.match(source, /tabTemplates:/)
   assert.match(source, /function renderTemplatesTab\(\)/)
   assert.match(source, /function renderTemplatePreview\(\)/)
@@ -734,7 +734,7 @@ test('client unifies scripts and pipelines under one tool library with kind and 
   const TOP_TAB_IDS = source.match(/const TOP_TAB_IDS = (\[[^\]]*\])/)
   assert.ok(TOP_TAB_IDS)
   const tabIds = [...TOP_TAB_IDS[1].matchAll(/'([a-z]+)'/g)].map(match => match[1])
-  assert.deepEqual(tabIds, ['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'documents', 'mailbox', 'templates', 'watch'])
+  assert.deepEqual(tabIds, ['overview', 'tasks', 'versions', 'team', 'roles', 'repos', 'tools', 'documents', 'mailbox', 'templates', 'watch'])
   assert.doesNotMatch(source, /tabPipelines|superteam_pipelines|getPipelineLibrary|savePipelineDraft|publishPipelineDraft|setPipelineGrants/)
 })
 

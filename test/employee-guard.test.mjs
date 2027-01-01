@@ -96,6 +96,24 @@ test('employee guard blocks shell commands and workdirs that expose the team led
   assert.equal(call(worktreeGuard, 'pwsh', { command: 'node ../../ledger.sqlite' }), EMPLOYEE_GUARD_DENIAL)
 })
 
+test('employee guard allows every repository worktree of the same multi-repo task only', async t => {
+  const { root, worktree } = await makeProject(t)
+  const ownExtra = path.join(root, '.super-team', 'worktrees', 'code', 'T0001')
+  const otherExtra = path.join(root, '.super-team', 'worktrees', 'code', 'T0002')
+  await mkdir(path.join(ownExtra, 'src'), { recursive: true })
+  await mkdir(path.join(otherExtra, 'src'), { recursive: true })
+  await writeFile(path.join(ownExtra, 'src', 'feature.js'), 'export {}\n')
+  await writeFile(path.join(otherExtra, 'src', 'feature.js'), 'export {}\n')
+  const guard = guardAt(worktree)
+  assert.equal(call(guard, 'read', { file_path: path.join(ownExtra, 'src', 'feature.js') }), undefined)
+  assert.equal(call(guard, 'write', { file_path: path.join(ownExtra, 'src', 'feature.js') }), undefined)
+  assert.equal(call(guard, 'pwsh', { command: 'npm test', workdir: ownExtra }), undefined)
+  assert.equal(call(guard, 'pwsh', { command: `node ${path.join(ownExtra, 'src', 'feature.js')}` }), undefined)
+  assert.equal(call(guard, 'write', { file_path: path.join(otherExtra, 'src', 'feature.js') }), EMPLOYEE_GUARD_DENIAL)
+  assert.equal(call(guard, 'pwsh', { command: 'npm test', workdir: otherExtra }), EMPLOYEE_GUARD_DENIAL)
+  assert.equal(call(guard, 'pwsh', { command: `node ${path.join(otherExtra, 'src', 'feature.js')}` }), EMPLOYEE_GUARD_DENIAL)
+})
+
 test('employee guard leaves team tools and ordinary files alone', async t => {
   const { root } = await makeProject(t)
   const guard = guardAt(root)

@@ -672,6 +672,29 @@ window.__ModuleLoader__.load({
       tabOverview: '概况',
       tabTeam: '员工',
       tabRoles: '岗位',
+      tabRepos: '仓库',
+      reposTitle: '仓库管理',
+      reposHint: '项目根目录是共享账本区；成员 git 仓库放在项目根目录内。每张工单可属于一个或多个仓库，版本可聚合多个仓库的工单。',
+      reposEmpty: '尚未注册成员仓库。',
+      reposAdd: '添加仓库',
+      reposId: '仓库 ID',
+      reposName: '显示名称',
+      reposPath: '相对路径',
+      reposIntegrationCommand: '集成/回归命令（可选）',
+      reposTimeout: '超时（毫秒）',
+      reposEnabled: '启用',
+      reposMain: '主仓库',
+      reposRelease: '发版仓库',
+      reposSetRelease: '设为发版仓库',
+      reposSave: '保存仓库',
+      reposCancel: '取消',
+      reposEdit: '编辑',
+      reposRemove: '删除',
+      reposRemoveConfirm: '确认删除仓库',
+      reposRequired: '请填写仓库 ID 和相对路径。',
+      reposSaved: '仓库已保存。',
+      reposRemoved: '仓库已删除。',
+      reposReleaseSet: '已设为发版仓库。',
       tabWatch: '值班',
       tabTasks: '工单',
       ticketStatusSummary: '工单状态',
@@ -847,6 +870,9 @@ window.__ModuleLoader__.load({
       ticketCreating: '正在创建工单…',
       ticketCreatedNotice: '工单已创建。',
       ticketCreateRequired: '请填写工单标题、目标和验收标准。',
+      ticketRepo: '所属仓库',
+      ticketRepoHint: '选择主仓库；需要同时改多个仓库时可勾选额外仓库。版本可以聚合多个仓库的工单。',
+      reposAdditional: '同时修改其他仓库',
       ticketTitleLabel: '工单标题',
       ticketTitlePlaceholder: '用一句话写清要做什么',
       ticketCreateObjectivePlaceholder: '要达成什么目标、为什么做',
@@ -1416,7 +1442,10 @@ window.__ModuleLoader__.load({
       roleWakeHelp: '默认关闭。开启前先打开一次该员工直聊；只有轮到这个岗位且有可执行步骤时 Host 才会唤醒，空转不调用模型。模型和权限仍只属于该岗位。',
       roleWakePm: 'PM 由项目值班管理，不使用员工自主唤醒。',
       roleWakeEveryInvalid: '检查间隔必须是 5–1440 的整数分钟。',
-      roleWakeNeedsChat: '开启自主唤醒前，请先打开一次该岗位的直聊窗口，建立岗位席位。',
+      roleWakeNeedsChat: '开启自主唤醒或会话派活前，请先打开一次该员工的直聊窗口，建立员工席位。',
+      roleDispatchViaChat: '派活到员工会话（不走子代理）',
+      roleDispatchHelp: '勾选后，这名员工的待办步骤由 Host 直接发到其直聊席位，由员工在会话里自己领取并完成；PM 不会派出临时子代理。需要先打开一次该员工直聊；与自主唤醒独立，可单独开启。',
+      roleDispatchBadge: '会话派活',
       roleCodenameInUse: '这个代号已被本项目其他岗位使用，请换一个，或留空自动生成。',
       autonomousBadge: '自主唤醒',
       templateLastAssignable: '模板至少需要保留一个可执行岗位。',
@@ -1614,6 +1643,29 @@ window.__ModuleLoader__.load({
       tabOverview: 'Overview',
       tabTeam: 'Employees',
       tabRoles: 'Roles',
+      tabRepos: 'Repositories',
+      reposTitle: 'Repositories',
+      reposHint: 'The project root holds the shared ledger; member git repositories live inside the project root. Each ticket can belong to one or more repositories, and a version can aggregate tickets from several repositories.',
+      reposEmpty: 'No member repositories registered yet.',
+      reposAdd: 'Add repository',
+      reposId: 'Repository ID',
+      reposName: 'Display name',
+      reposPath: 'Relative path',
+      reposIntegrationCommand: 'Integration/regression command (optional)',
+      reposTimeout: 'Timeout (ms)',
+      reposEnabled: 'Enabled',
+      reposMain: 'Main',
+      reposRelease: 'Release repository',
+      reposSetRelease: 'Use as release repository',
+      reposSave: 'Save repository',
+      reposCancel: 'Cancel',
+      reposEdit: 'Edit',
+      reposRemove: 'Remove',
+      reposRemoveConfirm: 'Confirm repository removal',
+      reposRequired: 'Repository ID and relative path are required.',
+      reposSaved: 'Repository saved.',
+      reposRemoved: 'Repository removed.',
+      reposReleaseSet: 'Set as the release repository.',
       tabWatch: 'Watch',
       tabTasks: 'Tickets',
       ticketStatusSummary: 'Ticket status',
@@ -1789,6 +1841,9 @@ window.__ModuleLoader__.load({
       ticketCreating: 'Creating ticket…',
       ticketCreatedNotice: 'Ticket created.',
       ticketCreateRequired: 'Fill in the ticket title, objective, and acceptance criteria.',
+      ticketRepo: 'Repository',
+      ticketRepoHint: 'Pick the primary repository; check additional repositories when the ticket changes several repositories at once. A version can aggregate tickets from several repositories.',
+      reposAdditional: 'Also change other repositories',
       ticketTitleLabel: 'Ticket title',
       ticketTitlePlaceholder: 'Describe the work in one sentence',
       ticketCreateObjectivePlaceholder: 'What should be achieved and why',
@@ -2358,7 +2413,10 @@ window.__ModuleLoader__.load({
       roleWakeHelp: 'Off by default. Open this employee’s direct chat once before enabling. The Host wakes it only when it is this employee’s turn and a step is ready; idle checks do not call the model. Its model and permissions stay scoped to the employee.',
       roleWakePm: 'The PM uses the project watch instead of per-role autonomous wake.',
       roleWakeEveryInvalid: 'Check interval must be a whole number of minutes between 5 and 1440.',
-      roleWakeNeedsChat: 'Open this employee’s direct chat once to create its seat before enabling autonomous wake.',
+      roleWakeNeedsChat: 'Open this employee’s direct chat once to create its seat before enabling autonomous wake or direct-chat dispatch.',
+      roleDispatchViaChat: 'Dispatch to employee chat (no subagent)',
+      roleDispatchHelp: 'When checked, work steps for this employee are sent by the Host directly into its bound direct-chat seat, where the employee claims and completes them; the PM does not spawn a temporary subagent. Open the employee’s direct chat once first. Independent from autonomous wake.',
+      roleDispatchBadge: 'Chat dispatch',
       roleCodenameInUse: 'Another role in this project already uses that codename. Choose another, or leave it blank to generate one.',
       autonomousBadge: 'Autonomous',
       templateLastAssignable: 'A template needs at least one assignable role.',
@@ -3301,7 +3359,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
     function apply(ctx) {
       const fallbackText = (key) => zh[key] ?? en[key] ?? key
-      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'roles', 'tools', 'documents', 'mailbox', 'templates', 'watch']
+      const TOP_TAB_IDS = ['overview', 'tasks', 'versions', 'team', 'roles', 'repos', 'tools', 'documents', 'mailbox', 'templates', 'watch']
       const DETAIL_TAB_IDS = ['overview', 'records', 'memory']
       const TICKET_TONES = ['neutral', 'accent', 'success', 'warn', 'error', 'idle', 'teal', 'violet']
       const TICKET_TYPE_DEFAULT_TONES = { feature: 'success', bug: 'error', task: 'accent', research: 'violet', chore: 'idle', epic: 'warn', incident: 'error' }
@@ -3608,6 +3666,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
       function ticketMetaItems(task, t, ticketFieldDefs = [], ticketTypes = null) {
         const items = []
+        if (task.repo_id) items.push(h('span', { key: 'ticket-repo' }, `${t('ticketRepo')} · ${task.repo_id}`))
         if (task.severity) items.push(h('span', { key: 'ticket-severity' }, `${t('ticketSeverity')} · ${ticketSeverityText(task.severity, t)}`))
         if (Array.isArray(task.labels) && task.labels.length > 0) {
           items.push(h('span', { key: 'ticket-labels' }, `${t('ticketLabels')} · ${task.labels.join(' / ')}`))
@@ -5000,7 +5059,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [versionTicketPickerIds, setVersionTicketPickerIds] = React.useState([])
         const [editing, setEditing] = React.useState(false)
         const [editingEmployeeUid, setEditingEmployeeUid] = React.useState(null)
-      const [form, setForm] = React.useState({ name: '', roles: [], charter: '', inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30, enabled: true })
+      const [form, setForm] = React.useState({ name: '', roles: [], charter: '', inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30, dispatchViaChat: false, enabled: true })
         const [formError, setFormError] = React.useState('')
         const [modelCatalog, setModelCatalog] = React.useState({ value: null, status: 'idle', error: null })
         const [minutes, setMinutes] = React.useState(60)
@@ -5053,10 +5112,16 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [ticketFieldNotice, setTicketFieldNotice] = React.useState('')
         const [ticketFieldError, setTicketFieldError] = React.useState('')
         const [ticketCreating, setTicketCreating] = React.useState(false)
-        const [ticketCreateForm, setTicketCreateForm] = React.useState({ type: 'task', title: '', objective: '', acceptance: '', priority: 'normal', reporter_role: 'pm', steps: [], step_assignees: [], assignee_roles: [] })
+        const [ticketCreateForm, setTicketCreateForm] = React.useState({ type: 'task', repo_id: '', repo_ids: [], title: '', objective: '', acceptance: '', priority: 'normal', reporter_role: 'pm', steps: [], step_assignees: [], assignee_roles: [] })
         const [ticketCreateBusy, setTicketCreateBusy] = React.useState(false)
         const [ticketCreateError, setTicketCreateError] = React.useState('')
         const [ticketCreateNotice, setTicketCreateNotice] = React.useState('')
+        const [repoForm, setRepoForm] = React.useState({ id: '', name: '', path: '', integration_command: '', integration_timeout_ms: 300000, enabled: true })
+        const [repoEditingId, setRepoEditingId] = React.useState(null)
+        const [repoBusy, setRepoBusy] = React.useState(false)
+        const [repoError, setRepoError] = React.useState('')
+        const [repoNotice, setRepoNotice] = React.useState('')
+        const [repoRemoving, setRepoRemoving] = React.useState(null)
         const [ticketTypeForm, setTicketTypeForm] = React.useState({ key: '', label: '', description: '', color: 'teal', steps: [] })
         const [ticketTypeEditingKey, setTicketTypeEditingKey] = React.useState('')
         const [ticketTypeBusy, setTicketTypeBusy] = React.useState(false)
@@ -6099,6 +6164,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             effort: employee.model?.reasoning_effort ?? '',
             wakeEnabled: Boolean(employee.wake?.enabled),
             wakeMinutes: employee.wake?.every_minutes ?? 30,
+            dispatchViaChat: employee.dispatch_via_chat === true,
             enabled: employee.enabled !== false,
           })
         }
@@ -6112,7 +6178,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setNotice('')
           setFormError('')
           setAdoptConfirm(false)
-          setForm({ name: '', roles: [], charter: '', inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30, enabled: true })
+          setForm({ name: '', roles: [], charter: '', inherit: true, provider: '', modelId: '', effort: '', wakeEnabled: false, wakeMinutes: 30, dispatchViaChat: false, enabled: true })
         }
 
         function cancelEditing() {
@@ -6141,6 +6207,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             enabled: Boolean(form.enabled),
             wake_enabled: hasPmRole ? false : Boolean(form.wakeEnabled),
             wake_every_minutes: Number(form.wakeMinutes),
+            dispatch_via_chat: hasPmRole ? false : Boolean(form.dispatchViaChat),
           }
           if (editingEmployeeUid) payload.employee_uid = editingEmployeeUid
           if (form.inherit) {
@@ -6582,6 +6649,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             : (ticketTypeDefinitions[0]?.key ?? 'task')
           setTicketCreateForm({
             type: preferred,
+            repo_id: (data?.repos ?? []).find(repo => repo.enabled !== false && repo.id === (data?.default_repo_id ?? 'main'))?.id
+              ?? (data?.repos ?? []).find(repo => repo.enabled !== false)?.id
+              ?? 'main',
+            repo_ids: [],
             title: '',
             objective: '',
             acceptance: '',
@@ -6646,6 +6717,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               priority: form.priority || 'normal',
               reporter_role: form.reporter_role || 'pm',
             }
+            if (form.repo_id) payload.repo_id = form.repo_id
+            const extraRepos = (form.repo_ids ?? []).filter(id => id !== form.repo_id)
+            if (form.repo_id && extraRepos.length > 0) payload.repo_ids = [form.repo_id, ...extraRepos]
             if (form.steps.length > 0) payload.steps = form.steps
             if (Array.isArray(form.step_assignees) && form.step_assignees.some(Boolean)) {
               payload.step_assignees = form.steps.map((_, index) => form.step_assignees[index] ?? null)
@@ -8034,7 +8108,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 h('span', {}, t('inheritModel'))),
               h('label', { className: 'st-check' },
                 h('input', { type: 'checkbox', checked: Boolean(form.wakeEnabled), disabled: hasPmRole, onChange: (event) => changeField('wakeEnabled', event.target.checked) }),
-                h('span', {}, t('roleWakeEnabled')))),
+                h('span', {}, t('roleWakeEnabled'))),
+              h('label', { className: 'st-check' },
+                h('input', { type: 'checkbox', checked: Boolean(form.dispatchViaChat), disabled: hasPmRole, onChange: (event) => changeField('dispatchViaChat', event.target.checked) }),
+                h('span', {}, t('roleDispatchViaChat')))),
+            h('p', { className: 'st-help' }, t('roleDispatchHelp')),
             h('div', { className: 'st-wake-row' }, wakeRow))
           return h('section', { key: 'employee-form', className: 'st-form-card', 'aria-label': editingEmployeeUid ? t('editEmployeeTitle') : t('newEmployeeTitle') },
             h('div', { className: 'st-form-head' },
@@ -8177,6 +8255,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 h('span', {}, `${activity.open_task_count ?? 0} ${t('openTaskCount')}`),
                 h('span', { className: 'st-role-flag' }, (employee.role_names ?? []).join(' / ') || t('employeeNoRoles')),
                 employee.wake?.enabled ? h(Badge, { tone: 'accent' }, t('autonomousBadge')) : null,
+              employee.dispatch_via_chat ? h(Badge, { tone: 'accent' }, t('roleDispatchBadge')) : null,
                 memoryStat?.needs_compaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null),
               roleStatsLine(employee, t)),
             h('div', { className: 'st-role-model' },
@@ -9102,6 +9181,39 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                     setTicketCreateForm(previous => ({ ...previous, type, steps, step_assignees: steps.map(() => null) }))
                   },
                 }, ...ticketTypeDefinitions.map(type => h('option', { key: type.key, value: type.key }, type.label)))),
+              (data?.repos ?? []).filter(repo => repo.enabled !== false).length > 0
+                ? h('label', { className: 'st-field' },
+                    h('span', { className: 'st-label' }, t('ticketRepo')),
+                    h('select', {
+                      className: 'st-input st-select',
+                      value: form.repo_id || (data?.repos ?? []).find(repo => repo.enabled !== false)?.id || 'main',
+                      disabled: ticketCreateBusy,
+                      onChange: event => setTicketCreateForm(previous => ({
+                        ...previous,
+                        repo_id: event.target.value,
+                        repo_ids: (previous.repo_ids ?? []).filter(id => id !== event.target.value),
+                      })),
+                    }, ...(data?.repos ?? []).filter(repo => repo.enabled !== false).map(repo => h('option', { key: repo.id, value: repo.id }, `${repo.name} (${repo.id})`))),
+                    h('p', { className: 'st-help' }, t('ticketRepoHint')))
+                : null,
+              (data?.repos ?? []).filter(repo => repo.enabled !== false && repo.id !== form.repo_id).length > 0
+                ? h('div', { className: 'st-field st-field--full' },
+                    h('span', { className: 'st-label' }, t('reposAdditional')),
+                    h('div', { className: 'st-check-row' },
+                      ...(data?.repos ?? []).filter(repo => repo.enabled !== false && repo.id !== form.repo_id).map(repo => h('label', { key: repo.id, className: 'st-check' },
+                        h('input', {
+                          type: 'checkbox',
+                          checked: (form.repo_ids ?? []).includes(repo.id),
+                          disabled: ticketCreateBusy,
+                          onChange: event => setTicketCreateForm(previous => ({
+                            ...previous,
+                            repo_ids: event.target.checked
+                              ? [...new Set([...(previous.repo_ids ?? []), repo.id])]
+                              : (previous.repo_ids ?? []).filter(id => id !== repo.id),
+                          })),
+                        }),
+                        h('span', {}, `${repo.name} (${repo.id})`)))))
+                : null,
               h('label', { className: 'st-field' },
                 h('span', { className: 'st-label' }, t('ticketReporter')),
                 h('select', {
@@ -12010,10 +12122,204 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           return children
         }
 
+        function resetRepoForm() {
+          setRepoEditingId(null)
+          setRepoForm({ id: '', name: '', path: '', integration_command: '', integration_timeout_ms: 300000, enabled: true })
+          setRepoRemoving(null)
+        }
+
+        function startEditRepo(repo) {
+          setRepoError('')
+          setRepoNotice('')
+          setRepoEditingId(repo.id)
+          setRepoForm({
+            id: repo.id,
+            name: repo.name ?? '',
+            path: repo.path ?? '',
+            integration_command: repo.integration_command ?? '',
+            integration_timeout_ms: repo.integration_timeout_ms ?? 300000,
+            enabled: repo.enabled !== false,
+          })
+        }
+
+        function beginAddRepo() {
+          setRepoError('')
+          setRepoNotice('')
+          resetRepoForm()
+        }
+
+        async function saveRepoForm() {
+          if (!sessionId || repoBusy) return
+          const id = String(repoEditingId ?? repoForm.id).trim()
+          const repoPath = String(repoForm.path).trim()
+          if (!id || !repoPath) {
+            setRepoError(t('reposRequired'))
+            return
+          }
+          setRepoBusy(true)
+          setRepoError('')
+          setRepoNotice('')
+          try {
+            const payload = {
+              sessionId,
+              name: String(repoForm.name).trim() || id,
+              path: repoPath,
+              integration_command: String(repoForm.integration_command ?? '').trim(),
+              integration_timeout_ms: Number(repoForm.integration_timeout_ms) || 300000,
+              enabled: Boolean(repoForm.enabled),
+            }
+            const result = repoEditingId
+              ? await call('updateRepo', { ...payload, repo_id: repoEditingId })
+              : await call('addRepo', { ...payload, id })
+            if (result?.panel) setData(result.panel)
+            setRepoNotice(t('reposSaved'))
+            resetRepoForm()
+          } catch (err) {
+            setRepoError(err instanceof Error ? err.message : String(err))
+          } finally {
+            setRepoBusy(false)
+          }
+        }
+
+        async function removeRepo(repoId) {
+          if (!sessionId || repoBusy) return
+          setRepoBusy(true)
+          setRepoError('')
+          setRepoNotice('')
+          try {
+            const result = await call('removeRepo', { sessionId, repo_id: repoId })
+            if (result?.panel) setData(result.panel)
+            setRepoNotice(t('reposRemoved'))
+            setRepoRemoving(null)
+          } catch (err) {
+            setRepoError(err instanceof Error ? err.message : String(err))
+          } finally {
+            setRepoBusy(false)
+          }
+        }
+
+        async function setReleaseRepo(repoId) {
+          if (!sessionId || repoBusy) return
+          setRepoBusy(true)
+          setRepoError('')
+          setRepoNotice('')
+          try {
+            const result = await call('setReleaseRepo', { sessionId, repo_id: repoId })
+            if (result?.panel) setData(result.panel)
+            setRepoNotice(t('reposReleaseSet'))
+          } catch (err) {
+            setRepoError(err instanceof Error ? err.message : String(err))
+          } finally {
+            setRepoBusy(false)
+          }
+        }
+
+        function renderRepoForm() {
+          const editing = Boolean(repoEditingId)
+          return h('section', { key: 'repo-form', className: 'st-form-card', 'aria-label': t('reposTitle') },
+            h('h3', { className: 'st-form-title' }, editing ? `${t('reposEdit')} · ${repoEditingId}` : t('reposAdd')),
+            h('div', { className: 'st-form-grid' },
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('reposId')),
+                h('input', {
+                  className: 'st-input',
+                  type: 'text',
+                  value: repoForm.id,
+                  readOnly: editing,
+                  disabled: repoBusy,
+                  placeholder: 'design',
+                  onChange: event => setRepoForm(previous => ({ ...previous, id: event.target.value })),
+                })),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('reposName')),
+                h('input', {
+                  className: 'st-input',
+                  type: 'text',
+                  value: repoForm.name,
+                  disabled: repoBusy,
+                  onChange: event => setRepoForm(previous => ({ ...previous, name: event.target.value })),
+                })),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('reposPath')),
+                h('input', {
+                  className: 'st-input',
+                  type: 'text',
+                  value: repoForm.path,
+                  disabled: repoBusy || repoEditingId === 'main',
+                  placeholder: 'design',
+                  onChange: event => setRepoForm(previous => ({ ...previous, path: event.target.value })),
+                })),
+              h('label', { className: 'st-field' },
+                h('span', { className: 'st-label' }, t('reposTimeout')),
+                h('input', {
+                  className: 'st-input',
+                  type: 'number',
+                  min: 1000,
+                  max: 3600000,
+                  step: 1000,
+                  value: repoForm.integration_timeout_ms,
+                  disabled: repoBusy,
+                  onChange: event => setRepoForm(previous => ({ ...previous, integration_timeout_ms: event.target.value })),
+                })),
+              h('label', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('reposIntegrationCommand')),
+                h('input', {
+                  className: 'st-input',
+                  type: 'text',
+                  value: repoForm.integration_command,
+                  disabled: repoBusy,
+                  onChange: event => setRepoForm(previous => ({ ...previous, integration_command: event.target.value })),
+                })),
+              h('label', { className: 'st-field st-field--inline' },
+                h('span', { className: 'st-label' }, t('reposEnabled')),
+                h('input', {
+                  type: 'checkbox',
+                  checked: Boolean(repoForm.enabled),
+                  disabled: repoBusy || repoEditingId === 'main',
+                  onChange: event => setRepoForm(previous => ({ ...previous, enabled: event.target.checked })),
+                }))),
+            h('div', { className: 'st-form-actions' },
+              h('button', { type: 'button', className: 'st-btn st-btn--primary', disabled: repoBusy, onClick: () => { void saveRepoForm() } }, t('reposSave')),
+              h('button', { type: 'button', className: 'st-btn st-btn--ghost', disabled: repoBusy, onClick: resetRepoForm }, t('reposCancel'))))
+        }
+
+        function renderReposTab() {
+          const repos = data?.repos ?? []
+          const releaseId = data?.release_repo_id ?? data?.default_repo_id ?? 'main'
+          const children = []
+          children.push(h('section', { key: 'repos-head', className: 'st-tool-section' },
+            h('h3', { className: 'st-form-title' }, t('reposTitle')),
+            h('p', { className: 'st-muted' }, t('reposHint')),
+            repoError ? h('p', { className: 'st-gate-error', role: 'alert' }, repoError) : null,
+            repoNotice ? h('p', { className: 'st-muted' }, repoNotice) : null))
+          if (repos.length === 0) children.push(h('p', { key: 'repos-empty', className: 'st-muted' }, t('reposEmpty')))
+          for (const repo of repos) {
+            const release = repo.id === releaseId
+            children.push(h('section', { key: `repo-${repo.id}`, className: 'st-form-card' },
+              h('div', { className: 'st-check-row' },
+                h('strong', {}, `${repo.name} (${repo.id})`),
+                repo.is_main ? h(Badge, { tone: 'neutral' }, t('reposMain')) : null,
+                release ? h(Badge, { tone: 'accent' }, t('reposRelease')) : null,
+                h('span', { className: 'st-mono' }, repo.path)),
+              repo.integration_command ? h('p', { className: 'st-muted' }, `${t('reposIntegrationCommand')}: ${repo.integration_command}`) : null,
+              canWrite ? h('div', { className: 'st-form-actions' },
+                h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: repoBusy, onClick: () => startEditRepo(repo) }, t('reposEdit')),
+                !release ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: repoBusy, onClick: () => { void setReleaseRepo(repo.id) } }, t('reposSetRelease')) : null,
+                !repo.is_main ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: repoBusy, onClick: () => setRepoRemoving(repo.id) }, t('reposRemove')) : null) : null,
+              repoRemoving === repo.id ? h('div', { className: 'st-form-actions' },
+                h('span', { className: 'st-muted' }, t('reposRemoveConfirm')),
+                h('button', { type: 'button', className: 'st-btn st-btn--danger st-btn--sm', disabled: repoBusy, onClick: () => { void removeRepo(repo.id) } }, t('reposRemove')),
+                h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: repoBusy, onClick: () => setRepoRemoving(null) }, t('reposCancel'))) : null))
+          }
+          if (canWrite) children.push(renderRepoForm())
+          return children
+        }
+
         function renderMainTabContent(tabId) {
           if (tabId === 'overview') return renderOverview()
           if (tabId === 'team') return renderTeam()
           if (tabId === 'roles') return renderRoles()
+          if (tabId === 'repos') return renderReposTab()
           if (tabId === 'tools') return renderTools()
           if (tabId === 'documents') return renderDocuments()
           if (tabId === 'mailbox') return renderMailbox()
@@ -12219,6 +12525,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             data?.iteration?.state === 'active' ? 'success' : data?.iteration?.state === 'paused' ? 'warn' : null],
           ['team', t('tabTeam'), (data?.employees ?? []).length, null],
           ['roles', t('tabRoles'), (data?.roles ?? []).length, null],
+          ['repos', t('tabRepos'), (data?.repos ?? []).length, null],
           ['tools', t('tabTools'), toolLibrary ? (toolLibrary.tools ?? []).length : (tabCounts?.tools ?? null), (toolLibrary?.drafts ?? []).length > 0 ? 'warn' : null],
           ['documents', t('tabDocuments'), documentLibrary ? (documentLibrary.documents ?? []).length : (tabCounts?.documents ?? null), null],
           ['mailbox', t('tabMailbox'), mailboxView?.totals?.total ?? tabCounts?.mail ?? null, null],
@@ -13402,6 +13709,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 h('span', {}, `${employeeActivity.open_task_count ?? 0} ${t('openTaskCount')}`),
                 h('span', { className: 'st-role-flag' }, (employee.role_names ?? []).join(' / ') || t('employeeNoRoles')),
                 employee.wake?.enabled ? h(Badge, { tone: 'accent' }, t('autonomousBadge')) : null,
+              employee.dispatch_via_chat ? h(Badge, { tone: 'accent' }, t('roleDispatchBadge')) : null,
                 memoryStat?.needs_compaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null),
               roleStatsLine(employee, t)),
             h('div', { className: 'st-role-model' },

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { TeamError } from './team-errors.mjs'
 
-export const LEDGER_SCHEMA_VERSION = 7
+export const LEDGER_SCHEMA_VERSION = 8
 const DATA_VERSIONS = new Map()
 
 export function ledgerDataVersion(root) {
@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS employees (
   model TEXT,
   wake_enabled INTEGER NOT NULL DEFAULT 0,
   wake_every_minutes INTEGER NOT NULL DEFAULT 30,
+  dispatch_via_chat INTEGER NOT NULL DEFAULT 0,
   enabled INTEGER NOT NULL DEFAULT 1,
   created_at TEXT,
   updated_at TEXT
@@ -261,6 +262,7 @@ function employeeFromRow(row, roles = []) {
       enabled: Boolean(row.wake_enabled),
       every_minutes: row.wake_every_minutes ?? 30,
     },
+    dispatch_via_chat: Boolean(row.dispatch_via_chat),
     enabled: Boolean(row.enabled),
     createdAt: row.created_at ?? null,
     updatedAt: row.updated_at ?? null,
@@ -466,6 +468,10 @@ export class SqliteLedger {
         }
       }
       db.exec(SCHEMA)
+      const employeeColumns = db.prepare('PRAGMA table_info(employees)').all().map(row => row.name)
+      if (employeeColumns.length > 0 && !employeeColumns.includes('dispatch_via_chat')) {
+        db.exec('ALTER TABLE employees ADD COLUMN dispatch_via_chat INTEGER NOT NULL DEFAULT 0')
+      }
       db.exec('DROP TABLE IF EXISTS employee_inbox')
       db.prepare("INSERT INTO ledger_meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
         .run(String(LEDGER_SCHEMA_VERSION))
@@ -545,8 +551,19 @@ export class SqliteLedger {
       }
       const uid = `E${String(nextNumber).padStart(4, '0')}`
       const at = input.createdAt ?? new Date().toISOString()
-      db.prepare('INSERT INTO employees (uid, name, name_key, charter, model, wake_enabled, wake_every_minutes, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(uid, input.name, key, input.charter, input.model ? JSON.stringify(input.model) : null, input.wake?.enabled ? 1 : 0, input.wake?.every_minutes ?? 30, input.enabled === false ? 0 : 1, at, input.updatedAt ?? at)
+      writeLedgerRow(db, 'employees', {
+        uid,
+        name: input.name,
+        name_key: key,
+        charter: input.charter,
+        model: input.model ? JSON.stringify(input.model) : null,
+        wake_enabled: input.wake?.enabled ? 1 : 0,
+        wake_every_minutes: input.wake?.every_minutes ?? 30,
+        dispatch_via_chat: input.dispatch_via_chat === true ? 1 : 0,
+        enabled: input.enabled === false ? 0 : 1,
+        created_at: at,
+        updated_at: input.updatedAt ?? at,
+      }, { insertOnly: true })
       const insertRole = db.prepare('INSERT INTO employee_roles (uid, role_id) VALUES (?, ?)')
       for (const roleId of input.roles ?? []) insertRole.run(uid, roleId)
       const initialMemory = typeof memoryContent === 'function' ? memoryContent(uid) : memoryContent
@@ -567,8 +584,18 @@ export class SqliteLedger {
       const key = employeeNameKey(employee.name)
       const conflict = db.prepare('SELECT uid FROM employees WHERE name_key = ? AND uid <> ?').get(key, employee.uid)
       if (conflict) throw new TeamError('EMPLOYEE_NAME_IN_USE', `employee name ${JSON.stringify(employee.name)} is already used by ${conflict.uid}`)
-      db.prepare('UPDATE employees SET name = ?, name_key = ?, charter = ?, model = ?, wake_enabled = ?, wake_every_minutes = ?, enabled = ?, updated_at = ? WHERE uid = ?')
-        .run(employee.name, key, employee.charter, employee.model ? JSON.stringify(employee.model) : null, employee.wake?.enabled ? 1 : 0, employee.wake?.every_minutes ?? 30, employee.enabled === false ? 0 : 1, employee.updatedAt ?? new Date().toISOString(), employee.uid)
+      writeLedgerRow(db, 'employees', {
+        uid: employee.uid,
+        name: employee.name,
+        name_key: key,
+        charter: employee.charter,
+        model: employee.model ? JSON.stringify(employee.model) : null,
+        wake_enabled: employee.wake?.enabled ? 1 : 0,
+        wake_every_minutes: employee.wake?.every_minutes ?? 30,
+        dispatch_via_chat: employee.dispatch_via_chat === true ? 1 : 0,
+        enabled: employee.enabled === false ? 0 : 1,
+        updated_at: employee.updatedAt ?? new Date().toISOString(),
+      }, { keyColumns: ['uid'] })
       db.prepare('DELETE FROM employee_roles WHERE uid = ?').run(employee.uid)
       const insertRole = db.prepare('INSERT INTO employee_roles (uid, role_id) VALUES (?, ?)')
       for (const roleId of employee.roles ?? []) insertRole.run(employee.uid, roleId)

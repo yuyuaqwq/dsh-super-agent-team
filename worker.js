@@ -4,6 +4,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createEmployeeGuard } from './src/employee-guard.mjs'
+import { applyEmployeeChatModel } from './src/employee-chat-model.mjs'
 
 export const name = 'superteam-employee-chat'
 export const inject = ['tools', 'workingDirectory']
@@ -73,6 +74,17 @@ export function apply(ctx) {
     if (!session) return
     if (session.header?.agentPreset !== 'superteam-worker') return
     setAgentSandboxMode(agent, isTaskWorktreeCwd(getAgentCwd(agent)) ? 'workspace-write' : 'read-only')
+    void (async () => {
+      try {
+        const root = await resolveProjectRoot(ctx, agent)
+        const store = new TeamStore(root)
+        const binding = await store.getEmployeeChatBySession({ sessionId: session.id ?? agent.id })
+        if (!binding?.employee_uid) return
+        await applyEmployeeChatModel(ctx, agent, store, binding.employee_uid)
+      } catch {
+        // Model sync is retried by ensureEmployeeChatStarted / saveEmployee.
+      }
+    })()
   })
 
   const chatTool = {
@@ -242,6 +254,8 @@ export function apply(ctx) {
       priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'Optional priority; defaults to normal.' },
       severity: { type: 'string', enum: ['blocker', 'critical', 'major', 'minor', 'trivial'], description: 'Optional severity, mainly for bugs.' },
       labels: { type: 'array', items: { type: 'string' }, description: 'Optional labels.' },
+      repo_id: { type: 'string', description: 'Optional repository id from superteam_repos; defaults to the main repository.' },
+      repo_ids: { type: 'array', items: { type: 'string' }, description: 'Optional repository ids for a ticket touching multiple repositories (max 8).' },
     }, ['type', 'title', 'objective', 'acceptance']),
     output: toolOutput(),
     async execute(args, exec) {
@@ -266,6 +280,8 @@ export function apply(ctx) {
           priority: input.priority,
           severity: input.severity,
           labels: input.labels,
+          repo_id: input.repo_id,
+          repo_ids: input.repo_ids,
         })
       } catch (error) {
         if (error instanceof TeamError) throw new Error(error.message)
