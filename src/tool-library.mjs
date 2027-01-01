@@ -5,7 +5,10 @@ import path from 'node:path'
 import { TeamError } from './team-errors.mjs'
 
 export const TOOL_ID_RE = /^[a-z][a-z0-9_-]{0,47}$/
+export const TOOL_KINDS = ['script', 'pipeline']
 export const TOOL_RISKS = ['read', 'write']
+export const MAX_PIPELINE_STEPS = 8
+export const MAX_PIPELINE_STEPS_CHARS = 65536
 export const DEFAULT_TOOL_TIMEOUT_MS = 30000
 export const MIN_TOOL_TIMEOUT_MS = 1000
 export const MAX_TOOL_TIMEOUT_MS = 300000
@@ -184,13 +187,43 @@ function boundedString(value, field, max, { required = true } = {}) {
   return normalized
 }
 
+export function normalizeToolSteps(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new TeamError('TOOL_INVALID', 'steps must be a non-empty array')
+  }
+  if (raw.length > MAX_PIPELINE_STEPS) {
+    throw new TeamError('TOOL_INVALID', `a pipeline may contain at most ${MAX_PIPELINE_STEPS} steps`)
+  }
+  const steps = raw.map((step, index) => {
+    if (!isPlainObject(step)) throw new TeamError('TOOL_INVALID', `steps[${index}] must be an object`)
+    const toolId = typeof step.tool_id === 'string' ? step.tool_id.trim() : ''
+    if (!TOOL_ID_RE.test(toolId)) throw new TeamError('TOOL_INVALID', `steps[${index}].tool_id is invalid`)
+    const input = step.input === undefined ? {} : step.input
+    if (!isPlainObject(input)) throw new TeamError('TOOL_INVALID', `steps[${index}].input must be an object`)
+    return { tool_id: toolId, input }
+  })
+  const text = JSON.stringify(steps)
+  if (text.length > MAX_PIPELINE_STEPS_CHARS) {
+    throw new TeamError('TOOL_INVALID', `steps are too large; keep the serialized steps under ${MAX_PIPELINE_STEPS_CHARS} characters`)
+  }
+  return steps
+}
+
 export function normalizeToolMetadata(raw = {}) {
   const toolId = typeof raw.tool_id === 'string' ? raw.tool_id.trim() : ''
   if (!TOOL_ID_RE.test(toolId)) {
     throw new TeamError('TOOL_INVALID', 'tool_id must match ^[a-z][a-z0-9_-]{0,47}$ (lowercase letters, digits, underscore, hyphen)')
   }
+  const kind = raw.kind === undefined ? 'script' : (typeof raw.kind === 'string' ? raw.kind.trim() : '')
+  if (!TOOL_KINDS.includes(kind)) {
+    throw new TeamError('TOOL_INVALID', `kind must be one of: ${TOOL_KINDS.join(', ')}`)
+  }
   const name = boundedString(raw.name, 'name', MAX_TOOL_NAME_CHARS)
   const description = boundedString(raw.description, 'description', MAX_TOOL_DESCRIPTION_CHARS)
+  const inputSchema = normalizeToolInputSchema(raw.input_schema)
+  if (kind === 'pipeline') {
+    return { tool_id: toolId, kind, name, description, input_schema: inputSchema, steps: normalizeToolSteps(raw.steps) }
+  }
   const risk = typeof raw.risk === 'string' ? raw.risk.trim() : ''
   if (!TOOL_RISKS.includes(risk)) {
     throw new TeamError('TOOL_INVALID', `risk must be one of: ${TOOL_RISKS.join(', ')}`)
@@ -201,8 +234,83 @@ export function normalizeToolMetadata(raw = {}) {
   if (!Number.isInteger(timeoutMs) || timeoutMs < MIN_TOOL_TIMEOUT_MS || timeoutMs > MAX_TOOL_TIMEOUT_MS) {
     throw new TeamError('TOOL_INVALID', `timeout_ms must be an integer between ${MIN_TOOL_TIMEOUT_MS} and ${MAX_TOOL_TIMEOUT_MS}`)
   }
-  const inputSchema = normalizeToolInputSchema(raw.input_schema)
-  return { tool_id: toolId, name, description, risk, timeout_ms: timeoutMs, input_schema: inputSchema }
+  return { tool_id: toolId, kind, name, description, risk, timeout_ms: timeoutMs, input_schema: inputSchema }
+}
+
+const RESERVED_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
+const PLACEHOLDER_RE = /\{\{\s*([A-Za-z0-9_.[\]]+)\s*\}\}/g
+
+function tokenizePath(expression) {
+  const tokens = []
+  let current = ''
+  let index = 0
+  while (index < expression.length) {
+    const char = expression[index]
+    if (char === '.') {
+      if (current) tokens.push(current)
+      current = ''
+      index += 1
+      continue
+    }
+    if (char === '[') {
+      if (current) tokens.push(current)
+      current = ''
+      const close = expression.indexOf(']', index)
+      if (close < 0) throw new TeamError('PIPELINE_MAPPING_INVALID', `unterminated bracket in mapping ${expression}`)
+      const raw = expression.slice(index + 1, close)
+      if (!/^\d+$/.test(raw)) throw new TeamError('PIPELINE_MAPPING_INVALID', `only numeric indexes are supported in mapping ${expression}`)
+      tokens.push(Number(raw))
+      index = close + 1
+      continue
+    }
+    current += char
+    index += 1
+  }
+  if (current) tokens.push(current)
+  if (tokens.length === 0) throw new TeamError('PIPELINE_MAPPING_INVALID', 'empty mapping path')
+  for (const token of tokens) {
+    if (typeof token === 'string' && RESERVED_KEYS.has(token)) {
+      throw new TeamError('PIPELINE_MAPPING_INVALID', `mapping path cannot contain ${token}`)
+    }
+  }
+  return tokens
+}
+
+function pathValue(context, expression) {
+  const tokens = tokenizePath(expression)
+  let current = context
+  for (const token of tokens) {
+    if (current === null || current === undefined || typeof current !== 'object' || !Object.hasOwn(current, token)) {
+      throw new TeamError('PIPELINE_MAPPING_INVALID', `mapping ${expression} has no value`)
+    }
+    current = current[token]
+  }
+  return current
+}
+
+export function resolvePipelineTemplate(value, context) {
+  if (typeof value === 'string') {
+    const matches = [...value.matchAll(PLACEHOLDER_RE)]
+    if (matches.length === 0) return value
+    if (matches.length === 1 && value.trim() === matches[0][0]) {
+      return pathValue(context, matches[0][1])
+    }
+    return value.replace(PLACEHOLDER_RE, (_token, expression) => {
+      const found = pathValue(context, expression)
+      if (typeof found === 'string') return found
+      return JSON.stringify(found)
+    })
+  }
+  if (Array.isArray(value)) return value.map(item => resolvePipelineTemplate(item, context))
+  if (isPlainObject(value)) {
+    const result = {}
+    for (const [key, item] of Object.entries(value)) {
+      if (RESERVED_KEYS.has(key)) throw new TeamError('PIPELINE_MAPPING_INVALID', `mapping cannot contain ${key}`)
+      result[key] = resolvePipelineTemplate(item, context)
+    }
+    return result
+  }
+  return value
 }
 
 export function normalizeToolSource(raw) {

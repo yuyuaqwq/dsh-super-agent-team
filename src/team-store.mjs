@@ -13,14 +13,10 @@ import {
   normalizeToolMetadata,
   normalizeToolSource,
   parseToolOutput,
+  resolvePipelineTemplate,
   runToolScript,
   validateToolInput,
 } from './tool-library.mjs'
-import {
-  normalizePipelineMetadata,
-  resolvePipelineTemplate,
-  validatePipelineInput,
-} from './pipeline-library.mjs'
 import {
   MAX_TICKET_TYPES,
   TICKET_TYPE_KEY_RE,
@@ -61,6 +57,7 @@ export const STATE_SCHEMA_VERSION = 2
 export const TASK_SCHEMA_VERSION = 3
 export const ITERATION_SCHEMA_VERSION = 1
 export const DEFAULT_STEPS = ['planner', 'developer', 'tester', 'auditor']
+const MAX_TOOL_DEPTH = 5
 
 const ROLE_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/
 const PRIORITY_RANK = { high: 0, normal: 1, low: 2 }
@@ -1023,7 +1020,7 @@ function taskHandoff(config, task, memoryText = '', employee = null) {
   return sections.join('\n')
 }
 
-function workPacket(config, task, root, memoryText, handoffPath, employee = null, toolLines = [], pipelineLines = []) {
+function workPacket(config, task, root, memoryText, handoffPath, employee = null, toolLines = []) {
   const roleId = task.steps[task.currentIndex]
   const role = config.roles[roleId]
   const feedback = task.feedback.slice(-3).reverse()
@@ -1091,25 +1088,13 @@ function workPacket(config, task, root, memoryText, handoffPath, employee = null
     ...(Array.isArray(toolLines) && toolLines.length > 0
       ? [
           '## Available shared tools (granted to this employee)',
-          'Before implementing deterministic or repeatable work yourself, call superteam_tools(action="list") and then action="describe" for a matching tool. Use action="call" with a JSON input object; a PM-dispatched task worker must pass claim_token equal to the Task token at the end of this packet. If a matching tool is available but you choose not to use it, state why in SUMMARY. If you use one, include its run_id in EVIDENCE.',
+          'Tools include kind=script (one script) and kind=pipeline (ordered composition of tools; a pipeline step may call a script or another pipeline). Before implementing deterministic or repeatable work yourself, call superteam_tools(action="list") and then action="describe" for a matching tool. Use action="call" with a JSON input object; a PM-dispatched task worker must pass claim_token equal to the Task token at the end of this packet. If a matching tool is available but you choose not to use it, state why in SUMMARY. If you use one, include its run_id (and for pipelines, the step tool run_ids) in EVIDENCE.',
           ...toolLines,
           '',
         ]
       : [
           '## Available shared tools',
           'No published shared tools are currently granted to this employee. Do not pretend to have access. If this step contains a deterministic repeatable operation, mention the need in SUMMARY or submit a draft with superteam_tools(action="propose") for user review.',
-          '',
-        ]),
-    ...(Array.isArray(pipelineLines) && pipelineLines.length > 0
-      ? [
-          '## Available shared pipelines (granted to this employee)',
-          'When a task needs several deterministic steps, check the granted pipelines below before writing scripts or orchestrating tools by hand. Call superteam_pipelines(action="list"), then action="describe" for the input schema and step templates, then action="call" with a JSON input object; a PM-dispatched task worker must pass claim_token equal to the Task token at the end of this packet. Use a matching pipeline by default; if you choose not to use one, state why in SUMMARY. Include the pipeline run_id and its step tool run_ids in EVIDENCE.',
-          ...pipelineLines,
-          '',
-        ]
-      : [
-          '## Available shared pipelines',
-          'No published shared pipelines are currently granted to this employee. Do not pretend to have access. If this step needs a repeatable multi-step sequence, mention it in SUMMARY or submit a draft with superteam_pipelines(action="propose") for user review.',
           '',
         ]),
     '## Objective',
@@ -1679,7 +1664,11 @@ export class TeamStore {
       const active = versions.find(tool => tool.status === 'published') ?? null
       if (!active) continue
       const description = active.description.length > 320 ? `${active.description.slice(0, 317)}...` : active.description
-      lines.push(`- ${active.tool_id} (${active.name}; risk=${active.risk}; v${active.version}): ${description}`)
+      if (active.kind === 'pipeline') {
+        lines.push(`- ${active.tool_id} (${active.name}; kind=pipeline; risk=${active.risk}; v${active.version}; steps: ${active.steps.map(step => step.tool_id).join(' → ')}; depth=${active.depth}): ${description}`)
+      } else {
+        lines.push(`- ${active.tool_id} (${active.name}; kind=script; risk=${active.risk}; v${active.version}): ${description}`)
+      }
       if (lines.length >= 12) break
     }
     return lines
@@ -1695,8 +1684,7 @@ export class TeamStore {
     const handoffPath = path.join(this.dir, 'handoffs', task.id, `${stem}.context.md`)
     const promptPath = path.join(this.dir, 'handoffs', task.id, `${stem}.prompt.md`)
     const toolLines = await this._grantedToolLinesForEmployeeUnsafe(employee.uid)
-    const pipelineLines = await this._grantedPipelineLinesForEmployeeUnsafe(employee.uid)
-    let instruction = workPacket(config, task, this.root, memoryForPacket, handoffPath, employee, toolLines, pipelineLines)
+    let instruction = workPacket(config, task, this.root, memoryForPacket, handoffPath, employee, toolLines)
     if (task.worktree) {
       instruction += [
         '',
@@ -7819,27 +7807,72 @@ export class TeamStore {
       }
       text = await fs.readFile(resolved, 'utf8')
     } else {
-      throw new TeamError('TOOL_SOURCE_INVALID', 'source or entry_path is required')
+      throw new TeamError('TOOL_SOURCE_INVALID', 'source or entry_path is required for a script tool')
     }
     return normalizeToolSource(String(text).replace(/^\uFEFF/, ''))
   }
 
-  _teamToolDraftToolRow(metadata, source, { version, createdAt, proposedByUid, proposedByName, updatedAt }) {
-    return {
+  async _resolveToolStepsUnsafe(steps) {
+    const byTool = new Map()
+    for (const tool of await this.ledger.listToolVersions()) {
+      const list = byTool.get(tool.tool_id) ?? []
+      list.push(tool)
+      byTool.set(tool.tool_id, list)
+    }
+    const resolved = []
+    let risk = 'read'
+    let depth = 1
+    for (let index = 0; index < steps.length; index += 1) {
+      const step = steps[index]
+      const versions = byTool.get(step.tool_id) ?? []
+      if (versions.length === 0) throw new TeamError('TOOL_NOT_FOUND', `pipeline step ${index + 1} references unknown tool ${step.tool_id}`)
+      const active = versions.find(tool => tool.status === 'published' || tool.status === 'disabled') ?? null
+      if (!active) throw new TeamError('TOOL_NOT_PUBLISHED', `pipeline step ${index + 1} references unpublished tool ${step.tool_id}`)
+      if (active.status === 'disabled') throw new TeamError('TOOL_DISABLED', `pipeline step ${index + 1} references disabled tool ${step.tool_id}`)
+      const nextDepth = Math.max(depth, (active.depth ?? 1) + 1)
+      if (nextDepth > MAX_TOOL_DEPTH) {
+        throw new TeamError('TOOL_DEPTH_EXCEEDED', `pipeline nesting would reach ${nextDepth} levels; the maximum is ${MAX_TOOL_DEPTH}`)
+      }
+      depth = nextDepth
+      if (active.risk === 'write') risk = 'write'
+      resolved.push({ tool_id: active.tool_id, version: active.version, input: step.input ?? {} })
+    }
+    return { steps: resolved, risk, depth }
+  }
+
+  _buildToolDraftRow({ metadata, source = null, resolved = null, version, createdAt, proposedByUid, proposedByName, updatedAt }) {
+    const base = {
       tool_id: metadata.tool_id,
       version,
+      kind: metadata.kind,
       name: metadata.name,
       description: metadata.description,
       input_schema: JSON.stringify(metadata.input_schema),
-      risk: metadata.risk,
-      timeout_ms: metadata.timeout_ms,
-      source,
-      source_sha256: sha256Text(source),
       status: 'draft',
       proposed_by_uid: proposedByUid,
       proposed_by_name: proposedByName,
       created_at: createdAt,
       updated_at: updatedAt,
+    }
+    if (metadata.kind === 'script') {
+      return {
+        ...base,
+        risk: metadata.risk,
+        timeout_ms: metadata.timeout_ms,
+        source,
+        source_sha256: sha256Text(source),
+        steps: '[]',
+        depth: 1,
+      }
+    }
+    return {
+      ...base,
+      risk: resolved.risk,
+      timeout_ms: null,
+      source: null,
+      source_sha256: null,
+      steps: JSON.stringify(resolved.steps),
+      depth: resolved.depth,
     }
   }
 
@@ -7860,22 +7893,24 @@ export class TeamStore {
       const available = []
       for (const [toolId, versions] of byTool) {
         if (!grantedIds.has(toolId)) continue
-        const active = versions.find(item => item.status === 'published')
+        const active = versions.find(item => item.status === 'published') ?? null
         if (!active) continue
         available.push({
           tool_id: active.tool_id,
           version: active.version,
+          kind: active.kind,
           name: active.name,
           description: active.description.length > 240 ? `${active.description.slice(0, 237)}...` : active.description,
           risk: active.risk,
+          ...(active.kind === 'pipeline' ? { steps: active.steps.map(step => step.tool_id), depth: active.depth } : {}),
         })
       }
       return {
         caller: { employee_uid: caller.employee.uid, employee_name: caller.employee.name, caller_kind: caller.kind },
         tools: available,
         hint: available.length > 0
-          ? 'Before implementing repeatable or deterministic work yourself, use a matching granted tool: action="describe" for full instructions and input schema, then action="call" with JSON input; include the returned run_id in your evidence. If you choose not to use a matching tool, explain why. Use action="propose" to submit a new draft for user review.'
-          : 'No published tools are granted to this employee yet. The user grants tools in the Superteam panel. action="propose" can still submit a draft for review.',
+          ? 'Tools include kind=script and kind=pipeline (ordered compositions that may call scripts or other pipelines). Before implementing repeatable or deterministic work yourself, use a matching granted tool: action="describe" for full input schema and contract, then action="call" with JSON input; include the returned run_id (and for pipelines, step tool run_ids) in your evidence. If you choose not to use a matching tool, explain why. Use action="propose" to submit a script or pipeline draft for user review.'
+          : 'No published tools are granted to this employee yet. The user grants tools in the Superteam panel. action="propose" can still submit a script or pipeline draft for review.',
       }
     })
   }
@@ -7893,14 +7928,35 @@ export class TeamStore {
       const granted = (await this.ledger.readToolGrants(toolId)).some(item => item.employee_uid === caller.employee.uid)
       if (!granted) throw new TeamError('TOOL_NOT_GRANTED', `employee ${caller.employee.uid} is not granted tool ${toolId}`)
       if (latest.status === 'disabled') throw new TeamError('TOOL_DISABLED', `tool ${toolId} is disabled`)
-      return {
+      const base = {
         tool_id: latest.tool_id,
         version: latest.version,
+        kind: latest.kind,
         name: latest.name,
         description: latest.description,
         risk: latest.risk,
-        timeout_ms: latest.timeout_ms,
         input_schema: latest.input_schema,
+      }
+      if (latest.kind === 'pipeline') {
+        return {
+          ...base,
+          steps: latest.steps.map((step, index) => ({
+            index,
+            tool_id: step.tool_id,
+            tool_version: step.version,
+            input_template: step.input,
+          })),
+          depth: latest.depth,
+          contract: {
+            execution: 'Steps run in order. If any step fails, the tool stops and reports the failing step and its run id. A step may call a script or another pipeline.',
+            mapping: 'Step input strings may use {{input.field}}, {{steps.0.summary}}, {{steps.0.data.field}} or {{steps.0.artifacts.0}}. A whole-string placeholder keeps the referenced value type; embedded placeholders render strings/JSON.',
+            result: 'Returns a bounded summary, last-step data (or truncated excerpt), artifacts, tool run_id and per-step tool run_ids.',
+          },
+        }
+      }
+      return {
+        ...base,
+        timeout_ms: latest.timeout_ms,
         contract: {
           runtime: 'Single-file Node ESM script; Node built-ins only.',
           stdin: 'One JSON object: {"input": <validated input object>, "context": {"project_root": "...", "employee_uid": "...", "tool_id": "..."}}',
@@ -7917,32 +7973,25 @@ export class TeamStore {
       const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
       const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
       const metadata = normalizeToolMetadata(args)
-      const source = await this._toolSourceFromArgsUnsafe(args)
+      const source = metadata.kind === 'script' ? await this._toolSourceFromArgsUnsafe(args) : null
+      const resolved = metadata.kind === 'pipeline' ? await this._resolveToolStepsUnsafe(metadata.steps) : null
       const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === metadata.tool_id)
       const draft = versions.find(item => item.status === 'draft') ?? null
       const now = nowIso()
-      let row
-      if (draft) {
-        if (caller.kind !== 'pm' && draft.proposed_by_uid !== caller.employee.uid) {
-          throw new TeamError('TOOL_DRAFT_NOT_OWNED', `tool draft ${metadata.tool_id} v${draft.version} belongs to another employee`)
-        }
-        row = this._teamToolDraftToolRow(metadata, source, {
-          version: draft.version,
-          createdAt: draft.created_at ?? now,
-          proposedByUid: draft.proposed_by_uid ?? caller.employee.uid,
-          proposedByName: draft.proposed_by_name ?? caller.employee.name,
-          updatedAt: now,
-        })
-      } else {
-        const nextVersion = Math.max(0, ...versions.map(item => item.version)) + 1
-        row = this._teamToolDraftToolRow(metadata, source, {
-          version: nextVersion,
-          createdAt: now,
-          proposedByUid: caller.employee.uid,
-          proposedByName: caller.employee.name,
-          updatedAt: now,
-        })
+      if (draft && caller.kind !== 'pm' && draft.proposed_by_uid !== caller.employee.uid) {
+        throw new TeamError('TOOL_DRAFT_NOT_OWNED', `tool draft ${metadata.tool_id} v${draft.version} belongs to another employee`)
       }
+      const nextVersion = draft ? draft.version : Math.max(0, ...versions.map(item => item.version)) + 1
+      const row = this._buildToolDraftRow({
+        metadata,
+        source,
+        resolved,
+        version: nextVersion,
+        createdAt: draft?.created_at ?? now,
+        proposedByUid: draft?.proposed_by_uid ?? caller.employee.uid,
+        proposedByName: draft?.proposed_by_name ?? caller.employee.name,
+        updatedAt: now,
+      })
       await this.ledger.saveToolVersion(row)
       await this._appendEvent({
         event: draft ? 'tool_draft_updated' : 'tool_draft_proposed',
@@ -7950,83 +7999,34 @@ export class TeamStore {
         employeeUid: caller.employee.uid,
         toolId: row.tool_id,
         version: row.version,
+        kind: row.kind,
       })
       return {
         action: 'propose',
         tool_id: row.tool_id,
         version: row.version,
+        kind: row.kind,
         status: 'draft',
         name: row.name,
         risk: row.risk,
+        ...(row.kind === 'pipeline' ? { steps: resolved.steps.map(step => step.tool_id), depth: resolved.depth } : {}),
         proposed_by_uid: row.proposed_by_uid,
         proposed_by_name: row.proposed_by_name,
-        note: 'Draft saved for user review. It cannot be called until the user publishes it and grants access in the Superteam panel.',
+        note: 'Tool draft saved for user review. It cannot be called until the user publishes it and grants access in the Superteam panel.',
       }
     })
   }
 
-  async invokeTeamTool(args = {}) {
-    const startedAt = nowIso()
-    const startedMs = Date.now()
-    let audit = null
-    let plan
-    try {
-      plan = await this._lock(async () => {
-        const { config, state } = await this._initUnsafe()
-        const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
-        const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
-        const toolId = assertString(args.tool_id, 'tool_id', { max: 48 })
-        const rawInput = args.input === undefined ? {} : args.input
-        const inputSummary = summarizeToolInput(rawInput)
-        audit = { caller, toolId, inputSummary, version: null }
-        const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === toolId)
-        if (versions.length === 0) throw new TeamError('TOOL_NOT_FOUND', `no team tool ${toolId}`)
-        const active = versions.find(item => item.status === 'published' || item.status === 'disabled')
-        if (!active) throw new TeamError('TOOL_NOT_PUBLISHED', `tool ${toolId} has no published version`)
-        if (active.status === 'disabled') throw new TeamError('TOOL_DISABLED', `tool ${toolId} is disabled`)
-        const granted = (await this.ledger.readToolGrants(toolId)).some(item => item.employee_uid === caller.employee.uid)
-        if (!granted) throw new TeamError('TOOL_NOT_GRANTED', `employee ${caller.employee.uid} is not granted tool ${toolId}`)
-        const input = validateToolInput(active.input_schema, rawInput)
-        audit.version = active.version
-        return { caller, tool: active, input, inputSummary }
-      })
-    } catch (error) {
-      if (audit) {
-        try {
-          await this.ledger.appendToolRun({
-            tool_id: audit.toolId,
-            version: audit.version,
-            employee_uid: audit.caller.employee.uid,
-            employee_name: audit.caller.employee.name,
-            session_id: audit.caller.sessionId,
-            task_id: audit.caller.taskId,
-            caller_kind: audit.caller.kind,
-            status: 'denied',
-            input_keys: JSON.stringify(audit.inputSummary.keys),
-            input_sha256: audit.inputSummary.sha256,
-            summary: null,
-            output: null,
-            artifacts: '[]',
-            error: errorText(error),
-            started_at: startedAt,
-            finished_at: nowIso(),
-            duration_ms: Date.now() - startedMs,
-          })
-        } catch {
-          // Denial audit is best effort; never mask the permission error.
-        }
-      }
-      throw error
-    }
-    const { caller, tool, input, inputSummary } = plan
+  async _executeScriptToolVersion({ caller, tool, input, depth, startedAt, startedMs, inputSummary }) {
     const baseRun = {
       tool_id: tool.tool_id,
       version: tool.version,
+      kind: 'script',
       employee_uid: caller.employee.uid,
       employee_name: caller.employee.name,
       session_id: caller.sessionId,
       task_id: caller.taskId,
-      caller_kind: caller.kind,
+      caller_kind: depth > 1 ? 'pipeline' : caller.kind,
       input_keys: JSON.stringify(inputSummary.keys),
       input_sha256: inputSummary.sha256,
     }
@@ -8047,12 +8047,13 @@ export class TeamStore {
         summary: null,
         output: null,
         artifacts: '[]',
+        steps: '[]',
         error: message,
         started_at: startedAt,
         finished_at: nowIso(),
         duration_ms: Date.now() - startedMs,
       })
-      throw new TeamError('TOOL_EXECUTOR_FAILED', `tool ${tool.tool_id} could not be executed (run #${run.id}): ${message}`)
+      return { status: 'failed', kind: 'script', errorCode: 'TOOL_EXECUTOR_FAILED', error: message, run }
     }
     let status = 'succeeded'
     let errorCode = null
@@ -8085,31 +8086,240 @@ export class TeamStore {
         errorMessage = errorText(error)
       }
     }
-    const outputText = execution.stdout ? execution.stdout.slice(0, 65536) : null
     const run = await this.ledger.appendToolRun({
       ...baseRun,
       status,
       summary,
-      output: outputText,
+      output: execution.stdout ? execution.stdout.slice(0, 65536) : null,
       artifacts: JSON.stringify(artifacts),
+      steps: '[]',
       error: errorMessage,
       started_at: startedAt,
       finished_at: nowIso(),
       duration_ms: Date.now() - startedMs,
     })
-    if (status !== 'succeeded') {
-      throw new TeamError(errorCode ?? 'TOOL_EXECUTION_FAILED', `tool ${tool.tool_id} v${tool.version} ${status} (run #${run.id}): ${errorMessage}`)
+    if (status !== 'succeeded') return { status, kind: 'script', errorCode, error: errorMessage, run }
+    return { status: 'succeeded', kind: 'script', run, summary, data, artifacts, duration_ms: run.duration_ms }
+  }
+
+  async _executePipelineToolVersion({ caller, tool, input, depth, startedAt, startedMs, inputSummary }) {
+    const executed = []
+    const compactSteps = []
+    let failure = null
+    for (let index = 0; index < tool.steps.length; index += 1) {
+      const step = tool.steps[index]
+      let stepInput
+      try {
+        const context = {
+          input,
+          steps: executed.map((item) => ({
+            index: item.index,
+            tool_id: item.tool_id,
+            tool_version: item.tool_version,
+            run_id: item.run_id,
+            summary: item.summary,
+            data: item.data,
+            artifacts: item.artifacts,
+          })),
+        }
+        stepInput = resolvePipelineTemplate(step.input, context)
+      } catch (error) {
+        failure = { index, tool_id: step.tool_id, tool_version: step.version, kind: null, run_id: null, status: 'failed', summary: null, duration_ms: null, errorCode: error?.code ?? 'PIPELINE_MAPPING_INVALID', error: errorText(error) }
+        compactSteps.push({ ...failure })
+        break
+      }
+      const child = await this._executeToolVersionSafe({
+        caller,
+        toolId: step.tool_id,
+        toolVersion: step.version,
+        input: stepInput,
+        depth: depth + 1,
+      })
+      const compact = {
+        index,
+        tool_id: step.tool_id,
+        tool_version: step.version,
+        kind: child.kind ?? null,
+        run_id: child.run?.id ?? null,
+        status: child.status,
+        summary: child.summary ?? null,
+        duration_ms: child.run?.duration_ms ?? null,
+        error: child.error ?? null,
+      }
+      compactSteps.push(compact)
+      if (child.status !== 'succeeded') {
+        failure = { ...compact, errorCode: child.errorCode ?? 'TOOL_EXECUTION_FAILED' }
+        break
+      }
+      executed.push({
+        index,
+        tool_id: step.tool_id,
+        tool_version: step.version,
+        run_id: compact.run_id,
+        summary: child.summary,
+        data: child.data,
+        artifacts: child.artifacts ?? [],
+      })
     }
-    const bounded = boundToolData(data)
-    return {
-      status: 'succeeded',
-      run_id: run.id,
+    const last = executed[executed.length - 1] ?? null
+    const artifacts = [...new Set(executed.flatMap(item => item.artifacts ?? []))]
+    const status = failure ? (failure.status === 'timeout' ? 'timeout' : 'failed') : 'succeeded'
+    const summary = failure ? null : (last?.summary ?? 'Pipeline completed')
+    const run = await this.ledger.appendToolRun({
       tool_id: tool.tool_id,
       version: tool.version,
+      kind: 'pipeline',
+      employee_uid: caller.employee.uid,
+      employee_name: caller.employee.name,
+      session_id: caller.sessionId,
+      task_id: caller.taskId,
+      caller_kind: depth > 1 ? 'pipeline' : caller.kind,
+      status,
+      input_keys: JSON.stringify(inputSummary.keys),
+      input_sha256: inputSummary.sha256,
       summary,
+      output: null,
+      artifacts: JSON.stringify(artifacts),
+      steps: JSON.stringify(compactSteps),
+      error: failure ? `${failure.errorCode}: ${failure.error}`.slice(0, 2000) : null,
+      started_at: startedAt,
+      finished_at: nowIso(),
+      duration_ms: Date.now() - startedMs,
+    })
+    if (failure) {
+      return { status, kind: 'pipeline', errorCode: failure.errorCode ?? 'TOOL_EXECUTION_FAILED', error: failure.error, run, steps: compactSteps }
+    }
+    return { status: 'succeeded', kind: 'pipeline', run, summary, data: last?.data ?? null, artifacts, steps: compactSteps, duration_ms: run.duration_ms }
+  }
+
+  async _executeToolVersionSafe({ caller, toolId, toolVersion, input, depth }) {
+    const startedAt = nowIso()
+    const startedMs = Date.now()
+    const inputSummary = summarizeToolInput(input)
+    if (depth > MAX_TOOL_DEPTH) {
+      return { status: 'failed', kind: null, errorCode: 'TOOL_DEPTH_EXCEEDED', error: `tool nesting exceeds ${MAX_TOOL_DEPTH} levels`, run: null }
+    }
+    const tool = await this.ledger.getToolVersion(toolId, toolVersion)
+    if (!tool) return { status: 'failed', kind: null, errorCode: 'TOOL_NOT_FOUND', error: `tool ${toolId} v${toolVersion} not found`, run: null }
+    const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === toolId)
+    const latest = versions.find(item => item.status === 'published' || item.status === 'disabled') ?? null
+    if (!latest) return { status: 'failed', kind: tool.kind, errorCode: 'TOOL_NOT_PUBLISHED', error: `tool ${toolId} has no published version`, run: null }
+    if (latest.status === 'disabled') return { status: 'failed', kind: tool.kind, errorCode: 'TOOL_DISABLED', error: `tool ${toolId} is disabled`, run: null }
+    let validInput
+    try {
+      validInput = validateToolInput(tool.input_schema, input)
+    } catch (error) {
+      return { status: 'failed', kind: tool.kind, errorCode: error?.code ?? 'TOOL_INPUT_INVALID', error: errorText(error), run: null }
+    }
+    if (tool.kind === 'pipeline') {
+      return this._executePipelineToolVersion({ caller, tool, input: validInput, depth, startedAt, startedMs, inputSummary })
+    }
+    return this._executeScriptToolVersion({ caller, tool, input: validInput, depth, startedAt, startedMs, inputSummary })
+  }
+
+  async invokeTeamTool(args = {}) {
+    const startedAt = nowIso()
+    const startedMs = Date.now()
+    let audit = null
+    let plan
+    try {
+      plan = await this._lock(async () => {
+        const { config, state } = await this._initUnsafe()
+        const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
+        const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
+        const toolId = assertString(args.tool_id, 'tool_id', { max: 48 })
+        const rawInput = args.input === undefined ? {} : args.input
+        const inputSummary = summarizeToolInput(rawInput)
+        audit = { caller, toolId, inputSummary, version: null, kind: null }
+        const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === toolId)
+        if (versions.length === 0) throw new TeamError('TOOL_NOT_FOUND', `no team tool ${toolId}`)
+        const active = versions.find(item => item.status === 'published' || item.status === 'disabled')
+        if (!active) throw new TeamError('TOOL_NOT_PUBLISHED', `tool ${toolId} has no published version`)
+        audit.kind = active.kind
+        if (active.status === 'disabled') throw new TeamError('TOOL_DISABLED', `tool ${toolId} is disabled`)
+        const granted = (await this.ledger.readToolGrants(toolId)).some(item => item.employee_uid === caller.employee.uid)
+        if (!granted) throw new TeamError('TOOL_NOT_GRANTED', `employee ${caller.employee.uid} is not granted tool ${toolId}`)
+        const input = validateToolInput(active.input_schema, rawInput)
+        audit.version = active.version
+        return { caller, tool: active, input, inputSummary }
+      })
+    } catch (error) {
+      if (audit) {
+        try {
+          await this.ledger.appendToolRun({
+            tool_id: audit.toolId,
+            version: audit.version,
+            kind: audit.kind,
+            employee_uid: audit.caller.employee.uid,
+            employee_name: audit.caller.employee.name,
+            session_id: audit.caller.sessionId,
+            task_id: audit.caller.taskId,
+            caller_kind: audit.caller.kind,
+            status: 'denied',
+            input_keys: JSON.stringify(audit.inputSummary.keys),
+            input_sha256: audit.inputSummary.sha256,
+            summary: null,
+            output: null,
+            artifacts: '[]',
+            steps: '[]',
+            error: errorText(error),
+            started_at: startedAt,
+            finished_at: nowIso(),
+            duration_ms: Date.now() - startedMs,
+          })
+        } catch {
+          // Denial audit is best effort; never mask the permission error.
+        }
+      }
+      throw error
+    }
+    const { caller, tool, input, inputSummary } = plan
+    const result = await this._executeToolVersionSafe({
+      caller,
+      toolId: tool.tool_id,
+      toolVersion: tool.version,
+      input,
+      depth: 1,
+    })
+    if (result.status !== 'succeeded') {
+      let run = result.run
+      if (!run) {
+        run = await this.ledger.appendToolRun({
+          tool_id: tool.tool_id,
+          version: tool.version,
+          kind: tool.kind,
+          employee_uid: caller.employee.uid,
+          employee_name: caller.employee.name,
+          session_id: caller.sessionId,
+          task_id: caller.taskId,
+          caller_kind: caller.kind,
+          status: result.status === 'timeout' ? 'timeout' : 'failed',
+          input_keys: JSON.stringify(inputSummary.keys),
+          input_sha256: inputSummary.sha256,
+          summary: null,
+          output: null,
+          artifacts: '[]',
+          steps: '[]',
+          error: `${result.errorCode}: ${result.error}`.slice(0, 2000),
+          started_at: startedAt,
+          finished_at: nowIso(),
+          duration_ms: Date.now() - startedMs,
+        })
+      }
+      throw new TeamError(result.errorCode ?? 'TOOL_EXECUTION_FAILED', `tool ${tool.tool_id} v${tool.version} ${result.status} (run #${run.id}): ${result.error}`)
+    }
+    const bounded = boundToolData(result.data)
+    return {
+      status: 'succeeded',
+      run_id: result.run.id,
+      tool_id: tool.tool_id,
+      version: tool.version,
+      kind: result.kind,
+      summary: result.summary,
       ...bounded,
-      artifacts,
-      duration_ms: run.duration_ms,
+      artifacts: result.artifacts ?? [],
+      ...(result.kind === 'pipeline' ? { steps: result.steps } : {}),
+      duration_ms: result.run.duration_ms,
       employee_uid: caller.employee.uid,
     }
   }
@@ -8149,6 +8359,12 @@ export class TeamStore {
     }
     tools.sort((left, right) => left.name.localeCompare(right.name))
     drafts.sort((left, right) => left.tool_id.localeCompare(right.tool_id))
+    const availableForSteps = tools
+      .filter(tool => tool.status === 'published' && tool.kind === 'script')
+      .map(tool => ({ tool_id: tool.tool_id, version: tool.version, kind: tool.kind, name: tool.name, description: tool.description, risk: tool.risk, timeout_ms: tool.timeout_ms, input_schema: tool.input_schema }))
+    const availablePipelines = tools
+      .filter(tool => tool.status === 'published' && tool.kind === 'pipeline')
+      .map(tool => ({ tool_id: tool.tool_id, version: tool.version, kind: tool.kind, name: tool.name, description: tool.description, risk: tool.risk, depth: tool.depth, steps: tool.steps.map(step => step.tool_id), input_schema: tool.input_schema }))
     return {
       tools,
       drafts,
@@ -8156,6 +8372,7 @@ export class TeamStore {
         id: run.id,
         tool_id: run.tool_id,
         version: run.version,
+        kind: run.kind,
         employee_uid: run.employee_uid,
         employee_name: run.employee_name,
         task_id: run.task_id,
@@ -8164,6 +8381,7 @@ export class TeamStore {
         summary: run.summary,
         output_preview: run.output ? run.output.slice(0, 2000) : null,
         artifacts: run.artifacts,
+        steps: run.steps,
         error: run.error ? run.error.slice(0, 800) : null,
         started_at: run.started_at,
         finished_at: run.finished_at,
@@ -8177,6 +8395,8 @@ export class TeamStore {
         role_names: this._employeeRoleNames(employee, config),
         is_primary_pm: employee.uid === this._primaryPmUid(employees, office),
       })),
+      available_for_steps: availableForSteps,
+      available_pipelines: availablePipelines,
       primary_pm_uid: this._primaryPmUid(employees, office),
     }
   }
@@ -8205,29 +8425,22 @@ export class TeamStore {
       const owner = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
       if (!owner?.enabled) throw new TeamError('EMPLOYEE_REQUIRED', 'the primary PM employee must be enabled to edit tool drafts')
       const metadata = normalizeToolMetadata(args)
-      const source = await this._toolSourceFromArgsUnsafe(args)
+      const source = metadata.kind === 'script' ? await this._toolSourceFromArgsUnsafe(args) : null
+      const resolved = metadata.kind === 'pipeline' ? await this._resolveToolStepsUnsafe(metadata.steps) : null
       const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === metadata.tool_id)
       const draft = versions.find(item => item.status === 'draft') ?? null
       const now = nowIso()
-      let row
-      if (draft) {
-        row = this._teamToolDraftToolRow(metadata, source, {
-          version: draft.version,
-          createdAt: draft.created_at ?? now,
-          proposedByUid: draft.proposed_by_uid ?? owner.uid,
-          proposedByName: draft.proposed_by_name ?? owner.name,
-          updatedAt: now,
-        })
-      } else {
-        const nextVersion = Math.max(0, ...versions.map(item => item.version)) + 1
-        row = this._teamToolDraftToolRow(metadata, source, {
-          version: nextVersion,
-          createdAt: now,
-          proposedByUid: owner.uid,
-          proposedByName: owner.name,
-          updatedAt: now,
-        })
-      }
+      const nextVersion = draft ? draft.version : Math.max(0, ...versions.map(item => item.version)) + 1
+      const row = this._buildToolDraftRow({
+        metadata,
+        source,
+        resolved,
+        version: nextVersion,
+        createdAt: draft?.created_at ?? now,
+        proposedByUid: draft?.proposed_by_uid ?? owner.uid,
+        proposedByName: draft?.proposed_by_name ?? owner.name,
+        updatedAt: now,
+      })
       await this.ledger.saveToolVersion(row)
       await this._appendEvent({
         event: draft ? 'tool_draft_updated' : 'tool_draft_created_by_user',
@@ -8235,8 +8448,9 @@ export class TeamStore {
         employeeUid: owner.uid,
         toolId: row.tool_id,
         version: row.version,
+        kind: row.kind,
       })
-      return { action: 'save_tool_draft', tool_id: row.tool_id, version: row.version, status: 'draft' }
+      return { action: 'save_tool_draft', tool_id: row.tool_id, version: row.version, kind: row.kind, status: 'draft' }
     })
   }
 
@@ -8251,9 +8465,20 @@ export class TeamStore {
       const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === toolId)
       const draft = versions.find(item => item.status === 'draft') ?? null
       if (!draft) throw new TeamError('TOOL_DRAFT_NOT_FOUND', `tool ${toolId} has no draft to publish`)
-      normalizeToolMetadata(draft)
-      normalizeToolSource(draft.source)
+      const metadata = normalizeToolMetadata(draft)
+      const source = metadata.kind === 'script' ? normalizeToolSource(draft.source) : null
+      const resolved = metadata.kind === 'pipeline' ? await this._resolveToolStepsUnsafe(metadata.steps) : null
       const at = nowIso()
+      await this.ledger.saveToolVersion(this._buildToolDraftRow({
+        metadata,
+        source,
+        resolved,
+        version: draft.version,
+        createdAt: draft.created_at ?? at,
+        proposedByUid: draft.proposed_by_uid,
+        proposedByName: draft.proposed_by_name,
+        updatedAt: at,
+      }))
       const changed = await this.ledger.publishToolVersion({
         toolId,
         version: draft.version,
@@ -8268,8 +8493,9 @@ export class TeamStore {
         employeeUid: owner.uid,
         toolId,
         version: draft.version,
+        kind: metadata.kind,
       })
-      return { action: 'publish_tool', tool_id: toolId, version: draft.version, published_at: at, published_by_uid: owner.uid, published_by_name: owner.name }
+      return { action: 'publish_tool', tool_id: toolId, version: draft.version, kind: metadata.kind, risk: resolved?.risk ?? metadata.risk, published_at: at, published_by_uid: owner.uid, published_by_name: owner.name }
     })
   }
 
@@ -8285,7 +8511,7 @@ export class TeamStore {
       const latest = versions.find(item => item.status === 'published' || item.status === 'disabled') ?? null
       if (!latest) throw new TeamError('TOOL_NOT_PUBLISHED', `tool ${toolId} has no published version`)
       const nextStatus = args.enabled ? 'published' : 'disabled'
-      if (latest.status === nextStatus) return { action: 'set_tool_enabled', tool_id: toolId, version: latest.version, status: nextStatus }
+      if (latest.status === nextStatus) return { action: 'set_tool_enabled', tool_id: toolId, version: latest.version, kind: latest.kind, status: nextStatus }
       await this.ledger.setToolVersionStatus({ toolId, version: latest.version, status: nextStatus, at: nowIso() })
       await this._appendEvent({
         event: args.enabled ? 'tool_enabled' : 'tool_disabled',
@@ -8293,8 +8519,9 @@ export class TeamStore {
         employeeUid: actor?.uid ?? null,
         toolId,
         version: latest.version,
+        kind: latest.kind,
       })
-      return { action: 'set_tool_enabled', tool_id: toolId, version: latest.version, status: nextStatus }
+      return { action: 'set_tool_enabled', tool_id: toolId, version: latest.version, kind: latest.kind, status: nextStatus }
     })
   }
 
@@ -8314,8 +8541,9 @@ export class TeamStore {
         employeeUid: this._primaryPmUid(employees, office),
         toolId,
         version: draft.version,
+        kind: draft.kind,
       })
-      return { action: 'delete_tool_draft', tool_id: toolId, version: draft.version }
+      return { action: 'delete_tool_draft', tool_id: toolId, version: draft.version, kind: draft.kind }
     })
   }
 
@@ -8350,677 +8578,6 @@ export class TeamStore {
         employeeUids,
       })
       return { action: 'set_tool_grants', tool_id: toolId, employee_uids: grants.map(item => item.employee_uid) }
-    })
-  }
-
-  async _resolvePipelineStepsUnsafe(steps) {
-    const byTool = new Map()
-    for (const tool of await this.ledger.listToolVersions()) {
-      const list = byTool.get(tool.tool_id) ?? []
-      list.push(tool)
-      byTool.set(tool.tool_id, list)
-    }
-    const resolved = []
-    let risk = 'read'
-    for (let index = 0; index < steps.length; index += 1) {
-      const step = steps[index]
-      const versions = byTool.get(step.tool_id) ?? []
-      if (versions.length === 0) throw new TeamError('TOOL_NOT_FOUND', `pipeline step ${index + 1} references unknown tool ${step.tool_id}`)
-      const active = versions.find(tool => tool.status === 'published' || tool.status === 'disabled') ?? null
-      if (!active) throw new TeamError('TOOL_NOT_PUBLISHED', `pipeline step ${index + 1} references unpublished tool ${step.tool_id}`)
-      if (active.status === 'disabled') throw new TeamError('TOOL_DISABLED', `pipeline step ${index + 1} references disabled tool ${step.tool_id}`)
-      if (active.risk === 'write') risk = 'write'
-      resolved.push({ tool_id: active.tool_id, version: active.version, input: step.input ?? {} })
-    }
-    return { steps: resolved, risk }
-  }
-
-  async _grantedPipelineLinesForEmployeeUnsafe(uid) {
-    const grants = (await this.ledger.readPipelineGrants()).filter(grant => grant.employee_uid === uid)
-    if (grants.length === 0) return []
-    const grantedIds = new Set(grants.map(grant => grant.pipeline_id))
-    const byPipeline = new Map()
-    for (const pipeline of await this.ledger.listPipelineVersions()) {
-      const list = byPipeline.get(pipeline.pipeline_id) ?? []
-      list.push(pipeline)
-      byPipeline.set(pipeline.pipeline_id, list)
-    }
-    const lines = []
-    for (const [pipelineId, versions] of byPipeline) {
-      if (!grantedIds.has(pipelineId)) continue
-      const active = versions.find(item => item.status === 'published') ?? null
-      if (!active) continue
-      const description = active.description.length > 240 ? `${active.description.slice(0, 237)}...` : active.description
-      const stepChain = active.steps.map(step => step.tool_id).join(' → ')
-      lines.push(`- ${active.pipeline_id} (${active.name}; risk=${active.risk}; v${active.version}; steps: ${stepChain}): ${description}`)
-      if (lines.length >= 8) break
-    }
-    return lines
-  }
-
-  async listTeamPipelines(args = {}) {
-    return this._lock(async () => {
-      const { config, state } = await this._initUnsafe()
-      const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
-      const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
-      const all = await this.ledger.listPipelineVersions()
-      const grants = await this.ledger.readPipelineGrants()
-      const grantedIds = new Set(grants.filter(item => item.employee_uid === caller.employee.uid).map(item => item.pipeline_id))
-      const byPipeline = new Map()
-      for (const pipeline of all) {
-        const list = byPipeline.get(pipeline.pipeline_id) ?? []
-        list.push(pipeline)
-        byPipeline.set(pipeline.pipeline_id, list)
-      }
-      const available = []
-      for (const [pipelineId, versions] of byPipeline) {
-        if (!grantedIds.has(pipelineId)) continue
-        const active = versions.find(item => item.status === 'published') ?? null
-        if (!active) continue
-        available.push({
-          pipeline_id: active.pipeline_id,
-          version: active.version,
-          name: active.name,
-          description: active.description.length > 240 ? `${active.description.slice(0, 237)}...` : active.description,
-          risk: active.risk,
-          steps: active.steps.map(step => step.tool_id),
-        })
-      }
-      return {
-        caller: { employee_uid: caller.employee.uid, employee_name: caller.employee.name, caller_kind: caller.kind },
-        pipelines: available,
-        hint: available.length > 0
-          ? 'Use a matching granted pipeline when a task needs several deterministic steps: action="describe" for input schema and step templates, then action="call" with JSON input; include the returned run_id in your evidence. If you choose not to use a matching pipeline, explain why. Use action="propose" to submit a draft for user review.'
-          : 'No published pipelines are granted to this employee yet. The user grants pipelines in the Superteam panel; action="propose" can still submit a draft.',
-      }
-    })
-  }
-
-  async describeTeamPipeline(args = {}) {
-    return this._lock(async () => {
-      const { config, state } = await this._initUnsafe()
-      const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
-      const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
-      const pipelineId = assertString(args.pipeline_id, 'pipeline_id', { max: 48 })
-      const versions = (await this.ledger.listPipelineVersions()).filter(item => item.pipeline_id === pipelineId)
-      if (versions.length === 0) throw new TeamError('PIPELINE_NOT_FOUND', `no pipeline ${pipelineId}`)
-      const active = versions.find(item => item.status === 'published' || item.status === 'disabled') ?? null
-      if (!active) throw new TeamError('PIPELINE_NOT_PUBLISHED', `pipeline ${pipelineId} has no published version`)
-      const granted = (await this.ledger.readPipelineGrants(pipelineId)).some(item => item.employee_uid === caller.employee.uid)
-      if (!granted) throw new TeamError('PIPELINE_NOT_GRANTED', `employee ${caller.employee.uid} is not granted pipeline ${pipelineId}`)
-      if (active.status === 'disabled') throw new TeamError('PIPELINE_DISABLED', `pipeline ${pipelineId} is disabled`)
-      return {
-        pipeline_id: active.pipeline_id,
-        version: active.version,
-        name: active.name,
-        description: active.description,
-        risk: active.risk,
-        input_schema: active.input_schema,
-        steps: active.steps.map((step, index) => ({
-          index,
-          tool_id: step.tool_id,
-          tool_version: step.version,
-          input_template: step.input,
-        })),
-        contract: {
-          execution: 'Steps run in order. If any step fails, the pipeline stops and reports the failing step and tool run id.',
-          mapping: 'Step input strings may use {{input.field}}, {{steps.0.summary}}, {{steps.0.data.field}} or {{steps.0.artifacts.0}}. A whole-string placeholder keeps the referenced value type; embedded placeholders render strings.',
-          result: 'Returns a bounded summary, last-step data (or truncated excerpt), artifacts, pipeline run_id and per-step tool run_ids.',
-        },
-      }
-    })
-  }
-
-  async proposeTeamPipeline(args = {}) {
-    return this._lock(async () => {
-      const { config, state } = await this._initUnsafe()
-      const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
-      const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
-      const metadata = normalizePipelineMetadata(args)
-      const resolved = await this._resolvePipelineStepsUnsafe(metadata.steps)
-      const versions = (await this.ledger.listPipelineVersions()).filter(item => item.pipeline_id === metadata.pipeline_id)
-      const draft = versions.find(item => item.status === 'draft') ?? null
-      const now = nowIso()
-      if (draft && caller.kind !== 'pm' && draft.proposed_by_uid !== caller.employee.uid) {
-        throw new TeamError('PIPELINE_DRAFT_NOT_OWNED', `pipeline draft ${metadata.pipeline_id} v${draft.version} belongs to another employee`)
-      }
-      const nextVersion = draft ? draft.version : Math.max(0, ...versions.map(item => item.version)) + 1
-      const row = {
-        pipeline_id: metadata.pipeline_id,
-        version: nextVersion,
-        name: metadata.name,
-        description: metadata.description,
-        input_schema: JSON.stringify(metadata.input_schema),
-        steps: JSON.stringify(resolved.steps),
-        risk: resolved.risk,
-        status: 'draft',
-        proposed_by_uid: draft?.proposed_by_uid ?? caller.employee.uid,
-        proposed_by_name: draft?.proposed_by_name ?? caller.employee.name,
-        created_at: draft?.created_at ?? now,
-        updated_at: now,
-      }
-      await this.ledger.savePipelineVersion(row)
-      await this._appendEvent({
-        event: draft ? 'pipeline_draft_updated' : 'pipeline_draft_proposed',
-        role: 'pm',
-        employeeUid: caller.employee.uid,
-        pipelineId: row.pipeline_id,
-        version: row.version,
-      })
-      return {
-        action: 'propose',
-        pipeline_id: row.pipeline_id,
-        version: row.version,
-        status: 'draft',
-        name: row.name,
-        risk: row.risk,
-        steps: resolved.steps.map(step => step.tool_id),
-        proposed_by_uid: row.proposed_by_uid,
-        proposed_by_name: row.proposed_by_name,
-        note: 'Pipeline draft saved for user review. It cannot be called until the user publishes it and grants access in the Superteam panel.',
-      }
-    })
-  }
-
-  async _executePipelineToolStep({ caller, pipelineId, pipelineVersion, stepIndex, toolId, toolVersion, input }) {
-    const startedAt = nowIso()
-    const startedMs = Date.now()
-    const inputSummary = summarizeToolInput(input)
-    const baseRun = {
-      tool_id: toolId,
-      version: toolVersion,
-      employee_uid: caller.employee.uid,
-      employee_name: caller.employee.name,
-      session_id: caller.sessionId,
-      task_id: caller.taskId,
-      caller_kind: 'pipeline',
-      input_keys: JSON.stringify(inputSummary.keys),
-      input_sha256: inputSummary.sha256,
-    }
-    const recordNoRun = async (status, errorCode, message) => {
-      const run = await this.ledger.appendToolRun({
-        ...baseRun,
-        status,
-        summary: null,
-        output: null,
-        artifacts: '[]',
-        error: `${errorCode}: ${message}`.slice(0, 2000),
-        started_at: startedAt,
-        finished_at: nowIso(),
-        duration_ms: Date.now() - startedMs,
-      })
-      return { status, errorCode, error: `${errorCode}: ${message}`, run }
-    }
-    const tool = await this.ledger.getToolVersion(toolId, toolVersion)
-    if (!tool) return recordNoRun('failed', 'TOOL_NOT_FOUND', `tool ${toolId} v${toolVersion} not found`)
-    const versions = (await this.ledger.listToolVersions()).filter(item => item.tool_id === toolId)
-    const latest = versions.find(item => item.status === 'published' || item.status === 'disabled') ?? null
-    if (!latest) return recordNoRun('failed', 'TOOL_NOT_PUBLISHED', `tool ${toolId} has no published version`)
-    if (latest.status === 'disabled') return recordNoRun('failed', 'TOOL_DISABLED', `tool ${toolId} is disabled`)
-    let validInput
-    try {
-      validInput = validateToolInput(tool.input_schema, input)
-    } catch (error) {
-      return recordNoRun('failed', error?.code ?? 'TOOL_INPUT_INVALID', errorText(error))
-    }
-    let execution
-    try {
-      execution = await runToolScript({
-        root: this.root,
-        source: tool.source,
-        input: validInput,
-        context: { project_root: this.root, employee_uid: caller.employee.uid, tool_id: toolId, pipeline_id: pipelineId, pipeline_version: pipelineVersion, step_index: stepIndex },
-        timeoutMs: tool.timeout_ms,
-      })
-    } catch (error) {
-      return recordNoRun('failed', 'TOOL_EXECUTOR_FAILED', errorText(error))
-    }
-    let status = 'succeeded'
-    let errorCode = null
-    let errorMessage = null
-    let summary = null
-    let data = null
-    let artifacts = []
-    if (execution.timedOut) {
-      status = 'timeout'
-      errorCode = 'TOOL_TIMEOUT'
-      errorMessage = `tool execution timed out after ${tool.timeout_ms} ms`
-    } else if (execution.outputTooLarge) {
-      status = 'failed'
-      errorCode = 'TOOL_OUTPUT_INVALID'
-      errorMessage = 'tool stdout exceeded 65536 bytes; return a concise summary and write large output to artifacts'
-    } else if (execution.exitCode !== 0) {
-      status = 'failed'
-      errorCode = 'TOOL_EXECUTION_FAILED'
-      const detail = (execution.stderr || execution.stdout || '').trim().slice(0, 1600)
-      errorMessage = `tool exited with code ${execution.exitCode}${execution.signal ? ` (${execution.signal})` : ''}${detail ? `: ${detail}` : ''}`
-    } else {
-      try {
-        const parsed = parseToolOutput(execution.stdout)
-        summary = parsed.summary
-        data = parsed.data
-        artifacts = parsed.artifacts
-      } catch (error) {
-        status = 'failed'
-        errorCode = error?.code ?? 'TOOL_OUTPUT_INVALID'
-        errorMessage = errorText(error)
-      }
-    }
-    const run = await this.ledger.appendToolRun({
-      ...baseRun,
-      status,
-      summary,
-      output: execution.stdout ? execution.stdout.slice(0, 65536) : null,
-      artifacts: JSON.stringify(artifacts),
-      error: errorMessage,
-      started_at: startedAt,
-      finished_at: nowIso(),
-      duration_ms: Date.now() - startedMs,
-    })
-    if (status !== 'succeeded') return { status, errorCode, error: errorMessage, run }
-    return { status: 'succeeded', run, summary, data, artifacts, duration_ms: run.duration_ms }
-  }
-
-  async invokeTeamPipeline(args = {}) {
-    const startedAt = nowIso()
-    const startedMs = Date.now()
-    let audit = null
-    let plan
-    try {
-      plan = await this._lock(async () => {
-        const { config, state } = await this._initUnsafe()
-        const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
-        const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
-        const pipelineId = assertString(args.pipeline_id, 'pipeline_id', { max: 48 })
-        const rawInput = args.input === undefined ? {} : args.input
-        const inputSummary = summarizeToolInput(rawInput)
-        audit = { caller, pipelineId, inputSummary, version: null }
-        const versions = (await this.ledger.listPipelineVersions()).filter(item => item.pipeline_id === pipelineId)
-        if (versions.length === 0) throw new TeamError('PIPELINE_NOT_FOUND', `no pipeline ${pipelineId}`)
-        const active = versions.find(item => item.status === 'published' || item.status === 'disabled') ?? null
-        if (!active) throw new TeamError('PIPELINE_NOT_PUBLISHED', `pipeline ${pipelineId} has no published version`)
-        if (active.status === 'disabled') throw new TeamError('PIPELINE_DISABLED', `pipeline ${pipelineId} is disabled`)
-        const granted = (await this.ledger.readPipelineGrants(pipelineId)).some(item => item.employee_uid === caller.employee.uid)
-        if (!granted) throw new TeamError('PIPELINE_NOT_GRANTED', `employee ${caller.employee.uid} is not granted pipeline ${pipelineId}`)
-        const input = validatePipelineInput(active.input_schema, rawInput)
-        audit.version = active.version
-        return { caller, pipeline: active, input, inputSummary }
-      })
-    } catch (error) {
-      if (audit) {
-        try {
-          await this.ledger.appendPipelineRun({
-            pipeline_id: audit.pipelineId,
-            version: audit.version,
-            employee_uid: audit.caller.employee.uid,
-            employee_name: audit.caller.employee.name,
-            session_id: audit.caller.sessionId,
-            task_id: audit.caller.taskId,
-            caller_kind: audit.caller.kind,
-            status: 'denied',
-            input_keys: JSON.stringify(audit.inputSummary.keys),
-            input_sha256: audit.inputSummary.sha256,
-            summary: null,
-            steps: '[]',
-            error: errorText(error),
-            started_at: startedAt,
-            finished_at: nowIso(),
-            duration_ms: Date.now() - startedMs,
-          })
-        } catch {
-          // Denial audit is best effort.
-        }
-      }
-      throw error
-    }
-    const { caller, pipeline, input, inputSummary } = plan
-    const executed = []
-    const compactSteps = []
-    let failure = null
-    for (let index = 0; index < pipeline.steps.length; index += 1) {
-      const step = pipeline.steps[index]
-      let stepInput
-      try {
-        const context = {
-          input,
-          steps: executed.map((item) => ({
-            index: item.index,
-            tool_id: item.tool_id,
-            tool_version: item.tool_version,
-            run_id: item.run_id,
-            summary: item.summary,
-            data: item.data,
-            artifacts: item.artifacts,
-          })),
-        }
-        stepInput = resolvePipelineTemplate(step.input, context)
-      } catch (error) {
-        failure = { index, tool_id: step.tool_id, tool_version: step.version, run_id: null, status: 'failed', summary: null, duration_ms: null, errorCode: error?.code ?? 'PIPELINE_MAPPING_INVALID', error: errorText(error) }
-        compactSteps.push({ ...failure })
-        break
-      }
-      const result = await this._executePipelineToolStep({
-        caller,
-        pipelineId: pipeline.pipeline_id,
-        pipelineVersion: pipeline.version,
-        stepIndex: index,
-        toolId: step.tool_id,
-        toolVersion: step.version,
-        input: stepInput,
-      })
-      const compact = {
-        index,
-        tool_id: step.tool_id,
-        tool_version: step.version,
-        run_id: result.run?.id ?? null,
-        status: result.status,
-        summary: result.summary ?? null,
-        duration_ms: result.run?.duration_ms ?? null,
-        error: result.error ?? null,
-      }
-      compactSteps.push(compact)
-      if (result.status !== 'succeeded') {
-        failure = { ...compact, errorCode: result.errorCode ?? 'TOOL_EXECUTION_FAILED' }
-        break
-      }
-      executed.push({
-        index,
-        tool_id: step.tool_id,
-        tool_version: step.version,
-        run_id: compact.run_id,
-        summary: result.summary,
-        data: result.data,
-        artifacts: result.artifacts ?? [],
-      })
-    }
-    const last = executed[executed.length - 1] ?? null
-    const artifacts = [...new Set(executed.flatMap(item => item.artifacts ?? []))]
-    const status = failure ? (failure.status === 'timeout' ? 'timeout' : 'failed') : 'succeeded'
-    const summary = failure ? null : (last?.summary ?? 'Pipeline completed')
-    const pipelineRun = await this.ledger.appendPipelineRun({
-      pipeline_id: pipeline.pipeline_id,
-      version: pipeline.version,
-      employee_uid: caller.employee.uid,
-      employee_name: caller.employee.name,
-      session_id: caller.sessionId,
-      task_id: caller.taskId,
-      caller_kind: caller.kind,
-      status,
-      input_keys: JSON.stringify(inputSummary.keys),
-      input_sha256: inputSummary.sha256,
-      summary,
-      steps: JSON.stringify(compactSteps),
-      error: failure ? `${failure.errorCode}: ${failure.error}`.slice(0, 2000) : null,
-      started_at: startedAt,
-      finished_at: nowIso(),
-      duration_ms: Date.now() - startedMs,
-    })
-    if (failure) {
-      throw new TeamError(failure.errorCode ?? 'PIPELINE_FAILED', `pipeline ${pipeline.pipeline_id} v${pipeline.version} failed at step ${failure.index + 1} (pipeline run #${pipelineRun.id}${failure.run_id ? `, tool run #${failure.run_id}` : ''}): ${failure.error}`)
-    }
-    const bounded = boundToolData(last?.data ?? null)
-    return {
-      status: 'succeeded',
-      run_id: pipelineRun.id,
-      pipeline_id: pipeline.pipeline_id,
-      version: pipeline.version,
-      summary,
-      ...bounded,
-      artifacts,
-      steps: compactSteps,
-      duration_ms: pipelineRun.duration_ms,
-      employee_uid: caller.employee.uid,
-    }
-  }
-
-  async teamPipelines(args = {}) {
-    const action = args.action
-    if (action === 'list') return this.listTeamPipelines(args)
-    if (action === 'describe') return this.describeTeamPipeline(args)
-    if (action === 'call') return this.invokeTeamPipeline(args)
-    if (action === 'propose') return this.proposeTeamPipeline(args)
-    throw new TeamError('INVALID_ARGS', 'action must be list, describe, call, or propose')
-  }
-
-  async _pipelineLibrarySnapshotUnsafe(config, office) {
-    const employees = await this.ledger.readAllEmployees()
-    const all = await this.ledger.listPipelineVersions()
-    const grants = await this.ledger.readPipelineGrants()
-    const runs = await this.ledger.readPipelineRuns(50)
-    const byPipeline = new Map()
-    for (const pipeline of all) {
-      const list = byPipeline.get(pipeline.pipeline_id) ?? []
-      list.push(pipeline)
-      byPipeline.set(pipeline.pipeline_id, list)
-    }
-    const pipelines = []
-    const drafts = []
-    for (const [pipelineId, versions] of byPipeline) {
-      const latest = versions.find(item => item.status === 'published' || item.status === 'disabled') ?? null
-      const draft = versions.find(item => item.status === 'draft') ?? null
-      const grantRows = grants.filter(item => item.pipeline_id === pipelineId)
-      if (latest) {
-        pipelines.push({
-          ...latest,
-          granted_employee_uids: grantRows.map(item => item.employee_uid),
-          grants: grantRows.map(item => ({ employee_uid: item.employee_uid, granted_at: item.granted_at })),
-        })
-      }
-      if (draft) {
-        drafts.push({
-          ...draft,
-          has_published: Boolean(latest),
-          published_version: latest?.version ?? null,
-          published_status: latest?.status ?? null,
-        })
-      }
-    }
-    pipelines.sort((left, right) => left.name.localeCompare(right.name))
-    drafts.sort((left, right) => left.pipeline_id.localeCompare(right.pipeline_id))
-    const toolMap = new Map()
-    for (const tool of await this.ledger.listToolVersions()) {
-      if (tool.status !== 'published') continue
-      if (!toolMap.has(tool.tool_id)) toolMap.set(tool.tool_id, tool)
-    }
-    const tools = [...toolMap.values()]
-      .map(tool => ({ tool_id: tool.tool_id, version: tool.version, name: tool.name, description: tool.description, risk: tool.risk, timeout_ms: tool.timeout_ms, input_schema: tool.input_schema }))
-      .sort((left, right) => left.name.localeCompare(right.name))
-    return {
-      pipelines,
-      drafts,
-      runs,
-      employees: employees.map(employee => ({
-        uid: employee.uid,
-        name: employee.name,
-        enabled: employee.enabled,
-        roles: [...employee.roles],
-        role_names: this._employeeRoleNames(employee, config),
-        is_primary_pm: employee.uid === this._primaryPmUid(employees, office),
-      })),
-      tools,
-      primary_pm_uid: this._primaryPmUid(employees, office),
-    }
-  }
-
-  async getPipelineLibraryView(args = {}) {
-    return this._lock(async () => {
-      const { config } = await this._initUnsafe()
-      const { office } = await this._ensureOfficeUnsafe(config, typeof args.sessionId === 'string' ? args.sessionId : undefined)
-      return this._pipelineLibrarySnapshotUnsafe(config, office)
-    })
-  }
-
-  async listPipelineLibrary(args = {}) {
-    return this._lock(async () => {
-      const { config } = await this._initUnsafe()
-      const office = await this._requirePrimaryUnsafe(config, args)
-      return this._pipelineLibrarySnapshotUnsafe(config, office)
-    })
-  }
-
-  async savePipelineDraft(args = {}) {
-    return this._lock(async () => {
-      const { config } = await this._initUnsafe()
-      const office = await this._requirePrimaryUnsafe(config, args)
-      const employees = await this.ledger.readAllEmployees()
-      const owner = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
-      if (!owner?.enabled) throw new TeamError('EMPLOYEE_REQUIRED', 'the primary PM employee must be enabled to edit pipeline drafts')
-      const metadata = normalizePipelineMetadata(args)
-      const resolved = await this._resolvePipelineStepsUnsafe(metadata.steps)
-      const versions = (await this.ledger.listPipelineVersions()).filter(item => item.pipeline_id === metadata.pipeline_id)
-      const draft = versions.find(item => item.status === 'draft') ?? null
-      const now = nowIso()
-      const nextVersion = draft ? draft.version : Math.max(0, ...versions.map(item => item.version)) + 1
-      const row = {
-        pipeline_id: metadata.pipeline_id,
-        version: nextVersion,
-        name: metadata.name,
-        description: metadata.description,
-        input_schema: JSON.stringify(metadata.input_schema),
-        steps: JSON.stringify(resolved.steps),
-        risk: resolved.risk,
-        status: 'draft',
-        proposed_by_uid: draft?.proposed_by_uid ?? owner.uid,
-        proposed_by_name: draft?.proposed_by_name ?? owner.name,
-        created_at: draft?.created_at ?? now,
-        updated_at: now,
-      }
-      await this.ledger.savePipelineVersion(row)
-      await this._appendEvent({
-        event: draft ? 'pipeline_draft_updated' : 'pipeline_draft_created_by_user',
-        role: 'pm',
-        employeeUid: owner.uid,
-        pipelineId: row.pipeline_id,
-        version: row.version,
-      })
-      return { action: 'save_pipeline_draft', pipeline_id: row.pipeline_id, version: row.version, status: 'draft' }
-    })
-  }
-
-  async publishPipelineDraft(args = {}) {
-    return this._lock(async () => {
-      const { config } = await this._initUnsafe()
-      const office = await this._requirePrimaryUnsafe(config, args)
-      const employees = await this.ledger.readAllEmployees()
-      const owner = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
-      if (!owner?.enabled) throw new TeamError('EMPLOYEE_REQUIRED', 'the primary PM employee must be enabled to publish pipelines')
-      const pipelineId = assertString(args.pipeline_id, 'pipeline_id', { max: 48 })
-      const versions = (await this.ledger.listPipelineVersions()).filter(item => item.pipeline_id === pipelineId)
-      const draft = versions.find(item => item.status === 'draft') ?? null
-      if (!draft) throw new TeamError('PIPELINE_DRAFT_NOT_FOUND', `pipeline ${pipelineId} has no draft to publish`)
-      const metadata = normalizePipelineMetadata(draft)
-      const resolved = await this._resolvePipelineStepsUnsafe(metadata.steps)
-      const at = nowIso()
-      await this.ledger.savePipelineVersion({
-        pipeline_id: draft.pipeline_id,
-        version: draft.version,
-        name: metadata.name,
-        description: metadata.description,
-        input_schema: JSON.stringify(metadata.input_schema),
-        steps: JSON.stringify(resolved.steps),
-        risk: resolved.risk,
-        status: 'draft',
-        proposed_by_uid: draft.proposed_by_uid,
-        proposed_by_name: draft.proposed_by_name,
-        created_at: draft.created_at,
-        updated_at: at,
-      })
-      const changed = await this.ledger.publishPipelineVersion({
-        pipelineId,
-        version: draft.version,
-        at,
-        publishedByUid: owner.uid,
-        publishedByName: owner.name,
-      })
-      if (!changed) throw new TeamError('PIPELINE_DRAFT_NOT_FOUND', `pipeline ${pipelineId} draft v${draft.version} could not be published`)
-      await this._appendEvent({
-        event: 'pipeline_published',
-        role: 'pm',
-        employeeUid: owner.uid,
-        pipelineId,
-        version: draft.version,
-      })
-      return { action: 'publish_pipeline', pipeline_id: pipelineId, version: draft.version, published_at: at, published_by_uid: owner.uid, published_by_name: owner.name }
-    })
-  }
-
-  async setPipelineEnabled(args = {}) {
-    return this._lock(async () => {
-      const { config } = await this._initUnsafe()
-      const office = await this._requirePrimaryUnsafe(config, args)
-      const employees = await this.ledger.readAllEmployees()
-      const actor = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
-      const pipelineId = assertString(args.pipeline_id, 'pipeline_id', { max: 48 })
-      if (typeof args.enabled !== 'boolean') throw new TeamError('INVALID_ARGS', 'enabled must be true or false')
-      const versions = (await this.ledger.listPipelineVersions()).filter(item => item.pipeline_id === pipelineId)
-      const latest = versions.find(item => item.status === 'published' || item.status === 'disabled') ?? null
-      if (!latest) throw new TeamError('PIPELINE_NOT_PUBLISHED', `pipeline ${pipelineId} has no published version`)
-      const nextStatus = args.enabled ? 'published' : 'disabled'
-      if (latest.status === nextStatus) return { action: 'set_pipeline_enabled', pipeline_id: pipelineId, version: latest.version, status: nextStatus }
-      await this.ledger.setPipelineVersionStatus({ pipelineId, version: latest.version, status: nextStatus, at: nowIso() })
-      await this._appendEvent({
-        event: args.enabled ? 'pipeline_enabled' : 'pipeline_disabled',
-        role: 'pm',
-        employeeUid: actor?.uid ?? null,
-        pipelineId,
-        version: latest.version,
-      })
-      return { action: 'set_pipeline_enabled', pipeline_id: pipelineId, version: latest.version, status: nextStatus }
-    })
-  }
-
-  async deletePipelineDraft(args = {}) {
-    return this._lock(async () => {
-      const { config } = await this._initUnsafe()
-      const office = await this._requirePrimaryUnsafe(config, args)
-      const employees = await this.ledger.readAllEmployees()
-      const pipelineId = assertString(args.pipeline_id, 'pipeline_id', { max: 48 })
-      const versions = (await this.ledger.listPipelineVersions()).filter(item => item.pipeline_id === pipelineId)
-      const draft = versions.find(item => item.status === 'draft') ?? null
-      if (!draft) throw new TeamError('PIPELINE_DRAFT_NOT_FOUND', `pipeline ${pipelineId} has no draft`)
-      await this.ledger.deletePipelineDraft(pipelineId, draft.version)
-      await this._appendEvent({
-        event: 'pipeline_draft_deleted',
-        role: 'pm',
-        employeeUid: this._primaryPmUid(employees, office),
-        pipelineId,
-        version: draft.version,
-      })
-      return { action: 'delete_pipeline_draft', pipeline_id: pipelineId, version: draft.version }
-    })
-  }
-
-  async setPipelineGrants(args = {}) {
-    return this._lock(async () => {
-      const { config } = await this._initUnsafe()
-      const office = await this._requirePrimaryUnsafe(config, args)
-      const employees = await this.ledger.readAllEmployees()
-      const actor = employees.find(employee => employee.uid === this._primaryPmUid(employees, office)) ?? null
-      const pipelineId = assertString(args.pipeline_id, 'pipeline_id', { max: 48 })
-      if (!Array.isArray(args.employee_uids)) throw new TeamError('INVALID_ARGS', 'employee_uids must be an array')
-      const employeeUids = [...new Set(args.employee_uids.map(item => assertString(item, 'employee_uids[]', { max: 32 })))]
-      const versions = (await this.ledger.listPipelineVersions()).filter(item => item.pipeline_id === pipelineId)
-      if (!versions.some(item => item.status === 'published' || item.status === 'disabled')) {
-        throw new TeamError('PIPELINE_NOT_PUBLISHED', `pipeline ${pipelineId} must be published before grants can be set`)
-      }
-      for (const uid of employeeUids) {
-        if (!employees.some(employee => employee.uid === uid)) throw new TeamError('EMPLOYEE_NOT_FOUND', `no employee ${uid}`)
-      }
-      const at = nowIso()
-      const grants = await this.ledger.replacePipelineGrants(pipelineId, employeeUids.map(uid => ({
-        employee_uid: uid,
-        granted_by_uid: actor?.uid ?? null,
-        granted_by_name: actor?.name ?? null,
-        granted_at: at,
-      })))
-      await this._appendEvent({
-        event: 'pipeline_grants_updated',
-        role: 'pm',
-        employeeUid: actor?.uid ?? null,
-        pipelineId,
-        employeeUids,
-      })
-      return { action: 'set_pipeline_grants', pipeline_id: pipelineId, employee_uids: grants.map(item => item.employee_uid) }
     })
   }
 

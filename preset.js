@@ -846,10 +846,11 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_tools',
-      description: 'Use the project shared tool library. Only tools already published by the user AND granted to this employee are visible/callable. action="list" returns compact granted tools; action="describe" returns one tool\'s full instructions and input schema; action="call" runs a granted tool with a JSON input object and returns a bounded summary/data plus run_id; action="propose" submits or updates a draft single-file Node ESM script for user review (source or project-relative entry_path). Drafts are NOT executable; only the human user publishes, disables and grants tools in the Superteam panel. Never invent permissions or try to bypass TOOL_NOT_GRANTED. Prefer calling a shared tool over repeating long scripts or instructions in context.',
+      description: 'Use the project shared tool library. Every entry is a tool with kind="script" (single Node ESM script) or kind="pipeline" (ordered composition of published tools; a pipeline step may call a script or another pipeline, pinned to published versions and limited in nesting depth). Only tools already published by the user AND granted to this employee are visible/callable. action="list" returns compact granted tools with kind; action="describe" returns one tool\'s kind, full instructions/input schema and either script contract or ordered step templates; action="call" runs a granted tool (scripts directly, pipelines step by step) and returns a bounded summary/data, artifacts, run_id and for pipelines per-step tool run_ids; action="propose" submits or updates a draft for user review — pass kind="script" with source or entry_path, or kind="pipeline" with steps [{tool_id, input}] (pipeline templates use {{input.field}}, {{steps.N.summary}}, {{steps.N.data.field}}, {{steps.N.artifacts.N}}). Drafts are NOT executable; only the human user publishes, disables and grants tools in the Superteam panel. Never invent permissions or bypass TOOL_NOT_GRANTED. Prefer a matching granted tool (pipeline for multi-step work) over repeating scripts or instructions in context.',
       parameters: objectSchema({
         action: { type: 'string', enum: ['list', 'describe', 'call', 'propose'], description: 'list = granted tools; describe = full schema and contract; call = invoke with input; propose = submit a draft for user review.' },
         tool_id: { type: 'string', description: 'Tool key for describe/call/propose (lowercase letters, digits, underscore, hyphen; max 48).' },
+        kind: { type: 'string', enum: ['script', 'pipeline'], description: 'For action=propose: script = single Node script using source/entry_path and risk/timeout; pipeline = ordered composition using steps.' },
         input: { type: 'object', additionalProperties: true, description: 'For action=call: JSON input object matching the tool input_schema.' },
         name: { type: 'string', description: 'For action=propose: short display name (max 80 chars).' },
         description: { type: 'string', description: 'For action=propose: what the tool does, when to use it and its output contract (max 4000 chars). Keep it concise.' },
@@ -858,22 +859,9 @@ export function apply(ctx, options = {}) {
         input_schema: { type: 'object', additionalProperties: true, description: 'For action=propose: JSON Schema object with type "object" describing input fields.' },
         source: { type: 'string', description: 'For action=propose: complete single-file Node ESM script source. Use Node built-ins only. Read stdin JSON {input, context}; print one JSON object {summary, data?, artifacts?}.' },
         entry_path: { type: 'string', description: 'For action=propose: alternative to source; path to a script file inside the project workspace. The file is snapshotted into the draft.' },
+        steps: { type: 'array', minItems: 1, maxItems: 8, description: 'For action=propose with kind=pipeline: ordered steps [{tool_id, input}]; input templates may use {{input.field}}, {{steps.N.summary}}, {{steps.N.data.field}}, {{steps.N.artifacts.N}}. Step tools may be scripts or other published pipelines.', items: { type: 'object', additionalProperties: false, required: ['tool_id'], properties: { tool_id: { type: 'string' }, input: { type: 'object', additionalProperties: true } } } },
       }, ['action']),
       run: (store, args) => store.teamTools(args),
-    }),
-    makeTool(ctx, {
-      name: 'superteam_pipelines',
-      description: 'Use project shared pipelines: ordered multi-step compositions of already-published tools. Only pipelines published by the user AND granted to this employee are visible/callable. action="list" returns compact granted pipelines; action="describe" returns one pipeline\'s input schema, ordered steps and input templates; action="call" runs all steps in order with JSON input and returns a bounded summary, last-step data, artifacts, pipeline run_id and per-step tool run_ids; action="propose" submits or updates a pipeline draft for user review. Steps use published tools and may pass data with {{input.field}}, {{steps.0.summary}}, {{steps.0.data.field}} or {{steps.0.artifacts.0}}. Pipeline drafts are NOT executable; only the human user publishes, disables and grants pipelines in the Superteam panel. Use a pipeline when a task needs several deterministic steps; otherwise use superteam_tools.',
-      parameters: objectSchema({
-        action: { type: 'string', enum: ['list', 'describe', 'call', 'propose'], description: 'list = granted pipelines; describe = schema, steps and templates; call = run with input; propose = submit a draft for user review.' },
-        pipeline_id: { type: 'string', description: 'Pipeline key for describe/call/propose (lowercase letters, digits, underscore, hyphen; max 48).' },
-        input: { type: 'object', additionalProperties: true, description: 'For action=call: JSON input object matching the pipeline input_schema.' },
-        name: { type: 'string', description: 'For action=propose: short display name (max 80 chars).' },
-        description: { type: 'string', description: 'For action=propose: what the pipeline does, when to use it and its output contract (max 4000 chars).' },
-        input_schema: { type: 'object', additionalProperties: true, description: 'For action=propose: JSON Schema object with type "object" describing the pipeline input.' },
-        steps: { type: 'array', minItems: 1, maxItems: 8, description: 'For action=propose: ordered steps. Each step is { tool_id, input } where input is a JSON object; values may use {{input.field}} and {{steps.N.summary|data|artifacts}} placeholders.', items: { type: 'object', additionalProperties: false, required: ['tool_id'], properties: { tool_id: { type: 'string' }, input: { type: 'object', additionalProperties: true } } } },
-      }, ['action']),
-      run: (store, args) => store.teamPipelines(args),
     }),
     makeTool(ctx, {
       name: 'superteam_team_settings',

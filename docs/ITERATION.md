@@ -349,31 +349,15 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 
 **下一阶段目标：** 为 `ticketList` / `panelSnapshot` / 员工统计增加 SQL 条件查询、分页和索引；前端做虚拟列表/分页；看板改为按需生成；增加跨进程版本检测。只有这些完成后，才能真正支持“数据很多、团队很大”的长期运行。
 
-## 12. 项目级共享工具库（2027-01-01 最小版本）
+## 12. 统一工具模型：脚本与流水线（2027-01-01）
 
-**定位。** 员工之间共享的是“经过审核的工具合约”：工具源码、输入 schema、说明、风险级别、超时和版本由员工提交草稿，用户在面板审核后发布并逐员工授权。模型只拿到调用入口，不把长脚本或长操作说明重复塞进每个员工上下文，确定性工作由工具在模型外执行，只返回有界摘要和数据。
+**一个实体，两种 kind。** 工具库统一为 `team_tools`（`kind='script'|'pipeline'`），不再有独立的流水线表、独立流水线模型工具或独立流水线页签。脚本是原子能力；流水线是有序组合，步骤可以调用脚本或其他已发布流水线。两者共享 id、版本、名称、说明、输入 JSON Schema、风险、状态、授权和运行审计。
 
-- **存储。** SQLite `team_tools`（按 `tool_id, version` 保存不可变源码、schema、说明、风险、超时、哈希、状态和提出/发布员工）、`team_tool_grants`（`tool_id × employee_uid`）、`team_tool_runs`（每次调用尝试的审计，不保存输入原文）。账本 `schema_version` 升到 3；`docs/STORAGE.md` 有完整字段和保留策略。
-- **模型入口。** PM 与员工预设都只有 `superteam_tools`，支持 `list` / `describe` / `call` / `propose`。`list` 只返回已发布且授权给当前员工的工具；`describe` 才给完整说明、schema 和脚本契约；`call` 校验输入并执行；`propose` 提交草稿（`source` 或项目内 `entry_path` 快照）。草稿不可调用；模型侧没有发布、启停、删除草稿或授权动作。
-- **身份。** 任务 worker 通过 `claim_token`（work packet 末尾的 Task token）；直聊/自主席位通过 `employee_chats` 绑定；主 PM 通过 `office.pmSessionId`。授权始终按员工 UID 判定；`claim_token` 与直聊绑定属于不同员工时报 `TOOL_CALLER_MISMATCH`。
-- **执行。** `src/tool-library.mjs` 把单文件 Node ESM 源码写入系统临时目录，在项目根目录以子进程运行；仅继承 PATH/SystemRoot/TEMP 等白名单环境变量，不继承密钥。stdin 为 `{input, context}`，stdout 必须是 `{summary, data?, artifacts?}`；stdout 上限 64KB、stderr 上限 8KB、超时默认 30 秒（1–300 秒可配）。返回给模型的数据超过 6000 字符时截断为摘录；完整 stdout 只进运行记录。
-- **权限与失败。** 默认零授权；未发布 `TOOL_NOT_PUBLISHED`、未授权 `TOOL_NOT_GRANTED`、停用 `TOOL_DISABLED`、输入不合法 `TOOL_INPUT_INVALID`、脚本输出不合法 `TOOL_OUTPUT_INVALID`、超时 `TOOL_TIMEOUT`、非零退出 `TOOL_EXECUTION_FAILED`。拒绝和失败都记录运行（`status=denied/failed/timeout`），模型只能看到错误信息。
-- **发布与版本。** 一名员工只能修改自己提交的草稿（主 PM 会话可维护任意草稿），用户可在面板编辑任意草稿、发布或删除草稿。发布新版本会把旧的 `published`/`disabled` 版本标为 `superseded`，已有授权按 `tool_id` 保留并立即作用于新版本，因此发布前要求用户二次确认。用户可禁用/重新启用当前版本，禁用时调用报 `TOOL_DISABLED`，授权保留。
-- **面板。** 面板新增「工具库」页：上传/新建与编辑草稿（可从文件读取 .mjs/.js/.txt 源码）、待审核草稿（源码/schema 可展开、发布/删除二次确认）、已发布工具（状态、源码/schema、启停、按员工勾选授权）、运行记录（最近 50 条，含拒绝/失败/耗时/摘要/输出预览/产物）。非主 PM 会话可只读查看工具、源码、授权与运行记录（Host `getToolLibrary` → `getToolLibraryView`）；上传、编辑、发布、启停、删除草稿和授权仍只允许主 PM 会话，写端点全部要求主 PM 权限。
-- **边界。** 工具库保护“员工能否调用工具”和执行环境变量隔离，不把已发布脚本与 Host 文件系统隔离；脚本以 Host 用户权限、项目根目录运行，用户发布前必须审核源码。生产凭据不要放在 agent 可读环境；更强隔离需要独立运行器/独立凭据，属于后续工作。当前不做任意远端执行器、运行前审批流、跨项目工具市场或模型自助发布。
-- **示例。** `src/example-tools.mjs` 提供 4 个可试跑示例：`text_stats`（只读文本统计，全员授权）、`json_summary`（只读 JSON 摘要，仅主 PM）、`workspace_files`（只读项目文件清单，仅主 PM，跳过 `.git` / `node_modules` / `.super-team` 等）、`note_append`（写入 `.super-team/tool-notes.md`，默认不授权）；`scripts/seed-example-tools.mjs <project-root>` 幂等导入（已存在同名工具/草稿则跳过）。当前项目已备份并载入，实跑 `text_stats` 成功，未授权的 `note_append` 返回 `TOOL_NOT_GRANTED` 并写入审计。
-- **工具优先与流水线边界。** 为对抗“模型更愿意自己动手”的默认倾向，`_prepareWorkPacket` 会把执行员工已发布且已授权的工具列表（id、名称、风险、版本、简述）直接写进工作包；提示词要求工作前调用 `superteam_tools(action="list")`，有匹配工具必须优先 `describe` + `call`，不用时在 SUMMARY 说明原因，使用时把 `run_id` 写进 EVIDENCE。`list` 的 hint 也改为工具优先说明。员工不需要自主创建工具才能用上工具：授权/发布/来源由用户负责，员工只需判断和调用；重复劳动可由用户或 PM 存成工具。工具库仍是单步原子能力；流水线已作为上层独立实现（见 §13），不把工具库改名为流水线。
-- **测试。** 新增 `test/tool-library.test.mjs`（6 项：草稿不可调用/授权/撤销/启停/运行审计、claim token 与直聊身份、草稿归属与版本替代、输出截断/失败契约、schema 与 agent 入口无发布授权路径、示例工具实跑）和 Host/客户端断言；`npm run check` 全量 226 项通过。
-
-
-## 13. 流水线层（2027-01-01 实现）
-
-**定位。** 流水线是工具库之上的组合层：按顺序执行多个已发布的工具步骤，步骤之间可以传参。工具仍可单独使用；需要多个确定性步骤时用流水线。模型入口独立为 `superteam_pipelines`（`list` / `describe` / `call` / `propose`），PM/员工均可使用；发布、启停、删除草稿、按员工授权只在主 PM 面板完成。
-
-- **存储。** SQLite schema 升到 4：`team_pipelines`（按 `pipeline_id, version` 保存输入 schema、步骤、推导风险、状态、提出/发布员工）、`team_pipeline_grants`（`pipeline_id × employee_uid`）、`team_pipeline_runs`（每次调用尝试的审计，含步骤摘要与 tool run id，不保存输入原文）。工具与流水线版本都不可变，发布新版本会把旧的 `published`/`disabled` 标为 `superseded`。
-- **步骤与传参。** 流水线最多 8 步；每步 `{ tool_id, input }`，保存草稿和发布时校验工具存在且当前已发布，发布时把 `version` 固定为工具当前版本；工具升级不会改变已发布流水线，除非重新发布。步骤输入模板可用 `{{input.field}}`、`{{steps.N.summary}}`、`{{steps.N.data.field}}`、`{{steps.N.artifacts.N}}`；整个字符串只有一个占位符时保留原类型，嵌入文本时按字符串/JSON 拼接。缺失路径或危险键报 `PIPELINE_MAPPING_INVALID`。任一步失败即停，保留已完成步骤；工具被禁用会使步骤失败（`TOOL_DISABLED`）。
-- **授权与身份。** 流水线授权按员工 UID 独立于工具授权：授权流水线即可运行其固定步骤工具（无需额外逐个授权工具）。身份解析复用工具层：主 PM 会话、员工直聊绑定、任务 worker 的 `claim_token`；直聊/自主席位省略 token，任务执行模式必须带 work packet 末尾 Task token。流水线步骤通过 `team_tool_runs` 记录（`caller_kind='pipeline'`），流水线运行记录 `team_pipeline_runs`；输出包含最后一步受限数据、全部产物、步骤摘要与 `run_id`。
-- **面板。** 新增「流水线」页签（主 PM 可编辑，其他会话只读查看）：流水线草稿/发布/删除/启停、按员工勾选授权、最近 50 条运行记录；表单编辑输入 schema、工具步骤（从已发布工具中选择）与每步输入模板 JSON。工具库仍保留在独立「工具库」页签。
-- **示例。** `src/example-pipelines.mjs` 提供 `text_stats_json`（只读，text_stats → json_summary，演示 data 传递，全员授权）和 `text_note`（写入，text_stats → note_append，默认不授权）；`scripts/seed-example-tools.mjs` 同时幂等导入工具与流水线。
-- **工具优先注入。** 工作包同时列出员工已授权工具（`Available shared tools`）与流水线（`Available shared pipelines`）；提示词要求匹配时优先调用，不用时在 SUMMARY 说明原因，用了把 pipeline/tool run id 写进 EVIDENCE。工具/流水线授权与发布始终由用户负责，不依赖员工自主创建。
-- **测试。** 新增 `test/pipelines.test.mjs` 4 项（顺序执行与审计、示例只读流水线与模板错误、worker claim token 与工作包注入、草稿归属/版本固定/工具禁用失败）和 Host/客户端断言；`npm run check` 全量 232 项通过。当前项目已备份并载入示例流水线，实跑 `text_stats_json` 验证。
+- **存储（schema v5）。** `team_tools` 在公共字段之外：script 有 `source`/`source_sha256`/`timeout_ms`/`depth=1`/`steps='[]'`；pipeline 有 `steps=[{tool_id, version, input}]`（发布时固定版本）、递归 `risk` 和 `depth`（脚本 1；流水线 1+最大子深度，最大 5）。`team_tool_grants` 按 `tool_id × employee_uid`；`team_tool_runs` 统一记录 script 与 pipeline 调用（`kind`、状态、`caller_kind`、摘要、受限输出、产物、`steps` 步骤摘要），不存输入原文，只存字段名和哈希。每步及嵌套流水线各自有运行记录。
+- **定义与校验。** 流水线最多 8 步；保存/发布时校验步骤引用的工具存在且当前已发布并固定其版本；只能引用已发布工具、不能引用当前正在发布的自身版本，按版本天然无环；深度超限报 `TOOL_DEPTH_EXCEEDED`。步骤输入模板支持 `{{input.field}}`、`{{steps.N.summary}}`、`{{steps.N.data.field}}`、`{{steps.N.artifacts.N}}`；整串单占位符保留类型，嵌入按字符串/JSON 拼接，缺失路径/危险键报 `PIPELINE_MAPPING_INVALID`。工具升级不改变已发布流水线固定版本，工具禁用会让步骤失败。
+- **模型入口。** 只有 `superteam_tools`（`list`/`describe`/`call`/`propose`）：list 返回已授权工具的 kind/风险/版本/步骤链；describe 返回 kind、schema、脚本契约或步骤模板；call 统一执行脚本或流水线并返回 `run_id`（流水线另含每步 tool run id）；propose 需 kind：script 用 source/entry_path，pipeline 用 steps 数组。草稿不可执行；模型侧没有发布、启停、删除或授权动作。
+- **身份与授权。** 复用 `_resolveTeamToolCallerUnsafe`：任务 worker 用 `claim_token`，主 PM 用总部会话，直聊/自主席位用员工绑定。授权按 tool_id × employee_uid；授权一个流水线即可运行其固定版本内的步骤工具，不要求员工额外获得每个子工具授权；直接调用脚本仍需要脚本授权。
+- **生命周期与面板。** 员工只能修改自己提交的草稿（主 PM 会话可维护任意草稿），用户在主 PM 面板编辑任意草稿、发布/删除二次确认、启用/禁用、按员工勾选授权。发布新版本会把旧 `published`/`disabled` 标为 `superseded` 并保留源码/步骤；新版本立即应用已有授权。面板只有一个「工具库」页签：创建/编辑时选择 kind（脚本填风险/超时/源码；流水线从已发布工具中选步骤并填模板），查看步骤链/源码/schema，运行记录显示 kind 与步骤 run id。主 PM 可编辑，非主 PM 只读查看。
+- **工具优先。** 工作包列出员工所有已授权工具（脚本与流水线，含 kind/风险/版本/步骤链/深度）；提示词要求先看列表，匹配时优先 describe+call，不用时在 SUMMARY 说明原因，用了把 run_id（及步骤 run_id）写进 EVIDENCE。授权/发布/来源由用户负责，不依赖员工自主创建。
+- **无兼容迁移。** 用户尚未正式使用，schema v5 检测到旧独立工具/流水线表结构时直接删除 `team_tools`/`team_tool_grants`/`team_tool_runs`/`team_pipelines`/`team_pipeline_grants`/`team_pipeline_runs` 并重建统一三表；不迁移旧示例记录。升级前备份 `.super-team`。当前项目已备份（`Desktop\superteam-backups\20270101-132116-before-unified-tools`）并重新载入 6 个统一示例工具（4 脚本 + 2 流水线），实跑 `text_stats_json` 成功，嵌套流水线在测试中验证。
+- **测试。** `test/tool-library.test.mjs` 6 项 + `test/pipelines.test.mjs` 4 项 + Host/客户端断言，覆盖脚本/流水线统一入口、嵌套流水线、数据传递、授权、版本固定、禁用与失败、worker claim token、工作包注入与面板；`npm run check` 全量 232 项通过。

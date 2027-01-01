@@ -92,6 +92,7 @@ console.log(JSON.stringify({
 export const EXAMPLE_TOOLS = [
   {
     tool_id: 'text_stats',
+    kind: 'script',
     name: '文本统计',
     description: '统计输入文本的字符数、非空白字符数、英文单词/中文字数和行数。只读且确定性强，适合内容检查、字数验收或工具库冒烟测试。',
     risk: 'read',
@@ -109,6 +110,7 @@ export const EXAMPLE_TOOLS = [
   },
   {
     tool_id: 'json_summary',
+    kind: 'script',
     name: 'JSON 摘要',
     description: '解析输入 JSON 字符串，返回类型、顶层键或数组长度。只读，适合快速验证结构化数据，失败时会报告解析错误。',
     risk: 'read',
@@ -126,6 +128,7 @@ export const EXAMPLE_TOOLS = [
   },
   {
     tool_id: 'workspace_files',
+    kind: 'script',
     name: '工作区文件清单',
     description: '有界列出项目根目录下的文件路径和大小，可过滤扩展名；跳过 .git、node_modules、.super-team、dist、build 和 worktrees 等目录，最多返回 200 个。只读，适合快速盘点项目文件。',
     risk: 'read',
@@ -143,6 +146,7 @@ export const EXAMPLE_TOOLS = [
   },
   {
     tool_id: 'note_append',
+    kind: 'script',
     name: '追加工具备注',
     description: '向项目内 .super-team/tool-notes.md 追加一条带时间、员工 UID 的短备注。写入型示例，用来验证风险级别和授权开关；默认不授权给任何员工，需要你在面板里手动授权后才能调用。',
     risk: 'write',
@@ -156,6 +160,44 @@ export const EXAMPLE_TOOLS = [
       additionalProperties: false,
     },
     source: NOTE_APPEND_SOURCE,
+    demo_grants: [],
+  },
+  {
+    tool_id: 'text_stats_json',
+    kind: 'pipeline',
+    name: '文本统计 JSON',
+    description: '先调用文本统计，再把统计结果数据传给 JSON 摘要工具。只读，演示步骤间 data 传递。',
+    input_schema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', minLength: 1, maxLength: 20000, description: '要处理的文本。' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    steps: [
+      { tool_id: 'text_stats', input: { text: '{{input.text}}' } },
+      { tool_id: 'json_summary', input: { json: '{"stats": {{steps.0.data}}}' } },
+    ],
+    demo_grants: 'all',
+  },
+  {
+    tool_id: 'text_note',
+    kind: 'pipeline',
+    name: '文本统计并记备注',
+    description: '先统计文本，再把摘要追加到 .super-team/tool-notes.md。写入型示例，默认不授权，方便你在面板里勾选授权后试跑。',
+    input_schema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', minLength: 1, maxLength: 20000, description: '要处理的文本。' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    steps: [
+      { tool_id: 'text_stats', input: { text: '{{input.text}}' } },
+      { tool_id: 'note_append', input: { note: '文本统计：{{steps.0.summary}}' } },
+    ],
     demo_grants: [],
   },
 ]

@@ -16,8 +16,7 @@
 - **可配置岗位与员工，而不是临时拉人**：岗位只表示能力与分组；员工才是身份主实体，有永久 UID（E0001 起）、团队唯一姓名、可多选岗位（允许跨岗位）、职责、模型、唤醒、记忆、直聊和收件箱。内置项目经理 PM、策划/架构、数值/平衡、开发、测试、审计六个岗位。
 - **每个员工可以指定自己的模型**：员工配置里可以单独写 `provider / model / reasoning_effort`，例如 PM 用 DeepSeek、策划员工用 Kimi K3.2 Flash；不指定就继承 PM 的模型。
 - **每个员工独立的长期记忆**：保存在工作区 `.super-team/ledger.sqlite` 的员工记忆表，跨会话保留，不同员工之间互不串味，不同项目各自独立；同一跨岗位员工共享一份记忆。
-- **共享工具库与权限隔离**：员工可提交单文件 Node 脚本草稿（带输入 schema、说明、风险级别、超时），只有用户在主 PM 面板审核、编辑、发布、启停并按员工 UID 授权。模型只通过一个 `superteam_tools` 入口按需发现和调用已授权工具，长脚本与长说明不必重复塞进上下文；默认零授权，未授权/停用/未发布的工具会被拒绝并记入运行审计。工具库页也展示最近 50 条运行记录。
-- **项目流水线**：在工具库之上把多个已发布工具按顺序串联，支持流水线输入 schema、步骤间传参（`{{input.x}}` / `{{steps.N.summary}}` / `{{steps.N.data.x}}`）、发布时固定工具版本、按员工独立授权、顺序执行与逐步运行审计；任一步失败即停。模型侧 `superteam_pipelines` 只有 `list` / `describe` / `call` / `propose`，发布、启停和授权仍只在主 PM 面板。
+- **统一工具库：脚本与流水线**：工具库只有一个实体，`kind=script` 是单文件 Node 脚本，`kind=pipeline` 是有序组合，步骤可以调用脚本或其他已发布流水线。两者共享 UID/版本生命周期、输入 JSON Schema、风险、按员工 UID 授权、运行审计和同一个 `superteam_tools` 模型入口；流水线最多 8 步、嵌套最多 5 层，发布时固定步骤工具版本，任一步失败即停。模型只能通过 `list` / `describe` / `call` / `propose` 使用；发布、启停、删除草稿和授权只属于用户。
 - **事件驱动的自动交接**：子代理完成后 DSH 唤醒 PM；PM 自动领取下一步并派出下一个岗位：
   `策划 → 开发 → 测试 → 审计 → PM 交付`。
 - **独立验收**：测试/审计是单独岗位，使用真实文件、命令和测试结果作为证据；不通过会把证据打回开发。
@@ -76,15 +75,14 @@ dsh plugin --profile <你的profile名> add github:yuyuaqwq/dsh-super-agent-team
 
 ### 会话内配置面板
 
-在会话输入框下方选择「超级团队配置」。面板顶部固定显示项目名称和当前指挥台状态，下面按「概况 / 工单 / 版本 / 员工 / 岗位 / 工具库 / 流水线 / 模板 / 值班」分区组织（版本页标题是「版本发布」）：
+在会话输入框下方选择「超级团队配置」。面板顶部固定显示项目名称和当前指挥台状态，下面按「概况 / 工单 / 版本 / 员工 / 岗位 / 工具库 / 模板 / 值班」分区组织（版本页标题是「版本发布」）：
 
 - **概况**：项目目标、主 PM 指挥台和当前焦点任务。
 - **工单**：查看各状态工单数量和列表；支持搜索、按状态/类型/岗位/员工/标签/自定义字段筛选，列表与看板切换，保存/排序/跨项目共享视图，以及看板安全流转。工单行和详情同时显示流程岗位与具体员工；需要你决定的工单会直接显示问题；新建工单时可为每个步骤指定员工（不指定时同岗位启用员工都可领取），也可多选共同关注岗位。
 - **版本**：展示自主迭代、当前版本、交付进度、发版门禁、审批与发布记录。版本引用的都是真实工单；工单行同样显示负责人两层信息。主 PM 可在这里管理版本和审批状态。
 - **员工**：只维护员工名册，平铺列出每名员工的 UID、姓名、岗位标签、状态、模型路线、工作统计和操作；可新增、编辑、停用员工，维护唯一姓名、所属岗位（多选）、职责、模型、唤醒和启用状态；点员工进入详情可查看当前工作、历史记录、长期记忆、直聊和收件箱。不再按岗位分组显示卡片，岗位管理也不会混进来。移除员工岗位或停用时会检查进行中的任务。模型从 DSH Model 目录下拉选择，可选推理强度；不指定就继承 PM 模型。
 - **岗位**：只维护岗位能力、默认流程和岗位列表（名称、id、是否可执行、员工数量、编辑/删除）；新增岗位自动创建默认员工，删除时显示员工占用、未交付任务或活跃版本策略等阻塞原因。职责、模型、唤醒、记忆、直聊和收件箱仍归员工，不在岗位页配置。
-- **工具库**：上传/新建或编辑员工提交的工具草稿（来源代码或 `.mjs/.js/.txt` 文件），查看源码与输入 schema，二次确认后发布或删除草稿；已发布工具可启用/禁用、查看版本与源码、按员工勾选授权（勾选即保存，取消即收回）；下方显示最近 50 条调用记录（含拒绝、失败、超时、耗时与输出摘要）。主 PM 会话可编辑；其他会话也可以打开工具库**只读查看**工具、源码、授权和运行记录，但不能上传、编辑、发布、启停或授权。
-- **流水线**：按顺序组合多个已发布工具（最多 8 步），每步选择工具并填写输入模板 JSON；可编辑流水线输入 schema、查看步骤与固定工具版本、二次确认发布/删除草稿、启用/禁用、按员工勾选授权、查看最近 50 条流水线运行记录和每步 tool run id。主 PM 会话可编辑，其他会话只读查看；流水线授权独立于工具授权，授权后即可运行其步骤工具。
+- **工具库**：上传/新建或编辑草稿时选择类型：脚本（来源代码或 `.mjs/.js/.txt` 文件，风险/超时）或流水线（从已发布工具中选择步骤并填输入模板 JSON，可套脚本或流水线，最多 8 步、5 层嵌套）。可查看源码或步骤、输入 schema，二次确认后发布或删除草稿；已发布工具可启用/禁用、查看版本与源码/步骤、按员工勾选授权（勾选即保存，取消即收回）；下方显示最近 50 条调用记录（含拒绝、失败、超时、耗时、输出摘要和流水线步骤 run id）。主 PM 会话可编辑；其他会话可以打开工具库**只读查看**工具、源码/步骤、授权和运行记录，不能上传、编辑、发布、启停或授权。
 - **模板**：查看、预览、套用、复制、编辑和删除团队模板；模板定义岗位能力、默认流程和默认员工种子，套用不会覆盖已有员工的职责、模型、记忆或直聊。
 - **值班**：查看值班状态、检查间隔和下次触发，启用、暂停或取消长期值班。
 
@@ -400,8 +398,7 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 | `superteam_memory` | 有界读取、关键词查询、追加或压缩某名员工的长期记忆；传 `employee_uid`，省略即主 PM |
 | `superteam_role_config` | 查看/新增/修改岗位能力（`list` / `set`：只维护岗位 id、名称、`assignable`） |
 | `superteam_employees` | 管理员工：`list` / `set` / `set_primary_pm`；维护永久 UID、团队唯一姓名、可跨岗位的 `roles`、职责、模型、唤醒与启用状态 |
-| `superteam_tools` | 使用项目共享工具库：`list` 只列已发布且授权给当前员工的工具；`describe` 取完整说明、输入 schema 与脚本契约；`call` 传 JSON `input` 执行并返回有界摘要、`data`、`artifacts` 和 `run_id`；`propose` 提交或更新草稿（`source` 或项目内 `entry_path`）。草稿不可调用；发布、启停、删除草稿和授权只能在主 PM 面板由用户完成 |
-| `superteam_pipelines` | 使用项目共享流水线：`list` / `describe` / `call` / `propose`；步骤输入模板引用 `{{input.x}}`、`{{steps.N.summary}}`、`{{steps.N.data.x}}`；`call` 按顺序执行并返回最后一步数据、产物、流水线 `run_id` 与每步 tool run id；草稿不可调用，发布/启停/授权只属于用户 |
+| `superteam_tools` | 统一工具入口：`list` 返回已授权工具（含 kind）；`describe` 返回 kind、说明、输入 schema 与脚本契约或步骤模板；`call` 统一执行脚本或流水线并返回有界摘要、`data`、`artifacts`、`run_id`（流水线另含每步 run id）；`propose` 提交草稿（script 用 `source`/`entry_path`，pipeline 用 `steps` 数组）。草稿不可调用；发布、启停、删除草稿和授权只能在主 PM 面板由用户完成 |
 | `superteam_team_settings` | 查看/修改并行与集成设置（`get` / `set`：`max_parallel_workers`、`integration_command`、`integration_timeout_ms`、`serial_roles`）；仅用户明确要求并行时开启 |
 | `superteam_team_template` | 查看、预览、套用团队模板（`list` / `preview` / `apply`），或在明确要求下把当前团队另存为模板（`save_current`） |
 | `superteam_tick` | 管理这个项目的后台值班：`ensure` 创建/更新/恢复、`status` 查看、`pause` 暂停、`disable` 取消 |
@@ -417,7 +414,7 @@ PM 会用 `superteam_autonomy` 启用授权并确保唯一值班，先在统一�
 
 ### 工具库示例
 
-仓库附带 4 个工具示例（`src/example-tools.mjs`）和 2 条流水线示例（`src/example-pipelines.mjs`），可用脚本幂等导入当前项目（已存在同名工具、流水线或草稿时会跳过，不覆盖你的修改）：
+仓库附带 6 个统一示例工具（`src/example-tools.mjs`）：4 个脚本（`text_stats`、`json_summary`、`workspace_files`、`note_append`）和 2 个流水线工具（`text_stats_json` = text_stats → json_summary；`text_note` = text_stats → note_append）。可用脚本幂等导入当前项目（已存在同名工具或草稿时会跳过，不覆盖你的修改）：
 
 ```bash
 node scripts/seed-example-tools.mjs <project-root>
@@ -434,7 +431,7 @@ node scripts/seed-example-tools.mjs <project-root>
 
 当前项目已载入这些工具与流水线示例；`mygame` 尚未载入。可以在面板里把 `note_append` 或 `text_note` 授权给某名员工再调用，验证写入与运行审计，也可以撤销 `text_stats` 验证立即拒绝。示例只在项目根目录读写，不接触生产资源。
 
-**工具优先与流水线：** PM/员工提示词要求先看可用工具与流水线，匹配时优先调用而不是自己重写；员工任务工作包会自动列出该员工已授权工具与流水线（id、名称、风险、版本、简述/步骤链），不用时需在 SUMMARY 说明原因，使用时把 `run_id` 和步骤 tool run id 写进 EVIDENCE。这样不依赖员工主动创建：授权和发布由用户负责，员工只需判断和调用。工具库是单步原子能力，流水线是上层组合层；两者独立页签，流水线引用已发布工具并固定版本。
+**工具优先：** PM/员工提示词要求先看可用工具，匹配时优先调用而不是自己重写；员工任务工作包会自动列出该员工已授权工具（脚本和流水线，含 kind、风险、版本、简述/步骤链、深度），不用时需在 SUMMARY 说明原因，使用时把 `run_id` 和步骤 tool run id 写进 EVIDENCE。授权和发布由用户负责，员工只需判断和调用。工具库内所有工具（脚本或流水线）统一使用 kind 区分，流水线可以套脚本或流水线。
 
 任务修订号：每个任务的 `revision` 从 1 开始，任何元数据或 history 变更都会递增。`superteam_status`、`superteam_claim`、`superteam_complete`、`superteam_deliver` 等结果都会返回 revision；所有任务变更工具都要求传入 `expected_revision`，过期修订会返回 `TASK_STALE_REVISION`，必须先重读再重试。`superteam_task_update` 只改任务元数据，不绕过状态机；运行中的任务不能编辑。
 
@@ -509,7 +506,7 @@ node scripts/seed-example-tools.mjs <project-root>
 https://github.com/yuyuaqwq/dsh-super-agent-team
 ```
 
-发布前运行检查。截至 2027-01-01 共 **232 项测试全部通过**，覆盖账本与状态机、自主迭代与版本队列（版本引用真实工单）、统一工单类型注册表与模板默认类型、类型与字段选项配色、默认色持久化、报告人/负责人流转与多负责人、员工提交工单工具、共享工具库（草稿/发布/启停/授权/身份解析/执行契约/示例工具与面板）、流水线（顺序执行/传参/版本固定/授权/失败/示例与面板）、版本工作台与工单卡片视觉结构、工单与版本折叠展开、插件 YAML 配置缩进保护、工单字段/自定义字段/评论/关闭重开、任务详情与保存视图/自定义字段筛选/跨项目共享视图、版本页与全局页跳转、工单页布局与视觉结构、Host RPC 与面板操作、长期值班、模板、直聊与会议、员工自主唤醒、任务存储与迁移，以及真实临时 git 仓库上的并行/集成/模型覆盖/预算/租约测试；更细的旧分项见下方历史验证记录：
+发布前运行检查。截至 2027-01-01 共 **232 项测试全部通过**，覆盖账本与状态机、自主迭代与版本队列（版本引用真实工单）、统一工单类型注册表与模板默认类型、类型与字段选项配色、默认色持久化、报告人/负责人流转与多负责人、员工提交工单工具、共享工具库（脚本/流水线统一 kind、嵌套、步骤传参、版本固定、草稿/发布/启停/授权/身份解析、执行契约、示例与面板）、版本工作台与工单卡片视觉结构、工单与版本折叠展开、插件 YAML 配置缩进保护、工单字段/自定义字段/评论/关闭重开、任务详情与保存视图/自定义字段筛选/跨项目共享视图、版本页与全局页跳转、工单页布局与视觉结构、Host RPC 与面板操作、长期值班、模板、直聊与会议、员工自主唤醒、任务存储与迁移，以及真实临时 git 仓库上的并行/集成/模型覆盖/预算/租约测试；更细的旧分项见下方历史验证记录：
 
 ```bash
 npm run check
@@ -588,5 +585,7 @@ git push
 - 面板拆分与工具库示例（2027-01-01）：把原「岗位与员工」页拆成「员工」和「岗位」两个页签：员工页平铺员工名册（UID、姓名、岗位标签、状态、模型、操作），不再按岗位分组显示卡片；岗位页只维护岗位能力、默认流程、岗位列表和增删改，职责/模型/记忆等仍在员工上。工具库页本身只保留草稿、已发布工具、员工授权和运行记录卡片。新增 `src/example-tools.mjs` 与 `scripts/seed-example-tools.mjs`（命令 `node scripts/seed-example-tools.mjs <project-root>`）：4 个示例 `text_stats`（只读，全员授权）、`json_summary`（只读，仅主 PM）、`workspace_files`（只读，仅主 PM）、`note_append`（写入，默认不授权）。已备份当前项目账本到 `Desktop\superteam-backups\20270101-123011-before-example-tools` 并载入 4 个示例；实跑 `text_stats` 成功（run #1），未授权的 `note_append` 返回 `TOOL_NOT_GRANTED` 并记入运行记录。新增示例工具测试后 `npm run check` 全量 226 项通过。本次客户端改动需要重新加载/重启 DSH 后才生效。
 
 - 流水线层（2027-01-01）：SQLite schema 升到 4，新增 `team_pipelines`（版本化输入 schema、有序步骤、推导风险、状态、提出/发布员工）、`team_pipeline_grants`（流水线 × 员工 UID）、`team_pipeline_runs`（运行审计，保存步骤 tool run id 与摘要，不保存输入原文）。新增 `src/pipeline-library.mjs`：流水线定义校验与模板路径解析（`{{input.field}}`、`{{steps.N.summary}}`、`{{steps.N.data.field}}`、`{{steps.N.artifacts.N}}`，整串占位符保留类型，嵌入按字符串/JSON 拼接，拒绝危险键）。`TeamStore` 新增流水线草稿/发布/启停/删除/授权、`superteam_pipelines` 的 list/describe/call/propose、顺序执行与逐步工具审计；发布时把步骤固定到工具当前版本，工具升级不改变已发布流水线，工具禁用会使步骤失败，流水线授权独立于工具授权。PM/员工提示词与工作包同时注入已授权流水线与工具优先规则；新增面板「流水线」页签（主 PM 可编辑，其他会话只读）、Host 六个流水线 RPC（写入仅主 PM，读取可用 `getPipelineLibrary`）。新增 `src/example-pipelines.mjs`：`text_stats_json`（只读，text_stats → json_summary，全员授权）与 `text_note`（写入，text_stats → note_append，默认不授权）；`scripts/seed-example-tools.mjs` 同步导入。新增 `test/pipelines.test.mjs` 4 项、Host 流水线权限/读查看测试与客户端结构测试；`npm run check` 全量 232 项通过。当前项目已备份并载入工具与流水线示例，实跑 `text_stats_json` 成功；需要完整重启 DSH 后流水线页与 `superteam_pipelines` 才生效。
+
+- 统一工具模型（2027-01-01，取代上面的独立工具/流水线两套实现）：按“流水线就是工具，可以套工具或流水线”统一为 `team_tools`（`kind=script|pipeline`）；schema 升到 5，删除旧的 `team_pipelines` / `team_pipeline_grants` / `team_pipeline_runs` 表和 `src/pipeline-library.mjs`、`src/example-pipelines.mjs`，模型入口统一为唯一的 `superteam_tools`，客户端只保留一个「工具库」页签（按 kind 创建脚本或流水线）。流水线步骤 `steps=[{tool_id, input}]` 可引用脚本或其他已发布流水线；保存/发布时固定子工具版本，递归推导风险（任一 write 即 write）和深度（最大 5），最多 8 步；模板占位符与其他执行契约不变。授权按 tool_id 统一：授权流水线即可运行其固定版本里的步骤工具，直接调用脚本仍需脚本授权；运行记录统一到 `team_tool_runs`（含 kind 和 steps 步骤摘要，每步/嵌套流水线各自有运行记录）。工作包和提示词只列 `superteam_tools` 并注入所有已授权工具（含 kind/pipeline 步骤链）。当前项目账本已备份到 `Desktop\superteam-backups\20270101-132116-before-unified-tools`，清空旧示例后重新载入 4 个脚本 + 2 个流水线示例，实跑 `text_stats_json` 成功；嵌套流水线有自动测试。`npm run check` 全量 232 项通过。需完整重启 DSH 加载新表结构、Host、预设和客户端。
 
 更详细的设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。

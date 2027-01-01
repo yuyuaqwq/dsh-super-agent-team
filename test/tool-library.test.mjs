@@ -141,7 +141,7 @@ test('task workers use the claim token for identity; direct chats use the employ
   assert.equal(claimed.employee_uid, 'E0004')
   assert.ok(claimed.token)
   assert.match(claimed.instruction, /## Available shared tools \(granted to this employee\)/)
-  assert.match(claimed.instruction, /- demo_echo \(Demo echo; risk=read; v1\)/)
+  assert.match(claimed.instruction, /- demo_echo \(Demo echo; kind=script; risk=read; v1\)/)
   assert.match(claimed.instruction, /claim_token equal to the Task token/)
   await assert.rejects(
     () => store.teamTools({ sessionId: 'worker-session', action: 'call', tool_id: 'demo_echo', input: { name: 'worker', count: 2 } }),
@@ -318,12 +318,11 @@ test('bundled example tools run in a clean project and cover read, write, grant 
     await store.saveToolDraft({
       sessionId: 'pm-session',
       tool_id: example.tool_id,
+      kind: example.kind,
       name: example.name,
       description: example.description,
-      risk: example.risk,
-      timeout_ms: example.timeout_ms,
       input_schema: example.input_schema,
-      source: example.source,
+      ...(example.kind === 'pipeline' ? { steps: example.steps } : { risk: example.risk, timeout_ms: example.timeout_ms, source: example.source }),
     })
     await store.publishToolDraft({ sessionId: 'pm-session', tool_id: example.tool_id })
     await store.setToolGrants({ sessionId: 'pm-session', tool_id: example.tool_id, employee_uids: ['E0001'] })

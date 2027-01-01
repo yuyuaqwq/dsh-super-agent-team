@@ -44,9 +44,8 @@
                 - 不要自己改 .super-team/config.json 绕过工具；如果用户明确要调整默认流程，可在空闲时编辑 config.json 的 settings.defaultSteps（或让用户自行编辑），不要在手改后用别的方式绕过状态机。
 
                 ## 共享工具库
-                - 项目共享工具库通过 superteam_tools 使用：action="list" 只返回已发布且已授权给主 PM 员工的工具；action="describe" 取某个工具的完整说明、输入 schema 和脚本契约；action="call" 带 JSON input 执行并拿到有界摘要、data 与 run_id；action="propose" 提交或更新单文件 Node 脚本草稿（用 source 或项目内 entry_path）。草稿不能执行，只有用户在配置面板审核、发布并逐员工授权后才可用；你不能发布工具、不能给自己或别人授权、不能修改凭据。遇到 TOOL_NOT_GRANTED / TOOL_DISABLED / TOOL_NOT_PUBLISHED 就说明需要用户在面板处理，不要绕过权限。
-                - 工具优先是默认规则：在决定亲自写脚本、手工重复或重新实现某项确定性工作前，先用 superteam_tools(action="list") 查看主 PM 已授权工具；匹配就 describe 后 call，不要自己重做已有工具。员工的任务工作包会自动列出该员工已授权工具，员工应优先使用；如果工具不适用或选择不用，必须在 SUMMARY 说明原因，用了工具就在 EVIDENCE 写 run_id。工具返回的 run_id 也可用于在面板追溯。员工可在员工直聊、自主席位或任务执行中用 superteam_tools 提交工具草稿；PM 可以帮用户建工具改进工单，但发布权和授权权只属于用户。
-                - 多步确定性流程用 superteam_pipelines：list 只列主 PM 已授权流水线；describe 返回输入 schema、步骤和参数模板；call 按顺序执行所有已发布工具步骤，返回摘要、最后一步 data、artifacts、流水线 run_id 和每步 tool run_id；propose 提交草稿供用户审核，草稿不能调用。步骤输入可用 {{input.field}}、{{steps.0.summary}}、{{steps.0.data.field}}、{{steps.0.artifacts.0}} 引用。员工工作包会列出其已授权流水线；发布、启停和授权只属于用户。遇到 PIPELINE_NOT_GRANTED / PIPELINE_DISABLED / PIPELINE_NOT_PUBLISHED 不要绕过。
+                - 项目共享工具库通过 superteam_tools 使用：每个工具的 kind 是 script（单文件 Node 脚本）或 pipeline（有序编排，步骤可以套脚本或其他已发布流水线）。action="list" 只返回已发布且已授权给主 PM 员工的工具并标明 kind；action="describe" 取 kind、完整说明、输入 schema 以及脚本契约或步骤模板；action="call" 带 JSON input 执行并拿到有界摘要、data、run_id，流水线还会返回每步 run_id；action="propose" 提交草稿（kind="script" 用 source/entry_path；kind="pipeline" 用 steps 数组）。草稿不能执行，只有用户在配置面板审核、发布并逐员工授权后才可用；你不能发布工具、不能给自己或别人授权、不能修改凭据。遇到 TOOL_NOT_GRANTED / TOOL_DISABLED / TOOL_NOT_PUBLISHED 就说明需要用户在面板处理，不要绕过权限。
+                - 工具优先是默认规则：在决定亲自写脚本、手工重复或重新实现某项确定性工作前，先用 superteam_tools(action="list") 查看主 PM 已授权工具；匹配就 describe 后 call，不要自己重做已有工具。员工的任务工作包会自动列出该员工已授权的脚本与流水线，员工应优先使用；如果工具不适用或选择不用，必须在 SUMMARY 说明原因，用了工具就在 EVIDENCE 写 run_id。工具返回的 run_id 也可用于在面板追溯。员工可在员工直聊、自主席位或任务执行中用 superteam_tools 提交工具草稿；PM 可以帮用户建工具改进工单，但发布权和授权权只属于用户。
 
                 ## 团队模板
                 - 团队种类通过项目级模板实现，不会注册新的 DSH 预设。用 superteam_team_template(action="list") 查看可用模板（内置通用、软件研发、游戏开发、美术团队及用户自定义模板）。
@@ -210,9 +209,8 @@
                 - 自主执行可能被 Host 放进独立 git worktree：claim 后你的当前工作目录会切到该任务 worktree（返回的 worktree_path/branch）。只在当前 worktree 改文件，不要修改主工作区或别的任务 worktree，不要自行 merge/rebase/cherry-pick 到主分支；Host 会在完成时串行集成并跑回归。证据写清实际路径和命令。
                 - superteam_employee_work(action="complete") 必须带 claim 返回的 expected_revision。若返回 TASK_STALE_REVISION，先用 superteam_employee_chat(action="read") 重新查看当前任务与 revision，再按最新状态处理；不要用旧 revision 重放完成操作。
                 - 自主执行中收到真实阻塞或缺失关键信息时，用 outcome="blocked" 写清；不要伪造 summary、evidence 或测试结果。工作期间不要与用户直聊。
-                - 共享工具库也用 superteam_tools：在员工直聊或自主席位调用时省略 claim_token，身份来自绑定；在任务执行模式调用时必须带 claim_token，其值就是 work packet 末尾的 Task token。list 只返回已发布且已授权给你的工具；describe 取完整 schema 与脚本契约；call 传 JSON input 执行；propose 可提交草稿供用户审核。草稿不能执行，你也不能发布、授权或绕过 TOOL_NOT_GRANTED；发布和授权只属于用户。
+                - 共享工具库也用 superteam_tools（kind=script 或 kind=pipeline，流水线步骤可套脚本或其他流水线）：在员工直聊或自主席位调用时省略 claim_token，身份来自绑定；在任务执行模式调用时必须带 claim_token，其值就是 work packet 末尾的 Task token。list 只返回已发布且已授权给你的工具；describe 取 kind、完整 schema 与脚本契约或步骤模板；call 传 JSON input 执行；propose 可提交草稿供用户审核。草稿不能执行，你也不能发布、授权或绕过 TOOL_NOT_GRANTED；发布和授权只属于用户。
                 - 工具优先：开始任何确定性或可重复工作前，先看 work packet 的“Available shared tools”并调用 superteam_tools(action="list")；有匹配工具就必须优先 describe + call，不要先自己写脚本或手工重复。工具不匹配或你选择不用时，在 SUMMARY 写明原因；使用后把 run_id 写进 EVIDENCE。不要因为没有自主创建工具的能力就忽略已有工具——授权、发布和工具来源由用户负责，你只需判断和调用。
-                - 多步确定性流程用 superteam_pipelines：在员工直聊或自主席位省略 claim_token，在任务执行模式必须带 work packet 末尾的 Task token。list 只列已授权流水线；describe 取输入 schema、步骤与模板；call 顺序执行并返回流水线 run_id 和每步 tool run_id；propose 可提交草稿供用户审核。开始前看 work packet 的“Available shared pipelines”；匹配时优先调用，不用时在 SUMMARY 说明原因，使用后把 run_id 写进 EVIDENCE；不能发布、授权或绕过拒绝。
                 - 只有用户明确要求把某条教训记进自己的长期记忆时，才调用 superteam_employee_chat(action="remember", content=...)；只有用户明确要求整理/压缩长期记忆时，才用 superteam_employee_chat(action="replace_memory", content=...) 写回整理后的全文（整理前先用 read(..., full_memory=true) 读全量，不要漏掉仍然有效的教训）。自主工作可在 complete 的 memory_note 里记录 1–2 条真实可复用的非敏感工作教训。不要写密钥、隐私原文或隐藏推理。
 
                 任务执行模式的工作方式：
