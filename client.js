@@ -631,14 +631,18 @@ window.__ModuleLoader__.load({
       tabTemplates: '模板',
       tabTools: '工具库',
       tabDocuments: '文档',
-      documentsIntro: '每位员工有自己的文档库：文档和文件夹必须挂在具体员工名下，员工只能管理自己的内容；文档默认私有，可只读分享给其他员工。这里可以按员工浏览和管理，其他会话只读查看。',
+      documentsIntro: '每位员工有自己的文档库：文档和文件夹必须挂在具体员工名下，员工只能管理自己的内容；文档默认私有，可只读分享给其他员工。这里可以用目录树按员工和文件夹浏览，其他会话只读查看。',
       documentsReadOnlyReturn: '文档页只读；员工文档、文件夹和分享只在主 PM 面板修改。',
       documentsRefresh: '刷新文档',
       documentsLoading: '正在读取文档…',
       documentsActionFailed: '文档操作失败：',
       documentsOwner: '所属员工',
       documentsAllOwners: '全部员工',
-      documentsOwnerHint: '用作浏览过滤；文档和文件夹必须归属某位员工，新建时可选择归属，创建后归属不可更改。',
+      documentsOwnerHint: '文档和文件夹必须归属某位员工；新建时可选择归属，创建后归属不可更改。',
+      documentsTreeTitle: '目录',
+      documentsTreeHelp: '点击员工或文件夹筛选；选中文件夹时包含其子文件夹下的文档。',
+      documentsTreeExpand: '展开',
+      documentsTreeCollapse: '折叠',
       documentsFolder: '当前文件夹',
       documentsRoot: '根目录',
       documentsNewFolder: '新建文件夹',
@@ -1546,14 +1550,18 @@ window.__ModuleLoader__.load({
       tabTemplates: 'Templates',
       tabTools: 'Tools',
       tabDocuments: 'Documents',
-      documentsIntro: 'Each employee has a document library. Documents and folders always belong to one employee; employees manage only their own content. Documents are private by default and may be shared read-only with other employees. Browse and manage by employee here; other sessions are read-only.',
+      documentsIntro: 'Each employee has a document library. Documents and folders always belong to one employee; employees manage only their own content. Documents are private by default and may be shared read-only with other employees. Browse employees and folders with the directory tree here; other sessions are read-only.',
       documentsReadOnlyReturn: 'Documents are read-only here; employees, folders and sharing can be changed only from the primary PM panel.',
       documentsRefresh: 'Refresh documents',
       documentsLoading: 'Loading documents…',
       documentsActionFailed: 'Document action failed: ',
       documentsOwner: 'Owner',
       documentsAllOwners: 'All employees',
-      documentsOwnerHint: 'Used as a view filter; documents and folders must belong to one employee. Choose the owner when creating; ownership cannot be changed later.',
+      documentsOwnerHint: 'Documents and folders must belong to one employee. Choose the owner when creating; ownership cannot be changed later.',
+      documentsTreeTitle: 'Folders',
+      documentsTreeHelp: 'Select an employee or folder to filter; a selected folder includes documents in its subfolders.',
+      documentsTreeExpand: 'Expand',
+      documentsTreeCollapse: 'Collapse',
       documentsFolder: 'Current folder',
       documentsRoot: 'Root',
       documentsNewFolder: 'New folder',
@@ -2475,6 +2483,25 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 .st-tool-grants{display:flex;flex-wrap:wrap;gap:8px 14px}
 .st-tool-grant{display:inline-flex;align-items:center;gap:6px;font-size:13px}
 .st-doc-content{margin:0;max-height:420px;overflow:auto;padding:14px;border:1px solid var(--st-line);border-radius:8px;background:var(--st-surface-2,var(--st-surface));color:var(--st-text);font-family:inherit;font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:break-word}
+.st-doc-layout{display:grid;grid-template-columns:minmax(220px,270px) minmax(0,1fr);gap:14px;align-items:start}
+.st-doc-tree{display:flex;flex-direction:column;gap:2px;min-width:0;max-height:600px;overflow:auto}
+.st-doc-tree-row{display:flex;align-items:center;gap:2px;min-width:0;border-radius:7px}
+.st-doc-tree-row.is-selected{background:color-mix(in srgb,var(--st-accent) 12%,transparent)}
+.st-doc-tree-toggle{appearance:none;border:0;background:transparent;color:var(--st-sub);width:20px;height:28px;flex:none;padding:0;cursor:pointer;font-size:12px;line-height:1;display:grid;place-items:center;border-radius:6px}
+.st-doc-tree-toggle:hover{color:var(--st-text);background:color-mix(in srgb,var(--st-text) 6%,transparent)}
+.st-doc-tree-toggle--placeholder{visibility:hidden;cursor:default}
+.st-doc-tree-toggle:focus-visible,.st-doc-tree-select:focus-visible{outline:2px solid var(--st-accent);outline-offset:1px}
+.st-doc-tree-select{appearance:none;border:0;background:transparent;color:var(--st-text);font:inherit;text-align:left;flex:1 1 auto;min-width:0;padding:5px 4px;display:flex;align-items:center;gap:6px;cursor:pointer;border-radius:6px}
+.st-doc-tree-select:hover{background:color-mix(in srgb,var(--st-text) 5%,transparent)}
+.st-doc-tree-select svg{color:var(--st-sub)}
+.st-doc-tree-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-doc-tree-count{margin-left:auto;color:var(--st-sub);font-size:11px;flex:none;font-variant-numeric:tabular-nums}
+.st-doc-tree-help{margin:2px 0 6px;color:var(--st-sub);font-size:11px;line-height:1.45}
+.st-doc-main{display:flex;flex-direction:column;gap:10px;min-width:0}
+.st-doc-breadcrumb{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:12px;line-height:1.5;color:var(--st-sub);min-width:0}
+.st-doc-breadcrumb-sep{color:var(--st-sub);opacity:.6}
+.st-doc-breadcrumb-current{color:var(--st-text);font-weight:500;min-width:0;overflow-wrap:anywhere}
+@media (max-width:820px){.st-doc-layout{grid-template-columns:minmax(0,1fr)}.st-doc-tree{max-height:280px}}
 `
 
     function Icon({ name, size = 16 }) {
@@ -4518,6 +4545,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [documentFormError, setDocumentFormError] = React.useState('')
         const [documentConfirm, setDocumentConfirm] = React.useState(null)
         const [documentBusy, setDocumentBusy] = React.useState('')
+        const [documentTreeExpanded, setDocumentTreeExpanded] = React.useState({})
 
         const uidRef = React.useRef(null)
         if (!uidRef.current) uidRef.current = `st-${Math.random().toString(36).slice(2, 10)}`
@@ -4826,6 +4854,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setDocumentLibraryError('')
           setDocumentOwnerUid('')
           setDocumentFolderId('')
+          setDocumentTreeExpanded({})
           setDocumentDetail(null)
           setDocumentDetailLoading(false)
           setDocumentDetailError('')
@@ -5023,6 +5052,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setDocumentLibraryError('')
           setDocumentOwnerUid('')
           setDocumentFolderId('')
+          setDocumentTreeExpanded({})
           setDocumentDetail(null)
           setDocumentDetailLoading(false)
           setDocumentDetailError('')
@@ -9160,21 +9190,23 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           return false
         }
 
-        function selectDocumentOwner(ownerUid) {
-          setDocumentOwnerUid(ownerUid)
-          setDocumentFolderId('')
-          setDocumentDetail(null)
-          setDocumentDetailLoading(false)
-          setDocumentDetailError('')
-          setDocumentNotice('')
-          setDocumentActionError('')
-          setDocumentForm(null)
-          setDocumentFormError('')
-          setDocumentConfirm(null)
-          documentDetailRequestRef.current += 1
+        function expandDocumentTreePath(ownerUid, folderId = '', library = documentLibrary) {
+          if (!ownerUid) return
+          const next = { [`employee:${ownerUid}`]: true }
+          const folders = library?.folders ?? []
+          const byId = new Map(folders.map(folder => [folder.id, folder]))
+          const seen = new Set()
+          let current = folderId ? byId.get(folderId) : null
+          while (current && !seen.has(current.id)) {
+            seen.add(current.id)
+            next[`folder:${current.id}`] = true
+            current = current.parent_folder_id ? byId.get(current.parent_folder_id) : null
+          }
+          setDocumentTreeExpanded(previous => ({ ...previous, ...next }))
         }
 
-        function selectDocumentFolder(folderId) {
+        function selectDocumentTree(ownerUid, folderId = '') {
+          setDocumentOwnerUid(ownerUid)
           setDocumentFolderId(folderId)
           setDocumentDetail(null)
           setDocumentDetailLoading(false)
@@ -9185,6 +9217,11 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           setDocumentFormError('')
           setDocumentConfirm(null)
           documentDetailRequestRef.current += 1
+          expandDocumentTreePath(ownerUid, folderId)
+        }
+
+        function toggleDocumentTreeNode(key) {
+          setDocumentTreeExpanded(previous => ({ ...previous, [key]: !previous[key] }))
         }
 
         function openDocument(documentId) {
@@ -9330,6 +9367,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             if (documentOwnerUid) {
               setDocumentOwnerUid(form.owner_uid)
               setDocumentFolderId(form.folder_id ?? '')
+              expandDocumentTreePath(form.owner_uid, form.folder_id ?? '', result.document_library)
             }
             setDocumentForm(null)
             setDocumentNotice(t('documentsSavedNotice'))
@@ -9362,8 +9400,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             if (currentSessionRef.current !== requestSession) return
             if (result.document_library) setDocumentLibrary(result.document_library)
             setDocumentOwnerUid(form.owner_uid)
-            if (form.mode === 'create' && result.folder?.id) setDocumentFolderId(result.folder.id)
-            else if (form.folder_id) setDocumentFolderId(form.folder_id)
+            const targetFolderId = form.mode === 'create' && result.folder?.id ? result.folder.id : form.folder_id
+            if (targetFolderId) setDocumentFolderId(targetFolderId)
+            expandDocumentTreePath(form.owner_uid, targetFolderId ?? '', result.document_library)
             setDocumentDetail(null)
             setDocumentDetailLoading(false)
             setDocumentForm(null)
@@ -9419,6 +9458,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             setDocumentConfirm(null)
             if (confirm.type === 'folder') {
               setDocumentFolderId(confirm.parent_folder_id ?? '')
+              expandDocumentTreePath(documentOwnerUid, confirm.parent_folder_id ?? '', result.document_library)
               setDocumentNotice(t('documentsFolderDeletedNotice'))
             } else {
               documentDetailRequestRef.current += 1
@@ -10923,6 +10963,114 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               h('button', { type: 'button', className: 'st-btn st-btn--secondary', onClick: () => setDocumentConfirm(null), disabled: Boolean(documentBusy) }, t('cancel'))))
         }
 
+        function renderDocumentTree(ownerUid, effectiveFolderId) {
+          const lib = documentLibrary
+          if (!lib) return null
+          const employees = lib.employees ?? []
+          const folders = lib.folders ?? []
+          const documents = lib.documents ?? []
+          const folderById = new Map(folders.map(folder => [folder.id, folder]))
+          const foldersByParent = new Map()
+          for (const folder of folders) {
+            const key = `${folder.owner_uid}:${folder.parent_folder_id ?? ''}`
+            const list = foldersByParent.get(key) ?? []
+            list.push(folder)
+            foldersByParent.set(key, list)
+          }
+          const folderDocCounts = new Map()
+          for (const document of documents) {
+            let current = document.folder_id ? folderById.get(document.folder_id) : null
+            const seen = new Set()
+            while (current && !seen.has(current.id)) {
+              seen.add(current.id)
+              folderDocCounts.set(current.id, (folderDocCounts.get(current.id) ?? 0) + 1)
+              current = current.parent_folder_id ? folderById.get(current.parent_folder_id) : null
+            }
+          }
+          const ownerDocCounts = new Map()
+          for (const document of documents) {
+            ownerDocCounts.set(document.owner_uid, (ownerDocCounts.get(document.owner_uid) ?? 0) + 1)
+          }
+          const renderFolderNode = (folder, level) => {
+            const children = foldersByParent.get(`${folder.owner_uid}:${folder.id}`) ?? []
+            const expanded = documentTreeExpanded[`folder:${folder.id}`] === true
+            const hasChildren = children.length > 0
+            const selected = ownerUid === folder.owner_uid && effectiveFolderId === folder.id
+            return h(React.Fragment, { key: `document-tree-folder-${folder.id}` },
+              h('div', { className: `st-doc-tree-row${selected ? ' is-selected' : ''}`, style: { paddingLeft: `${12 + level * 14}px` } },
+                hasChildren
+                  ? h('button', {
+                      type: 'button',
+                      className: 'st-doc-tree-toggle',
+                      'aria-label': `${expanded ? t('documentsTreeCollapse') : t('documentsTreeExpand')} ${folder.name}`,
+                      'aria-expanded': expanded,
+                      onClick: () => toggleDocumentTreeNode(`folder:${folder.id}`),
+                    }, expanded ? '▾' : '▸')
+                  : h('span', { className: 'st-doc-tree-toggle st-doc-tree-toggle--placeholder', 'aria-hidden': true }),
+                h('button', {
+                  type: 'button',
+                  className: 'st-doc-tree-select',
+                  title: folder.folder_path_text || folder.name,
+                  'aria-current': selected ? 'true' : undefined,
+                  onClick: () => selectDocumentTree(folder.owner_uid, folder.id),
+                },
+                  h(Icon, { name: 'folder', size: 14 }),
+                  h('span', { className: 'st-doc-tree-label' }, folder.name),
+                  h('span', { className: 'st-doc-tree-count' }, String(folderDocCounts.get(folder.id) ?? 0)))),
+              expanded && hasChildren
+                ? h('div', { role: 'group' }, ...children.map(child => renderFolderNode(child, level + 1)))
+                : null)
+          }
+          const rows = [
+            h('div', { key: 'document-tree-all', className: `st-doc-tree-row${!ownerUid ? ' is-selected' : ''}`, style: { paddingLeft: '8px' } },
+              h('span', { className: 'st-doc-tree-toggle st-doc-tree-toggle--placeholder', 'aria-hidden': true }),
+              h('button', {
+                type: 'button',
+                className: 'st-doc-tree-select',
+                'aria-current': !ownerUid ? 'true' : undefined,
+                onClick: () => selectDocumentTree('', ''),
+              },
+                h(Icon, { name: 'team', size: 14 }),
+                h('span', { className: 'st-doc-tree-label' }, t('documentsAllOwners')),
+                h('span', { className: 'st-doc-tree-count' }, String(documents.length)))),
+          ]
+          for (const employee of employees) {
+            const employeeKey = `employee:${employee.uid}`
+            const topFolders = foldersByParent.get(`${employee.uid}:`) ?? []
+            const expanded = documentTreeExpanded[employeeKey] !== false
+            const hasChildren = topFolders.length > 0
+            const selected = ownerUid === employee.uid && !effectiveFolderId
+            rows.push(h(React.Fragment, { key: `document-tree-employee-${employee.uid}` },
+              h('div', { className: `st-doc-tree-row${selected ? ' is-selected' : ''}`, style: { paddingLeft: '20px' } },
+                hasChildren
+                  ? h('button', {
+                      type: 'button',
+                      className: 'st-doc-tree-toggle',
+                      'aria-label': `${expanded ? t('documentsTreeCollapse') : t('documentsTreeExpand')} ${employee.name}`,
+                      'aria-expanded': expanded,
+                      onClick: () => toggleDocumentTreeNode(employeeKey),
+                    }, expanded ? '▾' : '▸')
+                  : h('span', { className: 'st-doc-tree-toggle st-doc-tree-toggle--placeholder', 'aria-hidden': true }),
+                h('button', {
+                  type: 'button',
+                  className: 'st-doc-tree-select',
+                  title: `${employee.name} (${employee.uid})`,
+                  'aria-current': selected ? 'true' : undefined,
+                  onClick: () => selectDocumentTree(employee.uid, ''),
+                },
+                  h(Icon, { name: 'team', size: 14 }),
+                  h('span', { className: 'st-doc-tree-label' }, `${employee.name} (${employee.uid})`),
+                  h('span', { className: 'st-doc-tree-count' }, String(ownerDocCounts.get(employee.uid) ?? 0)))),
+              expanded && hasChildren
+                ? h('div', { role: 'group' }, ...topFolders.map(folder => renderFolderNode(folder, 1)))
+                : null))
+          }
+          return h('aside', { key: 'document-tree', className: 'st-card st-doc-tree', 'aria-label': t('documentsTreeTitle') },
+            h('h4', { className: 'st-section-title' }, h(Icon, { name: 'folder', size: 16 }), t('documentsTreeTitle')),
+            h('p', { className: 'st-doc-tree-help' }, t('documentsTreeHelp')),
+            ...rows)
+        }
+
         function renderDocuments() {
           const lib = documentLibrary
           const employees = lib?.employees ?? []
@@ -10931,8 +11079,19 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           const folders = ownerUid ? documentFoldersFor(ownerUid) : []
           const effectiveFolderId = ownerUid && documentFolderId && folders.some(folder => folder.id === documentFolderId) ? documentFolderId : ''
           const currentFolder = ownerUid ? folders.find(folder => folder.id === effectiveFolderId) ?? null : null
-          const documents = (lib?.documents ?? []).filter(document => !ownerUid
-            || (document.owner_uid === ownerUid && document.folder_id === effectiveFolderId))
+          const folderSubtreeIds = ownerUid && effectiveFolderId
+            ? new Set(folders.filter(folder => documentFolderWithinLocal(folders, folder.id, effectiveFolderId)).map(folder => folder.id))
+            : null
+          const documents = (lib?.documents ?? []).filter(document => {
+            if (!ownerUid) return true
+            if (document.owner_uid !== ownerUid) return false
+            if (!effectiveFolderId) return true
+            return folderSubtreeIds.has(document.folder_id)
+          })
+          const selectedOwner = ownerUid ? employees.find(employee => employee.uid === ownerUid) ?? null : null
+          const breadcrumb = [t('documentsAllOwners')]
+          if (selectedOwner) breadcrumb.push(`${selectedOwner.name} (${selectedOwner.uid})`)
+          if (currentFolder) breadcrumb.push(...currentFolder.folder_path.map(item => item.name))
           const children = [
             ...(!canWrite
               ? [banner('neutral', 'shield', h(React.Fragment, null,
@@ -10958,75 +11117,55 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (documentLibraryLoading && !lib) children.push(h('p', { key: 'documents-loading', className: 'st-muted' }, t('documentsLoading')))
           if (!lib && !documentLibraryLoading) return children
 
-          children.push(h('section', { key: 'document-browser', className: 'st-card st-tool-card' },
-            h('div', { className: 'st-form-grid' },
-              h('label', { className: 'st-field' },
-                h('span', { className: 'st-label' }, t('documentsOwner')),
-                h('select', {
-                  className: 'st-input st-select',
-                  value: ownerUid,
-                  disabled: Boolean(documentBusy) || Boolean(documentForm) || Boolean(documentConfirm),
-                  onChange: (event) => selectDocumentOwner(event.target.value),
-                },
-                  h('option', { value: '' }, t('documentsAllOwners')),
-                  ...employees.map(employee => h('option', { key: `doc-owner-${employee.uid}`, value: employee.uid }, `${employee.name} (${employee.uid})`))),
-                h('span', { className: 'st-help' }, t('documentsOwnerHint'))),
-              ownerUid
-                ? h('label', { className: 'st-field' },
-                    h('span', { className: 'st-label' }, t('documentsFolder')),
-                    h('select', {
-                      className: 'st-input st-select',
-                      value: effectiveFolderId,
-                      disabled: Boolean(documentBusy) || Boolean(documentForm) || Boolean(documentConfirm),
-                      onChange: (event) => selectDocumentFolder(event.target.value),
-                    },
-                      h('option', { value: '' }, t('documentsRoot')),
-                      ...folders.map(folder => h('option', { key: `doc-folder-${folder.id}`, value: folder.id }, folder.folder_path_text || folder.name))))
-                : null),
-            h('div', { className: 'st-tool-meta' },
-              canWrite
-                ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => newFolderForm(ownerUid || defaultOwnerUid, ownerUid ? effectiveFolderId : ''), disabled: Boolean(documentBusy) || Boolean(documentForm) || !defaultOwnerUid },
-                    h(Icon, { name: 'plus', size: 14 }), t('documentsNewFolder'))
-                : null,
-              canWrite && currentFolder
-                ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => editFolderForm(currentFolder), disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsEditFolder'))
-                : null,
-              canWrite && currentFolder
-                ? h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { clearDocumentMessages(); setDocumentConfirm({ type: 'folder', id: currentFolder.id, name: currentFolder.name, parent_folder_id: currentFolder.parent_folder_id }) }, disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsDeleteFolder'))
-                : null,
-              h('span', { className: 'st-muted' }, `${t('documentsListTitle')}: ${documents.length}`))))
-
-          children.push(h('section', { key: 'documents-list', className: 'st-tool-section' },
-            h('h4', { className: 'st-section-title' }, t('documentsListTitle')),
-            documents.length === 0
-              ? h('p', { className: 'st-muted' }, t('documentsNoDocuments'))
-              : documents.map(document => {
-                  const sharedNames = (document.shared_with ?? []).map(item => item.employee_name)
-                  return h('div', { key: `document-${document.id}`, className: 'st-card st-tool-card' },
-                    h('div', { className: 'st-card-head' },
+          const mainChildren = [
+            h('section', { key: 'document-main-head', className: 'st-card st-tool-card' },
+              h('div', { className: 'st-doc-breadcrumb' }, ...breadcrumb.map((item, index) => h(React.Fragment, { key: `document-breadcrumb-${index}` },
+                index > 0 ? h('span', { className: 'st-doc-breadcrumb-sep', 'aria-hidden': true }, '›') : null,
+                h('span', { className: index === breadcrumb.length - 1 ? 'st-doc-breadcrumb-current' : undefined, title: item }, item)))),
+              h('div', { className: 'st-tool-meta' },
+                canWrite
+                  ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => newFolderForm(ownerUid || defaultOwnerUid, ownerUid ? effectiveFolderId : ''), disabled: Boolean(documentBusy) || Boolean(documentForm) || !defaultOwnerUid },
+                      h(Icon, { name: 'plus', size: 14 }), t('documentsNewFolder'))
+                  : null,
+                canWrite && currentFolder
+                  ? h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => editFolderForm(currentFolder), disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsEditFolder'))
+                  : null,
+                canWrite && currentFolder
+                  ? h('button', { type: 'button', className: 'st-btn st-btn--danger-ghost st-btn--sm', onClick: () => { clearDocumentMessages(); setDocumentConfirm({ type: 'folder', id: currentFolder.id, name: currentFolder.name, parent_folder_id: currentFolder.parent_folder_id }) }, disabled: Boolean(documentBusy) || Boolean(documentForm) }, t('documentsDeleteFolder'))
+                  : null,
+                h('span', { className: 'st-muted' }, `${t('documentsListTitle')}: ${documents.length}`))),
+            h('section', { key: 'documents-list', className: 'st-tool-section' },
+              h('h4', { className: 'st-section-title' }, t('documentsListTitle')),
+              documents.length === 0
+                ? h('p', { className: 'st-muted' }, t('documentsNoDocuments'))
+                : documents.map(document => {
+                    const sharedNames = (document.shared_with ?? []).map(item => item.employee_name)
+                    return h('div', { key: `document-${document.id}`, className: 'st-card st-tool-card' },
+                      h('div', { className: 'st-card-head' },
+                        h('div', { className: 'st-tool-meta' },
+                          h('h3', { className: 'st-card-title' }, document.title),
+                          h('span', { className: 'st-id' }, document.id),
+                          h(Badge, { tone: 'accent' }, `v${document.version}`)),
+                        h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => openDocument(document.id), disabled: Boolean(documentBusy) }, t('documentsView'))),
+                      document.excerpt ? h('p', { className: 'st-muted' }, document.excerpt) : null,
                       h('div', { className: 'st-tool-meta' },
-                        h('h3', { className: 'st-card-title' }, document.title),
-                        h('span', { className: 'st-id' }, document.id),
-                        h(Badge, { tone: 'accent' }, `v${document.version}`)),
-                      h('button', { type: 'button', className: 'st-btn st-btn--secondary st-btn--sm', onClick: () => openDocument(document.id), disabled: Boolean(documentBusy) }, t('documentsView'))),
-                    document.excerpt ? h('p', { className: 'st-muted' }, document.excerpt) : null,
-                    h('div', { className: 'st-tool-meta' },
-                      h('span', { className: 'st-muted' }, `${document.content_chars ?? 0} ${t('documentsChars')}`),
-                      h('span', { className: 'st-muted' }, `${t('documentsOwner')}: ${document.owner_name} (${document.owner_uid})`),
-                      !ownerUid ? h('span', { className: 'st-muted' }, `${t('documentsFolder')}: ${document.folder_path_text || t('documentsRoot')}`) : null,
-                      h('span', { className: 'st-muted' }, `${t('documentsSharedWith')}: ${sharedNames.length > 0 ? sharedNames.join('、') : t('documentsSharedNone')}`)))
-                })))
+                        h('span', { className: 'st-muted' }, `${document.content_chars ?? 0} ${t('documentsChars')}`),
+                        h('span', { className: 'st-muted' }, `${t('documentsOwner')}: ${document.owner_name} (${document.owner_uid})`),
+                        h('span', { className: 'st-muted' }, `${t('documentsFolder')}: ${document.folder_path_text || t('documentsRoot')}`),
+                        h('span', { className: 'st-muted' }, `${t('documentsSharedWith')}: ${sharedNames.length > 0 ? sharedNames.join('、') : t('documentsSharedNone')}`)))
+                  }))
+          ]
 
           if (documentDetailError) {
-            children.push(h('div', { key: 'document-detail-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, documentDetailError)))
+            mainChildren.push(h('div', { key: 'document-detail-error', className: 'st-alert', role: 'alert' }, h(Icon, { name: 'alert', size: 16 }), h('span', {}, documentDetailError)))
           }
           if (documentDetailLoading && !documentDetail) {
-            children.push(h('p', { key: 'document-detail-loading', className: 'st-muted' }, t('documentsLoading')))
+            mainChildren.push(h('p', { key: 'document-detail-loading', className: 'st-muted' }, t('documentsLoading')))
           }
           if (documentDetail) {
             const detail = documentDetail
             const sharedNames = (detail.shared_with ?? []).map(item => `${item.employee_name} (${item.employee_uid})`)
-            children.push(h('section', { key: 'document-detail', className: 'st-card st-tool-card', 'aria-label': t('documentsDetailTitle') },
+            mainChildren.push(h('section', { key: 'document-detail', className: 'st-card st-tool-card', 'aria-label': t('documentsDetailTitle') },
               h('div', { className: 'st-card-head' },
                 h('div', { className: 'st-tool-meta' },
                   h('h3', { className: 'st-card-title' }, detail.title),
@@ -11055,6 +11194,9 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   : h('span', { className: 'st-muted' }, t('documentsSharedNone'))),
               h('pre', { className: 'st-doc-content' }, detail.content || t('documentsContentEmpty'))))
           }
+          children.push(h('div', { key: 'document-workspace', className: 'st-doc-layout' },
+            renderDocumentTree(ownerUid, effectiveFolderId),
+            h('div', { key: 'document-main', className: 'st-doc-main' }, ...mainChildren)))
           return children
         }
 
