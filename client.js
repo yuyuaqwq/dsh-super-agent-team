@@ -888,7 +888,7 @@ window.__ModuleLoader__.load({
       ticketAssignee: '负责人',
       ticketPrimaryAssignee: '主负责人',
       ticketCoAssignees: '共同负责人',
-      ticketCoAssigneesHint: '主负责人由流程当前步骤自动决定；这里可额外勾选多位共同负责人，他们会一起出现在负责人列表、筛选和各自岗位名下工单里。',
+      ticketCoAssigneesHint: '主负责人由流程当前步骤自动决定；这里勾选的是共同负责岗位，标签会显示岗位及当前任职员工（多人用 / 分隔）。他们会一起出现在负责人列表、筛选和各自岗位名下工单里。',
       ticketCoAssigneesSaved: '共同负责人已保存。',
       ticketCoAssigneesSave: '保存共同负责人',
       ticketCoAssigneesNone: '暂无共同负责人',
@@ -1866,7 +1866,7 @@ window.__ModuleLoader__.load({
       ticketAssignee: 'Assignee',
       ticketPrimaryAssignee: 'Primary assignee',
       ticketCoAssignees: 'Co-assignees',
-      ticketCoAssigneesHint: 'The primary assignee follows the current workflow step. You can attach extra co-assignees here; all of them appear in the assignee list, filters and their role queues.',
+      ticketCoAssigneesHint: 'The primary assignee follows the current workflow step. Co-assignees are selected by role; each label shows the role and its current employees (joined by /). They all appear in the assignee list, filters and their role queues.',
       ticketCoAssigneesSaved: 'Co-assignees saved.',
       ticketCoAssigneesSave: 'Save co-assignees',
       ticketCoAssigneesNone: 'No co-assignees',
@@ -3679,6 +3679,23 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         return roles
       }
 
+      function roleWithHoldersLabel(roleId, roles = [], employees = [], fallbackLabel = null) {
+        const role = (Array.isArray(roles) ? roles : []).find(item => item?.role === roleId)
+        const roleLabel = role ? roleDisplayName(role) : (fallbackLabel ?? roleId ?? '-')
+        const holderUids = Array.isArray(role?.employee_uids) ? new Set(role.employee_uids) : null
+        const names = []
+        for (const employee of Array.isArray(employees) ? employees : []) {
+          if (!employee) continue
+          const holds = holderUids
+            ? holderUids.has(employee.uid)
+            : Array.isArray(employee.roles) && employee.roles.includes(roleId)
+          if (!holds) continue
+          const name = employee.name ?? employee.display_name ?? employee.uid
+          if (typeof name === 'string' && name && !names.includes(name)) names.push(name)
+        }
+        return names.length > 0 ? `${roleLabel} · ${names.join(' / ')}` : roleLabel
+      }
+
       function ticketMetaItems(task, t, ticketFieldDefs = [], ticketTypes = null) {
         const items = []
         if (task.repo_id) items.push(h('span', { key: 'ticket-repo' }, `${t('ticketRepo')} · ${task.repo_id}`))
@@ -4273,6 +4290,12 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           && !ticket.version_gate
         const primaryAssignee = ticket?.assignee_role ?? ticket?.current_role ?? null
         const allAssignees = ticketAssigneeRoles(ticket)
+        const assigneeLabel = (roleId) => roleWithHoldersLabel(
+          roleId,
+          detail?.roles ?? [],
+          detail?.employees ?? [],
+          typeof displayName === 'function' ? displayName(roleId) : roleId,
+        )
         const ticketFieldsEditable = Boolean(ticket) && !readOnly
           && ticketFieldDefs.length > 0
           && ['pending', 'needs_human'].includes(ticket.status)
@@ -4290,7 +4313,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               ...allAssignees.map(roleId => h('span', {
                 key: roleId,
                 className: `st-assignee-chip${roleId === primaryAssignee ? ' st-assignee-chip--primary' : ''}`,
-              }, typeof displayName === 'function' ? displayName(roleId) : roleId)))))
+              }, assigneeLabel(roleId))))))
           }
           if (ticket.assignee_employee_name) {
             meta.push(metaItem('assignee-employee', t('taskCurrentEmployee'), ticket.assignee_employee_name))
@@ -4327,7 +4350,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           if (coAssigneesEditable) {
             body.push(h('div', { key: 'co-assignees', className: 'st-form-card' },
               h('div', { className: 'st-form-head' }, h('h3', { className: 'st-form-title' }, t('ticketCoAssignees'))),
-              h('p', { className: 'st-muted' }, `${t('ticketPrimaryAssignee')} · ${typeof displayName === 'function' ? displayName(primaryAssignee) : primaryAssignee}`),
+              h('p', { className: 'st-muted' }, `${t('ticketPrimaryAssignee')} · ${assigneeLabel(primaryAssignee)}`),
               h('p', { className: 'st-help' }, t('ticketCoAssigneesHint')),
               h('div', { className: 'st-check-row' },
                 ...coAssigneeRoles
@@ -4341,7 +4364,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                         ? previous.filter(id => id !== role.role)
                         : [...previous, role.role]),
                     }),
-                    h('span', {}, typeof displayName === 'function' ? displayName(role.role) : (role.name ?? role.role))))),
+                    h('span', {}, assigneeLabel(role.role))))),
               h('div', { className: 'st-field-actions' },
                 h('button', {
                   type: 'button',
@@ -7003,6 +7026,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
           return role ? roleDisplayName(role) : (roleId ?? '-')
         }
 
+        function assigneeLabel(roleId) {
+          return roleWithHoldersLabel(roleId, data?.roles ?? [], data?.employees ?? [])
+        }
+
         function roleMemoryStat(roleId) {
           return (data?.memory ?? []).find((item) => item.role === roleId) ?? null
         }
@@ -7536,7 +7563,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               ? h('div', { className: 'st-assignee-chips' }, ...assignees.map(roleId => h('span', {
                   key: roleId,
                   className: `st-assignee-chip${roleId === merged.assignee_role ? ' st-assignee-chip--primary' : ''}`,
-                }, displayName(roleId))))
+                }, assigneeLabel(roleId))))
               : '-'),
             merged.assignee_employee_name || merged.current_employee_name
               ? metaItem(t('taskCurrentEmployee'), merged.assignee_employee_name || merged.current_employee_name)
@@ -8846,7 +8873,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                               ...assigneeRoles.map(roleId => h('span', {
                                 key: roleId,
                                 className: `st-assignee-chip${roleId === ticket.assignee_role ? ' st-assignee-chip--primary' : ''}`,
-                              }, displayName(roleId))))),
+                              }, assigneeLabel(roleId))))),
                       h('div', { className: 'st-version-ticket-field st-version-ticket-field--flow' },
                         h('span', { className: 'st-version-ticket-label' }, t('versionTicketFlow')),
                         roleFlow)),
@@ -8895,7 +8922,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                                   ? previous.filter(id => id !== task.id)
                                   : [...previous, task.id]),
                               }),
-                              h('span', {}, `${task.id} · ${ticketTypeText(task.type, t, ticketTypeDefinitions)} · ${task.title} · ${statusLabel(task.status)} · ${ticketAssigneeRoles(task).map(displayName).join(' / ') || '-'}`)))),
+                            h('span', {}, `${task.id} · ${ticketTypeText(task.type, t, ticketTypeDefinitions)} · ${task.title} · ${statusLabel(task.status)} · ${ticketAssigneeRoles(task).map(assigneeLabel).join(' / ') || '-'}`)))),
                       h('div', { className: 'st-form-actions' },
                         h('span', { className: 'st-muted' }, `${t('versionTicketPickerSelected')} ${versionTicketPickerIds.length}`),
                         h('button', {
@@ -9325,7 +9352,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                       disabled: ticketCreateBusy,
                       onChange: () => toggleTicketCreateAssignee(role.role),
                     }),
-                    h('span', {}, displayName(role.role))))),
+                    h('span', {}, assigneeLabel(role.role))))),
                 h('p', { className: 'st-help' }, t('ticketCoAssigneesHint'))),
               h('label', { className: 'st-field' },
                 h('span', { className: 'st-label' }, t('ticketPriority')),

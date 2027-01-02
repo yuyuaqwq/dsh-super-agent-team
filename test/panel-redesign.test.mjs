@@ -105,8 +105,8 @@ test('version tab is a ticket-reference workbench with ticket picker and pending
   assert.match(body, /toggleVersionTicketExpanded\(version\.id, ticket\)/)
   assert.match(body, /expanded \? renderTicketExpandedContent\(richTicket, \{ showVersionLink: false \}\) : null/)
   assert.doesNotMatch(body, /st-version-ticket-tags[\s\S]{0,300}ticketTypeTone\(ticket\.type/)
-  assert.match(body, /assigneeRoles\.map\(roleId => h\('span', \{[\s\S]*?\}, displayName\(roleId\)\)\)/)
-  assert.match(body, /ticketAssigneeRoles\(task\)\.map\(displayName\)\.join\(' \/ '\)/)
+  assert.match(body, /assigneeRoles\.map\(roleId => h\('span', \{[\s\S]*?\}, assigneeLabel\(roleId\)\)\)/)
+  assert.match(body, /ticketAssigneeRoles\(task\)\.map\(assigneeLabel\)\.join\(' \/ '\)/)
   assert.match(body, /versionTicketRemoveConfirmTitle/)
   assert.match(body, /versionTicketPickerOpen/)
   assert.match(body, /const selectableTickets = canManage && versionTicketPickerOpen/)
@@ -249,6 +249,32 @@ test('ticket creation and detail editing support multiple co-assignees', () => {
   assert.match(source, /call\('updateTicket', \{[\s\S]*?assignee_roles: coAssigneeDraft/)
   assert.match(source, /coAssigneesEditable/)
   assert.match(source, /ticketCoAssigneesHint/)
+  assert.match(source, /function roleWithHoldersLabel\(roleId, roles = \[\], employees = \[\], fallbackLabel = null\)/)
+  assert.match(source, /function assigneeLabel\(roleId\) \{\s*\n\s*return roleWithHoldersLabel\(roleId, data\?\.roles \?\? \[\], data\?\.employees \?\? \[\]\)/)
+  assert.match(source, /const assigneeLabel = \(roleId\) => roleWithHoldersLabel\([\s\S]*?detail\?\.roles \?\? \[\],[\s\S]*?detail\?\.employees \?\? \[\]/)
+  assert.match(source, /h\('span', \{\}, assigneeLabel\(role\.role\)\)\)\)\),\s*\n\s*h\('p', \{ className: 'st-help' \}, t\('ticketCoAssigneesHint'\)\)\)/)
+  assert.match(source, /\}, assigneeLabel\(roleId\)\)\)\)/)
+  assert.match(source, /ticketAssigneeRoles\(task\)\.map\(assigneeLabel\)/)
+  const helper = extractFunction('roleWithHoldersLabel')
+  const label = new Function('roleDisplayName', `${helper}\nreturn roleWithHoldersLabel`)(
+    role => role.codename ? `${role.codename}（${role.name}）` : role.name,
+  )
+  assert.equal(
+    label('developer', [{ role: 'developer', name: '开发', employee_uids: ['E0004', 'E0007'] }], [
+      { uid: 'E0004', name: '霜降', roles: ['developer'] },
+      { uid: 'E0007', name: '山茶', roles: ['developer'] },
+    ]),
+    '开发 · 霜降 / 山茶',
+  )
+  assert.equal(
+    label('tester', [{ role: 'tester', name: '测试 / 验收' }], [
+      { uid: 'E0005', name: '听澜', roles: ['tester'] },
+      { uid: 'E0006', name: '栗子', roles: ['planner'] },
+    ]),
+    '测试 / 验收 · 听澜',
+  )
+  assert.equal(label('missing', [], []), 'missing')
+  assert.equal(label('pm', [], [{ uid: 'E0001', name: '格温', roles: ['pm'] }], '项目经理（PM）'), '项目经理（PM） · 格温')
   assert.match(source, /ticketAssigneeRoles\(task\)\.includes\(taskAssigneeFilter\)/)
   assert.match(source, /st-version-priority-pill--\$\{ticket\.priority\}/)
   assert.match(source, /ticketTypeTag\(ticket\.type, t, detail\?\.ticket_types \?\? \[\]\)/)
