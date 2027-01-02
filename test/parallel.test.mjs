@@ -295,7 +295,7 @@ test('a failed integration regression returns the task to its branch for rework 
   assert.equal(await readText(path.join(root, 'src', 'feature.txt')), 'fixed attempt\n')
 })
 
-test('integration regression waits while another serial tester/auditor step is active', async (t) => {
+test('integration does not wait for another active tester/auditor check', async (t) => {
   const root = await makeRepo(t, 'superteam-parallel-serial-integration-')
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
@@ -306,18 +306,17 @@ test('integration regression waits while another serial tester/auditor step is a
   const check = await store.claim({ sessionId: 'pm-session', task_id: 'T0002' })
   await fs.mkdir(path.join(feature.worktree_path, 'src'), { recursive: true })
   await fs.writeFile(path.join(feature.worktree_path, 'src', 'feature.txt'), 'feature\n', 'utf8')
-  await assert.rejects(
-    () => store.complete({
-      sessionId: 'pm-session',
-      task_id: 'T0001',
-      token: feature.token,
-      outcome: 'done',
-      summary: 'Feature done.',
-      evidence: 'Feature file.',
-      memory_note: 'none',
-    }),
-    (error) => error.code === 'RESOURCE_LOCKED',
-  )
+  const featureDone = await store.complete({
+    sessionId: 'pm-session',
+    task_id: 'T0001',
+    token: feature.token,
+    outcome: 'done',
+    summary: 'Feature done while an unrelated check is active.',
+    evidence: 'Feature file.',
+    memory_note: 'none',
+  })
+  assert.equal(featureDone.status, 'ready_delivery')
+  assert.equal(featureDone.integration.merged, true)
   await fs.mkdir(path.join(check.worktree_path, 'tests', 'check'), { recursive: true })
   await fs.writeFile(path.join(check.worktree_path, 'tests', 'check', 'result.txt'), 'ok\n', 'utf8')
   const checkDone = await store.complete({
@@ -330,17 +329,6 @@ test('integration regression waits while another serial tester/auditor step is a
     memory_note: 'none',
   })
   assert.equal(checkDone.status, 'ready_delivery')
-  const featureDone = await store.complete({
-    sessionId: 'pm-session',
-    task_id: 'T0001',
-    token: feature.token,
-    outcome: 'done',
-    summary: 'Feature done after serial resource released.',
-    evidence: 'Feature file.',
-    memory_note: 'none',
-  })
-  assert.equal(featureDone.status, 'ready_delivery')
-  assert.equal(featureDone.integration.merged, true)
   assert.equal(await readText(path.join(root, 'src', 'feature.txt')), 'feature\n')
 })
 
@@ -483,21 +471,20 @@ test('untracked files do not block worktree isolation and stay out of the task w
   assert.equal(await readText(path.join(root, 'src', 'tracked.txt')), 'task change\n')
 })
 
-test('tracked changes in the main worktree block a new task worktree', async (t) => {
+test('tracked changes in the main worktree do not block a new isolated task worktree', async (t) => {
   const root = await makeRepo(t, 'superteam-dirty-root-')
   await fs.writeFile(path.join(root, 'README.md'), 'uncommitted main change\n', 'utf8')
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
   const created = await createTask(store, 'Dirty main', ['developer'], ['src/blocked.txt'])
 
-  await assert.rejects(
-    () => store.claim({ sessionId: 'pm-session', task_id: created.task_id }),
-    (error) => error.code === 'WORKTREE_UNAVAILABLE' && /tracked changes/.test(error.message),
-  )
-  assert.equal(await fs.access(path.join(root, '.super-team', 'worktrees', created.task_id)).then(() => true, () => false), false)
+  const claim = await store.claim({ sessionId: 'pm-session', task_id: created.task_id })
+  assert.ok(claim.worktree_path)
+  assert.equal(await fs.access(path.join(root, '.super-team', 'worktrees', created.task_id)).then(() => true, () => false), true)
+  assert.equal(await readText(path.join(root, 'README.md')), 'uncommitted main change\n')
   const status = await store.status({ sessionId: 'pm-session' })
-  assert.equal(status.active.length, 0)
-  assert.equal(status.ready.some(item => item.task_id === created.task_id && item.kind === 'work'), true)
+  assert.equal(status.active.length, 1)
+  assert.equal(status.ready.some(item => item.task_id === created.task_id && item.kind === 'work'), false)
 })
 
 test('autonomous employee claims isolate work even when maxParallelWorkers is 1', async (t) => {
@@ -532,7 +519,7 @@ test('autonomous employee claims isolate work even when maxParallelWorkers is 1'
   assert.equal(await readText(path.join(root, 'src', 'autonomous.txt')), 'autonomous work\n')
 })
 
-test('parallel settings require an integration command and merge conflicts stop in needs_human without polluting main', async (t) => {
+test('parallel settings require an integration command and merge conflicts return the task to developer without polluting main', async (t) => {
   const root = await makeRepo(t, 'superteam-parallel-conflict-')
   const store = new TeamStore(root)
   await store.status({ sessionId: 'pm-session' })
@@ -569,8 +556,10 @@ test('parallel settings require an integration command and merge conflicts stop 
     evidence: 'Right file.',
     memory_note: 'none',
   })
-  assert.equal(rightDone.status, 'needs_human')
+  assert.equal(rightDone.status, 'pending')
+  assert.equal(rightDone.current_role, 'developer')
   assert.equal(rightDone.integration_failure.code, 'INTEGRATION_CONFLICT')
+  assert.deepEqual(rightDone.integration_failure.conflict_files, ['src/shared.txt'])
   assert.equal(await readText(path.join(root, 'src', 'shared.txt')), 'left version\n', 'main must keep the integrated task version')
   assert.ok(rightDone.integration_failure.branch)
   await fs.access(right.worktree_path)

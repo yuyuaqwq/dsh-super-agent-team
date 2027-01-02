@@ -695,6 +695,14 @@ window.__ModuleLoader__.load({
       reposSaved: '仓库已保存。',
       reposRemoved: '仓库已删除。',
       reposReleaseSet: '已设为发版仓库。',
+      reposAccessRead: '可读岗位',
+      reposAccessWrite: '可写岗位',
+      reposAccessHint: '写权限自动包含读权限；主 PM 对所有仓库默认只读，勾选「可写岗位」才可写。',
+      reposAccessDefault: '未设限（沿用默认：所有可执行岗位可读写，主 PM 只读）',
+      reposAccessReadLevel: '可读',
+      reposAccessWriteLevel: '可写',
+      reposAccessNoneLevel: '无权限',
+      employeeRepoAccess: '仓库访问权限',
       tabWatch: '值班',
       tabTasks: '工单',
       ticketStatusSummary: '工单状态',
@@ -1673,6 +1681,14 @@ window.__ModuleLoader__.load({
       reposSaved: 'Repository saved.',
       reposRemoved: 'Repository removed.',
       reposReleaseSet: 'Set as the release repository.',
+      reposAccessRead: 'Read roles',
+      reposAccessWrite: 'Write roles',
+      reposAccessHint: 'Write includes read. The primary PM is read-only on every repository by default; check Write roles to grant writes.',
+      reposAccessDefault: 'Unrestricted (legacy default: every assignable role can read and write; the PM is read-only)',
+      reposAccessReadLevel: 'Read',
+      reposAccessWriteLevel: 'Write',
+      reposAccessNoneLevel: 'No access',
+      employeeRepoAccess: 'Repository access',
       tabWatch: 'Watch',
       tabTasks: 'Tickets',
       ticketStatusSummary: 'Ticket status',
@@ -5155,7 +5171,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
         const [ticketCreateBusy, setTicketCreateBusy] = React.useState(false)
         const [ticketCreateError, setTicketCreateError] = React.useState('')
         const [ticketCreateNotice, setTicketCreateNotice] = React.useState('')
-        const [repoForm, setRepoForm] = React.useState({ id: '', name: '', path: '', integration_command: '', integration_timeout_ms: 300000, enabled: true })
+        const [repoForm, setRepoForm] = React.useState({ id: '', name: '', path: '', integration_command: '', integration_timeout_ms: 300000, enabled: true, access_read: [], access_write: [] })
         const [repoEditingId, setRepoEditingId] = React.useState(null)
         const [repoBusy, setRepoBusy] = React.useState(false)
         const [repoError, setRepoError] = React.useState('')
@@ -9805,6 +9821,25 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 metaItem(t('lastActivity'), dateLabel(activity.last_activity_at)),
                 metaItem(t('memoryChars'), h(React.Fragment, null, String(memoryChars), detailMemoryNeedsCompaction ? h(Badge, { tone: 'warn' }, t('memoryNeedsCompaction')) : null)))),
             roleStatsCard(detailData?.stats ?? detailRole?.stats, t),
+            h('section', { key: 'repo-access', className: 'st-card' },
+              h('h3', { className: 'st-card-title' }, t('employeeRepoAccess')),
+              (data?.repos ?? []).length === 0
+                ? h('p', { className: 'st-muted' }, t('reposEmpty'))
+                : h('div', { className: 'st-focus-list' },
+                    ...(data?.repos ?? []).map(repo => {
+                      const heldRoles = profile.roles ?? []
+                      let level = 'none'
+                      for (const roleId of heldRoles) {
+                        if ((repo.access?.write ?? []).includes(roleId)) { level = 'write'; break }
+                        if (roleId === 'pm' || (repo.access?.read ?? []).includes(roleId)) level = level === 'write' ? 'write' : 'read'
+                      }
+                      const tone = level === 'write' ? 'accent' : level === 'read' ? 'neutral' : 'idle'
+                      const label = level === 'write' ? t('reposAccessWriteLevel') : level === 'read' ? t('reposAccessReadLevel') : t('reposAccessNoneLevel')
+                      return h('div', { key: `employee-repo-${repo.id}`, className: 'st-focus-item' },
+                        h('div', { className: 'st-item-head' },
+                          h('span', { className: 'st-item-title' }, `${repo.name} (${repo.id})`),
+                          h(Badge, { tone }, label)))
+                    }))),
             h('section', { key: 'charter', className: 'st-card' },
               h('h3', { className: 'st-card-title' }, t('charter')),
               h('p', { className: 'st-record-summary st-charter-text' }, detailRole?.charter ?? '-')),
@@ -12244,7 +12279,7 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
 
         function resetRepoForm() {
           setRepoEditingId(null)
-          setRepoForm({ id: '', name: '', path: '', integration_command: '', integration_timeout_ms: 300000, enabled: true })
+          setRepoForm({ id: '', name: '', path: '', integration_command: '', integration_timeout_ms: 300000, enabled: true, access_read: [], access_write: [] })
           setRepoRemoving(null)
         }
 
@@ -12259,6 +12294,8 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
             integration_command: repo.integration_command ?? '',
             integration_timeout_ms: repo.integration_timeout_ms ?? 300000,
             enabled: repo.enabled !== false,
+            access_read: [...(repo.access?.read ?? [])],
+            access_write: [...(repo.access?.write ?? [])],
           })
         }
 
@@ -12287,6 +12324,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
               integration_command: String(repoForm.integration_command ?? '').trim(),
               integration_timeout_ms: Number(repoForm.integration_timeout_ms) || 300000,
               enabled: Boolean(repoForm.enabled),
+              access: {
+                read: [...new Set(repoForm.access_read ?? [])],
+                write: [...new Set(repoForm.access_write ?? [])],
+              },
             }
             const result = repoEditingId
               ? await call('updateRepo', { ...payload, repo_id: repoEditingId })
@@ -12398,6 +12439,41 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                   disabled: repoBusy || repoEditingId === 'main',
                   onChange: event => setRepoForm(previous => ({ ...previous, enabled: event.target.checked })),
                 }))),
+              h('div', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('reposAccessRead')),
+                h('div', { className: 'st-check-row' },
+                  ...(data?.roles ?? []).filter(role => role.role !== 'pm').map(role =>
+                    h('label', { key: `repo-read-${role.role}`, className: 'st-check' },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: (repoForm.access_read ?? []).includes(role.role),
+                        disabled: repoBusy,
+                        onChange: event => setRepoForm(previous => ({
+                          ...previous,
+                          access_read: event.target.checked
+                            ? [...new Set([...(previous.access_read ?? []), role.role])]
+                            : (previous.access_read ?? []).filter(id => id !== role.role),
+                        })),
+                      }),
+                      displayName(role.role))))),
+              h('div', { className: 'st-field st-field--full' },
+                h('span', { className: 'st-label' }, t('reposAccessWrite')),
+                h('div', { className: 'st-check-row' },
+                  ...(data?.roles ?? []).map(role =>
+                    h('label', { key: `repo-write-${role.role}`, className: 'st-check' },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: (repoForm.access_write ?? []).includes(role.role),
+                        disabled: repoBusy,
+                        onChange: event => setRepoForm(previous => ({
+                          ...previous,
+                          access_write: event.target.checked
+                            ? [...new Set([...(previous.access_write ?? []), role.role])]
+                            : (previous.access_write ?? []).filter(id => id !== role.role),
+                        })),
+                      }),
+                      displayName(role.role)))),
+                h('span', { className: 'st-help' }, t('reposAccessHint'))),
             h('div', { className: 'st-form-actions' },
               h('button', { type: 'button', className: 'st-btn st-btn--primary', disabled: repoBusy, onClick: () => { void saveRepoForm() } }, t('reposSave')),
               h('button', { type: 'button', className: 'st-btn st-btn--ghost', disabled: repoBusy, onClick: resetRepoForm }, t('reposCancel'))))
@@ -12422,6 +12498,10 @@ textarea.st-composer-guard-input{flex:1;min-width:0;height:34px;min-height:34px;
                 release ? h(Badge, { tone: 'accent' }, t('reposRelease')) : null,
                 h('span', { className: 'st-mono' }, repo.path)),
               repo.integration_command ? h('p', { className: 'st-muted' }, `${t('reposIntegrationCommand')}: ${repo.integration_command}`) : null,
+              h('p', { className: 'st-muted' },
+                repo.access_explicit === false
+                  ? t('reposAccessDefault')
+                  : `${t('reposAccessRead')}: ${[...new Set([...(repo.access?.read ?? []), ...(repo.access?.write ?? [])])].map(displayName).join(', ') || '-'} · ${t('reposAccessWrite')}: ${(repo.access?.write ?? []).map(displayName).join(', ') || '-'}`),
               canWrite ? h('div', { className: 'st-form-actions' },
                 h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: repoBusy, onClick: () => startEditRepo(repo) }, t('reposEdit')),
                 !release ? h('button', { type: 'button', className: 'st-btn st-btn--ghost st-btn--sm', disabled: repoBusy, onClick: () => { void setReleaseRepo(repo.id) } }, t('reposSetRelease')) : null,

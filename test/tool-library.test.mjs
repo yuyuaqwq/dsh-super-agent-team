@@ -146,11 +146,14 @@ test('task workers use the claim token for identity; direct chats use the employ
   assert.match(claimed.instruction, /\[tool_granted\] 新工具已授权：Demo echo/)
   assert.match(claimed.instruction, /kind=script/)
   assert.match(claimed.instruction, /mail_id=/)
-  assert.match(claimed.instruction, /superteam_tools\(action="list"\)/)
+  assert.match(claimed.instruction, /superteam_tools\(action="list", claim_token="<Task token>"\)/)
   assert.match(claimed.instruction, /claim_token equal to the Task token/)
+  assert.match(claimed.instruction, /superteam_mailbox\(action="list", claim_token="<Task token>"\)/)
+  assert.ok(claimed.instruction.includes(`- Task token (pass as claim_token to superteam_mailbox / superteam_tools / superteam_documents): ${claimed.token}`))
+  assert.ok(claimed.instruction.trim().endsWith(`Task token: ${claimed.token}`))
   await assert.rejects(
     () => store.teamTools({ sessionId: 'worker-session', action: 'call', tool_id: 'demo_echo', input: { name: 'worker', count: 2 } }),
-    error => error.code === 'TOOL_CALLER_UNKNOWN',
+    error => error.code === 'TOOL_CALLER_UNKNOWN' && /pass claim_token equal to the Task token/.test(error.message),
   )
   await assert.rejects(
     () => store.teamTools({ sessionId: 'worker-session', claim_token: 'not-a-token', action: 'call', tool_id: 'demo_echo', input: { name: 'worker', count: 2 } }),

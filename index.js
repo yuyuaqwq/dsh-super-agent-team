@@ -2760,6 +2760,7 @@ export function apply(ctx, options = {}) {
           if (payload.ticket_ids !== undefined) args.ticket_ids = payload.ticket_ids
           if (payload.label !== undefined) args.label = payload.label
           if (payload.target_at !== undefined) args.target_at = payload.target_at
+          if (payload.max_items_per_version !== undefined) args.max_items_per_version = payload.max_items_per_version
           result = await store.versionCreate(args)
         } else if (action === 'update_plan') {
           const args = {
@@ -2767,7 +2768,7 @@ export function apply(ctx, options = {}) {
             version_id: payload.version_id,
             expected_revision: payload.expected_revision,
           }
-          for (const key of ['title', 'objective', 'release_criteria', 'label', 'target_at', 'ticket_ids']) {
+          for (const key of ['title', 'objective', 'release_criteria', 'label', 'target_at', 'ticket_ids', 'max_items_per_version']) {
             if (payload[key] !== undefined) args[key] = payload[key]
           }
           result = await store.versionUpdatePlan(args)
@@ -2808,7 +2809,7 @@ export function apply(ctx, options = {}) {
         const args = { sessionId }
         for (const key of [
           'title', 'objective', 'acceptance', 'context', 'steps', 'priority', 'type', 'severity',
-          'labels', 'parent_id', 'relations', 'write_scopes', 'depends_on', 'model_overrides',
+          'labels', 'parent_id', 'relations', 'write_scopes', 'exclusive_scopes', 'depends_on', 'model_overrides',
           'budget', 'memory_filter', 'custom_fields', 'reporter_role', 'assignee_roles', 'goal', 'repo_id', 'repo_ids',
         ]) {
           if (payload[key] !== undefined) args[key] = payload[key]
@@ -2828,7 +2829,7 @@ export function apply(ctx, options = {}) {
         }
         for (const key of [
           'title', 'objective', 'acceptance', 'context', 'steps', 'priority', 'type', 'severity',
-          'labels', 'parent_id', 'relations', 'write_scopes', 'depends_on', 'model_overrides',
+          'labels', 'parent_id', 'relations', 'write_scopes', 'exclusive_scopes', 'depends_on', 'model_overrides',
           'budget', 'memory_filter', 'custom_fields', 'reporter_role', 'assignee_roles', 'repo_id', 'repo_ids',
         ]) {
           if (payload[key] !== undefined) args[key] = payload[key]
@@ -2843,7 +2844,7 @@ export function apply(ctx, options = {}) {
         const { store, sessionId, preset } = await resolveContext(ctx, payload.sessionId, signal)
         await requireWritable(ctx, store, sessionId, preset)
         const args = { sessionId }
-        for (const key of ['id', 'repo_id', 'name', 'path', 'integration_command', 'integration_timeout_ms', 'enabled']) {
+        for (const key of ['id', 'repo_id', 'name', 'path', 'integration_command', 'integration_timeout_ms', 'enabled', 'access']) {
           if (payload[key] !== undefined) args[key] = payload[key]
         }
         const result = endpoint === 'addRepo'
@@ -2854,6 +2855,7 @@ export function apply(ctx, options = {}) {
               ? await store.repoRemove(args)
               : await store.repoSetRelease(args)
         const panel = await panelValue(ctx, store, sessionId, preset)
+        triggerEmployeeWake()
         return success({ repo_result: result, panel })
       }
 

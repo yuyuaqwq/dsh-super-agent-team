@@ -6,6 +6,11 @@ import path from 'node:path'
 import { TeamError, TeamStore } from '../src/team-store.mjs'
 import { git, initGitRepo } from './git-fixture.mjs'
 
+const OPEN_ACCESS = {
+  read: ['planner', 'balance', 'developer', 'tester', 'auditor'],
+  write: ['planner', 'balance', 'developer', 'tester', 'auditor'],
+}
+
 async function makeWorkspace(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-repos-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
@@ -47,9 +52,9 @@ async function finishTask(store, taskId) {
 
 test('multi-repo tickets use per-repo worktrees, integrate into their own mainlines, and release records every repository SHA', async (t) => {
   const { root, store } = await makeWorkspace(t)
-  const design = await store.repoAdd({ sessionId: 'pm-session', id: 'design', name: '设计仓库', path: 'design', integration_command: '' })
+  const design = await store.repoAdd({ sessionId: 'pm-session', id: 'design', name: '设计仓库', path: 'design', integration_command: '', access: OPEN_ACCESS })
   assert.equal(design.repo.id, 'design')
-  const code = await store.repoAdd({ sessionId: 'pm-session', id: 'code', name: '代码仓库', path: 'code', integration_command: 'node -e "process.exit(0)"' })
+  const code = await store.repoAdd({ sessionId: 'pm-session', id: 'code', name: '代码仓库', path: 'code', integration_command: 'node -e "process.exit(0)"', access: OPEN_ACCESS })
   assert.equal(code.repo.integration_command, 'node -e "process.exit(0)"')
   const release = await store.repoSetRelease({ sessionId: 'pm-session', repo_id: 'code' })
   assert.equal(release.release_repo_id, 'code')
@@ -170,7 +175,7 @@ test('repository registry validates paths and protects repositories in use', asy
     () => store.repoAdd({ sessionId: 'pm-session', id: 'plain', path: 'plain' }),
     (error) => error instanceof TeamError && error.code === 'REPO_PATH_INVALID',
   )
-  await store.repoAdd({ sessionId: 'pm-session', id: 'design', path: 'design' })
+  await store.repoAdd({ sessionId: 'pm-session', id: 'design', path: 'design', access: OPEN_ACCESS })
   await assert.rejects(
     () => store.repoAdd({ sessionId: 'pm-session', id: 'design', path: 'design' }),
     (error) => error instanceof TeamError && error.code === 'REPO_EXISTS',
@@ -212,8 +217,8 @@ test('repository registry validates paths and protects repositories in use', asy
 
 test('one ticket can span multiple repositories with one worktree and integration per repository', async (t) => {
   const { root, store } = await makeWorkspace(t)
-  await store.repoAdd({ sessionId: 'pm-session', id: 'design', path: 'design' })
-  await store.repoAdd({ sessionId: 'pm-session', id: 'code', path: 'code', integration_command: 'node -e "process.exit(0)"' })
+  await store.repoAdd({ sessionId: 'pm-session', id: 'design', path: 'design', access: OPEN_ACCESS })
+  await store.repoAdd({ sessionId: 'pm-session', id: 'code', path: 'code', integration_command: 'node -e "process.exit(0)"', access: OPEN_ACCESS })
   await store.repoSetRelease({ sessionId: 'pm-session', repo_id: 'code' })
   const created = await store.taskCreate({
     sessionId: 'pm-session',

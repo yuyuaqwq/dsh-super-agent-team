@@ -94,7 +94,7 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 }
 ```
 约束：
-- `ticket_ids` 中 ID 必须匹配 `^T\d+$`、不重复、对应工单存在；顺序即列表顺序。planned 版本创建/修改计划时数量受 `config.iteration.scope.max_items_per_version` 限制，已激活版本受其 `policy.max_items_per_version` 快照限制，超限报 `VERSION_TOO_LARGE`；`activate` 要求非空，已激活版本 `update_plan` 也不能清空全部工单（否则 `VERSION_EMPTY`，要终止请 `cancel`）。
+- `ticket_ids` 中 ID 必须匹配 `^T\d+$`、不重复、对应工单存在；顺序即列表顺序。数量上限优先级为：版本字段 `max_items_per_version`（create/update_plan 可传，1–50）→ 项目设置 `settings.maxItemsPerVersion`（1–50，null 表示不覆盖）→ `config.iteration.scope.max_items_per_version`。活跃版本可通过 `update_plan` 升高上限并继续加票；降低到当前票数以下报 `VERSION_TOO_LARGE`。超限统一报 `VERSION_TOO_LARGE`；`activate` 要求非空，已激活版本 `update_plan` 也不能清空全部工单（否则 `VERSION_EMPTY`，要终止请 `cancel`）。
 - SQLite `versions` 行不保存进度。`progress`、`tickets`、`link`、`next_action` 都在 `versionGet` / `versionList` 读取时派生。
 - `policy` 不是创建时快照，而是 `activate` 时从当前 `config.iteration` 复制的快照；`configure` 或改策略只影响之后激活的版本（包括队列中尚未激活的 planned 版本），已经 active/verifying/release_ready 的版本保留自己的快照。
 - `release_approval` 激活时初始化：`release_approval="auto"` → `{ state: "not_required" }`；`human` → `{ state: "not_requested", asked_at: null, approved_at: null }`。第一次 `release` 进入 `pending`（写 `asked_at`），用户批准后进入 `approved`（写 `approved_at`）。
@@ -149,7 +149,7 @@ SQLite 中 `versions` 表按内部 ID 递增形成队列，没有单独的 queue
 - 授权与 ID 保护：若被清理版本已激活，把 `{id, activated_at}` 追加到迭代状态的 `cleaned_versions`，`countVersionsStartedInGrant` 与当前授权预算会把它计入，清理不回退已用次数。清理事务把 `ledger_meta.next_version_number` 提高到至少 `被删编号+1`，`_nextVersionIdUnsafe` 取现存最大编号与高水位两者较大值，已清理的版本号不复用。
 
 ### 3.7 引用工单的加入、移出与锁定
-- `ticket_ids` 可在任一未发版版本（`planned` / `active` / `verifying` / `release_ready`）通过 `update_plan` 增删改；每次校验：数组、每个 id 是 `T` 加数字、无重复、真实存在；planned 版本数量受当前配置 `max_items_per_version` 限制，已激活版本受自身 `policy.max_items_per_version` 快照限制（`VERSION_TOO_LARGE`）；已激活版本不能清空（`VERSION_EMPTY`）。校验通过后把挂接工单的 `task.version_id` 指向该版本，被移出的清为 `null`。只改引用，不改工单内容；移出也不取消/重开/关闭工单。
+- `ticket_ids` 可在任一未发版版本（`planned` / `active` / `verifying` / `release_ready`）通过 `update_plan` 增删改；每次校验：数组、每个 id 是 `T` 加数字、无重复、真实存在；数量上限按版本字段 → 项目 `settings.maxItemsPerVersion` → 迭代策略依次解析（`VERSION_TOO_LARGE`）；已激活版本不能清空（`VERSION_EMPTY`）。校验通过后把挂接工单的 `task.version_id` 指向该版本，被移出的清为 `null`。只改引用，不改工单内容；移出也不取消/重开/关闭工单。
 - **可挂接资格**（`_assertVersionTicketsAttachableUnsafe`）：不能是门禁工单（`version_gate=true` → `VERSION_TICKET_INVALID`）；不能是 `cancelled` 工单（`VERSION_TICKET_INVALID`）。
 - 若已属于另一个版本（`task.version_id` 非空且不是当前版本），该版本必须已是 `released` 或 `cancelled`，否则 `TICKET_ALREADY_VERSIONED`；取消版本会解除普通工单引用，所以正常路径下不会残留占用。未限制工单原状态：`pending`、`active`、`ready_delivery`、`delivering`、`needs_human`、`delivered` 均可进入计划；`cancelled` 与 gate 不能。
 - 一张工单同一时刻只由一个版本的 `version_id` 指向。版本激活后仍可用 `update_plan` 调整 `ticket_ids`：改动会按 §3.2 取消/解绑旧门禁，版本回到 `active`，再由对账按新计划推进；无需为了改范围而取消重建版本。**版本引用的普通工单仍是普通工单**：`task_update` 按其原有规则（`pending` / `needs_human`，步骤只对全新 pending 可改）编辑；`ticket close` / `reopen` 照常可用。关闭为未交付终态后，该工单在版本进度中计为 `tickets_cancelled`，`all_tickets_delivered` 为 false，版本不会建门禁；此时可以移出这张工单，或重开工单继续交付。`active` 版本只是交付聚合，不冻结工单内容。
@@ -234,7 +234,7 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 | `on_ready` | 0 | auto | developer, tester, auditor | tester, auditor | 5 | 120 / 480 | 3 |
 | `weekly_7d` | 7 | auto | developer, tester, auditor | tester, auditor | 3 | 120 / 1440 | 3 |
 | `milestone_gate` | 0 | human | developer, tester, auditor | tester, auditor | 8 | 180 / 2880 | 3 |
-- `min_interval_days`（0..90）是**最短发版间隔**（上一版 `released_at` 之后多少天），不是日历排期；`target_at` 仅展示。`scope.max_items_per_version`（1..20）限制 `ticket_ids` 数量；watchdog 两项各 1..43200 分钟；`defaults.max_versions_per_grant` 1..50。工具层 `preset` 只列三套内置；内部归一化允许已存 `preset="custom"`，自定义字段通过 `overrides` 覆盖。
+- `min_interval_days`（0..90）是**最短发版间隔**（上一版 `released_at` 之后多少天），不是日历排期；`target_at` 仅展示。`scope.max_items_per_version`（1..20）是迭代策略的默认限制；项目设置 `settings.maxItemsPerVersion` 与单版本 `max_items_per_version` 可覆盖到 1..50；watchdog 两项各 1..43200 分钟；`defaults.max_versions_per_grant` 1..50。工具层 `preset` 只列三套内置；内部归一化允许已存 `preset="custom"`，自定义字段通过 `overrides` 覆盖。
 - 预设按当前团队解析：`gate_steps` / `review_roles` 中不存在的岗位被过滤；过滤后 gate 为空时，用团队 `defaultSteps` 中可执行岗位（仍空则取第一个可执行岗位）替代。解析后不能自动审批时，预设会自动降级为 `human` 并在 `enable/configure` 的 `warnings` 里说明；显式要求 `approval:"auto"` 却无独立验收岗时报 `INDEPENDENT_REVIEW_REQUIRED`。
 - 独立评审（`independentReviewValid`）：`gate_steps` 至少 2 个不同岗位、`review_roles` 非空、首步不在 `review_roles` 中、后续至少一步在 `review_roles` 中。`review_roles` 只用于这条判定和角色保护，门禁实际步骤始终是 `gate_steps`；两列岗位都必须是可执行岗位，否则 `INVALID_ARGS`。
 - 策略在版本 `activate` 时冻结到版本 `policy`；之后的 `configure` / overrides 只影响之后激活的版本，`update_plan` 也不修改 `policy`。active/verifying/release_ready 版本策略引用的岗位不能删除或改为不可执行（`ROLE_IN_USE`），套用团队模板也不得去掉它们。
@@ -296,7 +296,7 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 - 等待状态：任一关联工单 `needs_human`；或版本 `release_ready` 且人工审批 `pending`；或发版窗口未开。进入等待记 `waiting_since` 并冻结卡住/超时计时；退出等待时把 `window_started_at`、`last_progress_at` 重置为当前时间并清 `waiting_since`。
 - 非等待时：没有 `active` / `delivering` 关联工单且 `now - last_progress_at >= stall_minutes` → 自动 `paused`，`pause_reason="stalled"`；否则若 `now - window_started_at >= version_timeout_minutes` → 自动 `paused`，`pause_reason="version_timeout"`。两种都写 `notify_pending={ version_id, reason }`、清空 `watchdog`、追加 `autonomy_paused` 事件。
 - Host 每 15 秒的扫描（`runRoleWakeScan`，不调用模型）会执行看门狗并检查 tick 健康；`superteam_status`、`autonomy*` 和版本写操作也会对账。`resume` 清空 `watchdog` 并开启新窗口；`acknowledge` 只清通知，不恢复。看门狗/修复暂停通知只发一次：PM 在 tick 或对话中说明后 `acknowledge`；`resume` 也会清空。`tick_missing` 由 Host 发现 tick 缺失/非 active/目标会话不符时触发。
-- 授权版本上限 `max_versions`：统计 `activated_at >= granted_at` 的已激活版本（含已被清理的已取消版本，数据来自现存版本与迭代状态 `cleaned_versions`）；达到上限后当前版本仍可完成与发版，但不能自动启动下一版；续授权只能由用户明确 `enable`。版本规模上限 `scope.max_items_per_version` 限制 `ticket_ids` 数量，在创建/修改计划时校验（`VERSION_TOO_LARGE`）。
+- 授权版本上限 `max_versions`：统计 `activated_at >= granted_at` 的已激活版本（含已被清理的已取消版本，数据来自现存版本与迭代状态 `cleaned_versions`）；达到上限后当前版本仍可完成与发版，但不能自动启动下一版；续授权只能由用户明确 `enable`。版本规模上限由版本字段、项目设置 `maxItemsPerVersion` 与迭代 `scope.max_items_per_version` 依次解析，在创建/修改计划时校验（`VERSION_TOO_LARGE`）。
 - 任务自身的 `budget`（`max_steps` / `soft_minutes` / `max_output_chars`）仍是软预算，不是硬账单上限；硬刹车是授权上限、单当前版本、门禁与审批、用户暂停、取消和看门狗墙钟。看门狗与预算耗尽都不删除版本/工单；用户 `resume` 后可继续；只有取消版本才把版本置终态（普通工单只 detach）。
 
 ### 6.5 值班（tick）与 prompt
@@ -482,7 +482,7 @@ Host 把 `TeamError.code` 转成 `superteam/<code 小写、下划线换连字符
 
 - **统一领取**：PM 的 `claim` 和自主员工的 `employeeClaim` 在首次 claim 时为任务从当前主线 HEAD 建分支/worktree；后续步骤、重试和返工复用同一工作树。已集成的任务在交付成功时移除 worktree，分支与提交保留。`useWorktree` 参数与串行共享项目根的回退路径已删除。
 - **前置条件与失败**：任务领取要求项目根是 git 仓库根，且主工作区除 `.super-team` 外没有已跟踪文件的未提交改动；未跟踪文件不阻止创建，也不会被带进 worktree。非 git、已跟踪脏工作区或创建失败返回 `WORKTREE_UNAVAILABLE`，任务保持可领取状态。`_repoState` 使用 `--untracked-files=no`；`_worktreeReadiness` 独立于并发就绪判断。领取在写工作包/保存状态失败时调用 `_discardTaskWorktree` 回滚本次新建的 worktree 与分支；已存在的任务 worktree 若目录丢失会报错而不是继续领取。
-- **集成**：单并发任务也可以不配置 `integrationCommand`；最后一步 `done` 仍提交 worktree、在临时集成 worktree 中合并并 fast-forward 主线，只有配置了命令才运行回归。`maxParallelWorkers > 1` 的设置仍要求 `integrationCommand`。集成仍需主线干净，冲突/变脏/移动保留任务分支并进入 `needs_human`。
+- **集成**：单并发任务也可以不配置 `integrationCommand`；每个 done 步骤 checkpoint，最后一步进入每仓库串行合并队列，在隔离临时 worktree 中合并并回归，成功才 fast-forward 主线。`maxParallelWorkers > 1` 的设置仍要求 `integrationCommand`。主工作区不相关的本地改动不阻塞；文本冲突/回归失败保持 main 不变、保留任务分支与证据并自动回 developer 重做，环境失败或连续失败预算耗尽才 `needs_human`。
 - **员工沙箱**：`worker.js` 的 `agent/created` 监听器根据 cwd 判定：位于 `.super-team/worktrees/` 时 `sandbox/mode` 为 `workspace-write`，直聊席位、项目根和其他非任务 cwd 为 `read-only`。`superteam_employee_work(action="claim")` 成功切到任务 worktree 后再切 `workspace-write`；`complete` 成功后切回项目根并恢复 `read-only`；Host 的租约过期与强制中断也复位 cwd/mode。没有 `workingDirectory.set` 的员工席位在 claim 前直接拒绝，不退回共享根。
 - **测试**：所有使用 claim 的旧测试工作区改为临时 git 仓库；新增/改写测试覆盖单并发仍隔离、自主员工单并发领取、未配置回归命令时自动合并、未跟踪文件不阻止且不进入 worktree、已跟踪脏工作区拒绝、领取失败回滚 worktree/分支，以及 worker 工具 claim 后 cwd/mode 切换、complete 后复位。全量 `npm run check` **259 项**通过；无 schema 变更，需要完整重启 DSH 加载新的 worker 逻辑；没有提交未跟踪的 `pelican-bicycle.svg`。
 - **真实 DSH 运行时验证**：在临时 `DSH_HOME`、`link:` 安装本插件与临时验证插件后启动隔离 DSH Web（CLI 0.4.0-rc.2），用真实 `ctx.agents.create` + `agentPresets.mount('superteam-worker')` 创建员工会话，并通过 `ctx.tools.execute` 调用真实工具。初始 cwd 为项目根、最终模式 `read-only`，`write` 返回 `FS_SANDBOX_DENIED` 且文件未生成；`superteam_employee_work(action="claim")` 后 cwd 切到 `.super-team/worktrees/T0001`、模式 `workspace-write`，worktree 内 `write` 成功；随后向项目根写入被守卫拒绝；配置为空 `integrationCommand` 时 `complete` 仍完成提交/合并并进入 `ready_delivery`，cwd 回项目根、模式恢复 `read-only`，再次写项目根被 DSH 沙箱拒绝，合并后的文件存在于主工作区。验证后已停止临时 DSH 并删除临时 profile 与工作区，未触碰真实项目数据。

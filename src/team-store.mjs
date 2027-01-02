@@ -48,6 +48,12 @@ import {
   validateIterationPolicyForRoles,
   versionIdNumber,
 } from './iteration.mjs'
+import {
+  canonicalPathOf,
+  normalizeRepoAccess,
+  repoLevelForRoles,
+  relativeInside,
+} from './repo-access.mjs'
 
 export { TeamError } from './team-errors.mjs'
 
@@ -108,7 +114,18 @@ const MEMORY_HISTORY_LIMIT = 5
 const MIN_INTEGRATION_TIMEOUT_MS = 1000
 const MAX_INTEGRATION_TIMEOUT_MS = 3600000
 const MAX_INTEGRATION_COMMAND_CHARS = 2000
-const DEFAULT_SERIAL_ROLES = ['tester', 'auditor']
+const WRITE_SCOPE_MODES = ['strict', 'advisory']
+const MAX_EXCLUSIVE_SCOPES = 16
+const MAX_RESOURCE_POOLS = 32
+const MAX_ITEMS_PER_VERSION_LIMIT = 50
+const MAX_TASK_MATERIAL_BYTES = 5 * 1024 * 1024
+const MAX_TASK_MATERIAL_TEXT = 120000
+const MAX_PREWORK_ENTRIES = 100
+const TASK_PROGRESS_KINDS = ['prework', 'blocker', 'pending_version']
+const DEFAULT_RESOURCE_POOLS = Object.freeze({
+  qa: { members: ['tester'], capacity: 1 },
+  audit: { members: ['auditor'], capacity: 1 },
+})
 const execAsync = promisify(exec)
 const execFileAsync = promisify(execFile)
 const CODENAME_POOL = [
@@ -328,8 +345,7 @@ function normalizeWriteScope(scope) {
 
 function taskWriteLocks(task) {
   const scopes = Array.isArray(task?.write_scopes) ? task.write_scopes : []
-  const locks = scopes.map(normalizeWriteScope).filter(Boolean)
-  return locks.length > 0 ? locks : ['*']
+  return scopes.map(normalizeWriteScope).filter(Boolean)
 }
 
 function writeScopesOverlap(a, b) {
@@ -337,11 +353,116 @@ function writeScopesOverlap(a, b) {
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
 }
 
-function writeScopesConflict(left, right) {
-  if ((left.repo_id ?? DEFAULT_REPO_ID) !== (right.repo_id ?? DEFAULT_REPO_ID)) return false
+function writeScopeOverlaps(left, right) {
+  if ((left.repo_id ?? DEFAULT_REPO_ID) !== (right.repo_id ?? DEFAULT_REPO_ID)) return []
   const a = taskWriteLocks(left)
   const b = taskWriteLocks(right)
-  return a.some((scope) => b.some((other) => writeScopesOverlap(scope, other)))
+  const overlaps = []
+  for (const scope of a) {
+    for (const other of b) {
+      if (writeScopesOverlap(scope, other)) {
+        overlaps.push({ scope, other_scope: other })
+      }
+    }
+  }
+  return overlaps
+}
+
+function writeScopesConflict(left, right) {
+  return writeScopeOverlaps(left, right).length > 0
+}
+
+function normalizeExclusiveScopes(raw, field = 'exclusive_scopes') {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) throw new TeamError('INVALID_ARGS', `${field} must be an array of resource names`)
+  const scopes = []
+  for (const item of raw) {
+    if (typeof item !== 'string' || !item.trim()) {
+      throw new TeamError('INVALID_ARGS', `${field} must contain non-empty resource names`)
+    }
+    const scope = item.trim()
+    if (scope.length > 60) throw new TeamError('INVALID_ARGS', `${field} entries must be at most 60 characters`)
+    if (!scopes.includes(scope)) scopes.push(scope)
+  }
+  if (scopes.length > MAX_EXCLUSIVE_SCOPES) {
+    throw new TeamError('INVALID_ARGS', `${field} cannot contain more than ${MAX_EXCLUSIVE_SCOPES} resource names`)
+  }
+  return scopes
+}
+
+function normalizeResourcePools(raw, roles, maxParallelWorkers) {
+  if (raw === undefined || raw === null) return {}
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new TeamError('CONFIG_INVALID', 'settings.resourcePools must be an object like { "qa": { "members": ["tester"], "capacity": 1 } }')
+  }
+  const entries = Object.entries(raw)
+  if (entries.length > MAX_RESOURCE_POOLS) {
+    throw new TeamError('CONFIG_INVALID', `settings.resourcePools cannot contain more than ${MAX_RESOURCE_POOLS} pools`)
+  }
+  const pools = {}
+  for (const [name, rawPool] of entries) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(name)) {
+      throw new TeamError('CONFIG_INVALID', `settings.resourcePools name ${JSON.stringify(name)} must use letters, digits, "_" or "-" and be at most 40 characters`)
+    }
+    if (!rawPool || typeof rawPool !== 'object' || Array.isArray(rawPool)) {
+      throw new TeamError('CONFIG_INVALID', `settings.resourcePools.${name} must be an object with members and capacity`)
+    }
+    if (!Array.isArray(rawPool.members) || rawPool.members.length === 0) {
+      throw new TeamError('CONFIG_INVALID', `settings.resourcePools.${name}.members must be a non-empty array of role ids`)
+    }
+    const members = []
+    for (const member of rawPool.members) {
+      if (typeof member !== 'string' || !member.trim()) {
+        throw new TeamError('CONFIG_INVALID', `settings.resourcePools.${name}.members must contain non-empty role ids`)
+      }
+      const roleId = member.trim()
+      if (!roles[roleId] || !roles[roleId].assignable) {
+        throw new TeamError('CONFIG_INVALID', `settings.resourcePools.${name} references ${roleId}, which is not an assignable role`)
+      }
+      if (!members.includes(roleId)) members.push(roleId)
+    }
+    const capacity = rawPool.capacity === undefined ? 1 : rawPool.capacity
+    if (!Number.isInteger(capacity) || capacity < 1 || capacity > Math.max(1, maxParallelWorkers)) {
+      throw new TeamError('CONFIG_INVALID', `settings.resourcePools.${name}.capacity must be an integer between 1 and maxParallelWorkers (${maxParallelWorkers})`)
+    }
+    pools[name] = { members, capacity }
+  }
+  return pools
+}
+
+function defaultResourcePoolsForRoles(roles) {
+  const pools = {}
+  for (const [name, pool] of Object.entries(DEFAULT_RESOURCE_POOLS)) {
+    if (pool.members.every(roleId => roles[roleId]?.assignable)) {
+      pools[name] = { members: [...pool.members], capacity: pool.capacity }
+    }
+  }
+  return pools
+}
+
+function reconcileResourcePoolsForRoles(pools, roles, maxParallelWorkers) {
+  if (pools === undefined || pools === null) pools = {}
+  if (typeof pools !== 'object' || Array.isArray(pools)) {
+    throw new TeamError('CONFIG_INVALID', 'settings.resourcePools must be an object of named pools')
+  }
+  const next = {}
+  for (const [name, pool] of Object.entries(pools ?? {})) {
+    if (!pool || typeof pool !== 'object' || Array.isArray(pool) || !Array.isArray(pool.members)) {
+      throw new TeamError('CONFIG_INVALID', `settings.resourcePools.${name} must be an object with members and capacity`)
+    }
+    const members = pool.members.filter(roleId => typeof roleId === 'string' && roles[roleId]?.assignable)
+    if (members.length > 0) next[name] = { ...pool, members }
+  }
+  return normalizeResourcePools(next, roles, Math.max(1, maxParallelWorkers))
+}
+
+function sanitizeMaterialName(raw) {
+  const value = String(raw ?? '').trim()
+  if (!value) throw new TeamError('INVALID_ARGS', 'name is required for a task material')
+  if (value.length > 120) throw new TeamError('INVALID_ARGS', 'task material name is longer than 120 characters')
+  const safe = value.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').replace(/\.+$/g, '').trim()
+  if (!safe || safe === '.' || safe === '..') throw new TeamError('INVALID_ARGS', 'task material name is invalid')
+  return safe
 }
 
 function stableOutput(text, max = 6000) {
@@ -701,9 +822,11 @@ function makeDefaultConfig(projectName, { codenames = true } = {}) {
       maxParallelWorkers: 1,
       integrationCommand: '',
       integrationTimeoutMs: DEFAULT_INTEGRATION_TIMEOUT_MS,
-      serialRoles: [...DEFAULT_SERIAL_ROLES],
       roleConcurrency: {},
       lockLeaseMinutes: 60,
+      writeScopeMode: 'strict',
+      resourcePools: defaultResourcePoolsForRoles(roles),
+      maxItemsPerVersion: null,
     },
     iteration: normalizeIterationPolicy({ preset: DEFAULT_ITERATION_PRESET }),
     roles,
@@ -756,7 +879,7 @@ function normalizeRepoIntegrationTimeout(value, fallback) {
     : fallback
 }
 
-function normalizeRepoEntries(rawRepos, fallback) {
+function normalizeRepoEntries(rawRepos, fallback, roles) {
   if (!Array.isArray(rawRepos)) throw new TeamError('CONFIG_INVALID', 'repos must be an array')
   const seen = new Set()
   const repos = []
@@ -773,6 +896,10 @@ function normalizeRepoEntries(rawRepos, fallback) {
     const pathText = typeof raw.path === 'string' && raw.path.trim() ? raw.path.trim() : (id === DEFAULT_REPO_ID ? '.' : '')
     if (!pathText) throw new TeamError('CONFIG_INVALID', `repos[${index}].path is required`)
     const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : id
+    const rawAccess = raw.access
+    const accessExplicit = raw.accessExplicit !== undefined
+      ? Boolean(raw.accessExplicit)
+      : rawAccess !== undefined && rawAccess !== null
     repos.push({
       id,
       name,
@@ -780,6 +907,12 @@ function normalizeRepoEntries(rawRepos, fallback) {
       integrationCommand: normalizeRepoIntegrationCommand(raw.integrationCommand ?? raw.integration_command ?? '', `repos[${index}].integration_command`),
       integrationTimeoutMs: normalizeRepoIntegrationTimeout(raw.integrationTimeoutMs ?? raw.integration_timeout_ms, fallback.integrationTimeoutMs),
       enabled: raw.enabled === undefined ? true : raw.enabled === true,
+      access: normalizeRepoAccess(accessExplicit ? rawAccess : undefined, roles, {
+        field: `repos[${index}].access`,
+        errorCode: 'CONFIG_INVALID',
+        defaultOpen: !accessExplicit,
+      }),
+      accessExplicit,
     })
   }
   if (!seen.has(DEFAULT_REPO_ID)) {
@@ -790,6 +923,8 @@ function normalizeRepoEntries(rawRepos, fallback) {
       integrationCommand: fallback.integrationCommand ?? '',
       integrationTimeoutMs: fallback.integrationTimeoutMs ?? DEFAULT_INTEGRATION_TIMEOUT_MS,
       enabled: true,
+      access: normalizeRepoAccess(undefined, roles, { field: 'repos.main.access', errorCode: 'CONFIG_INVALID', defaultOpen: true }),
+      accessExplicit: false,
     })
   }
   return repos
@@ -851,6 +986,20 @@ function normalizeConfig(raw, projectName) {
   const maxParallelWorkers = Number.isInteger(rawSettings.maxParallelWorkers)
     ? Math.min(MAX_PARALLEL_WORKERS, Math.max(1, rawSettings.maxParallelWorkers))
     : defaults.settings.maxParallelWorkers
+  const writeScopeMode = rawSettings.writeScopeMode ?? rawSettings.write_scope_mode ?? defaults.settings.writeScopeMode
+  if (!WRITE_SCOPE_MODES.includes(writeScopeMode)) {
+    throw new TeamError('CONFIG_INVALID', `settings.writeScopeMode must be one of ${WRITE_SCOPE_MODES.join(', ')}`)
+  }
+  const rawMaxItemsPerVersion = rawSettings.maxItemsPerVersion ?? rawSettings.max_items_per_version ?? defaults.settings.maxItemsPerVersion
+  let maxItemsPerVersion = null
+  if (rawMaxItemsPerVersion !== null && rawMaxItemsPerVersion !== undefined) {
+    if (!Number.isInteger(rawMaxItemsPerVersion)
+      || rawMaxItemsPerVersion < 1
+      || rawMaxItemsPerVersion > MAX_ITEMS_PER_VERSION_LIMIT) {
+      throw new TeamError('CONFIG_INVALID', `settings.maxItemsPerVersion must be null or an integer between 1 and ${MAX_ITEMS_PER_VERSION_LIMIT}`)
+    }
+    maxItemsPerVersion = rawMaxItemsPerVersion
+  }
   let integrationCommand = defaults.settings.integrationCommand
   if (rawSettings.integrationCommand !== undefined) {
     if (typeof rawSettings.integrationCommand !== 'string') {
@@ -871,9 +1020,6 @@ function normalizeConfig(raw, projectName) {
     && rawSettings.lockLeaseMinutes <= 1440
     ? rawSettings.lockLeaseMinutes
     : defaults.settings.lockLeaseMinutes
-  const serialRoles = Array.isArray(rawSettings.serialRoles)
-    ? [...new Set(rawSettings.serialRoles.filter(roleId => typeof roleId === 'string' && roles[roleId]?.assignable))]
-    : defaults.settings.serialRoles.filter(roleId => roles[roleId]?.assignable)
   const roleConcurrency = {}
   if (rawSettings.roleConcurrency !== undefined && rawSettings.roleConcurrency !== null) {
     if (typeof rawSettings.roleConcurrency !== 'object' || Array.isArray(rawSettings.roleConcurrency)) {
@@ -890,6 +1036,12 @@ function normalizeConfig(raw, projectName) {
       roleConcurrency[roleId] = Math.min(maxParallelWorkers, rawLimit)
     }
   }
+  const rawResourcePools = rawSettings.resourcePools ?? rawSettings.resource_pools
+  const resourcePools = reconcileResourcePoolsForRoles(
+    rawResourcePools === undefined ? defaultResourcePoolsForRoles(roles) : rawResourcePools,
+    roles,
+    maxParallelWorkers,
+  )
   const settings = {
     maxFailures: positiveInt(rawSettings.maxFailures, defaults.settings.maxFailures),
     staleAfterMinutes: positiveInt(rawSettings.staleAfterMinutes, defaults.settings.staleAfterMinutes),
@@ -903,9 +1055,11 @@ function normalizeConfig(raw, projectName) {
     maxParallelWorkers,
     integrationCommand,
     integrationTimeoutMs,
-    serialRoles,
     roleConcurrency,
     lockLeaseMinutes,
+    writeScopeMode,
+    resourcePools,
+    maxItemsPerVersion,
   }
   const rawProject = raw.project && typeof raw.project === 'object' ? raw.project : {}
   const repos = raw.repos === undefined
@@ -913,7 +1067,7 @@ function normalizeConfig(raw, projectName) {
     : normalizeRepoEntries(raw.repos, {
         integrationCommand: settings.integrationCommand,
         integrationTimeoutMs: settings.integrationTimeoutMs,
-      })
+      }, roles)
   let releaseRepoId = null
   if (raw.release_repo_id !== undefined && raw.release_repo_id !== null && raw.release_repo_id !== '') {
     if (typeof raw.release_repo_id !== 'string' || !raw.release_repo_id.trim()) {
@@ -1077,7 +1231,13 @@ export function employeeMemoryHeader(employee) {
 
 function sanitizeWorkerName(roleId, taskId, attempt) {
   const short = ROLE_SHORT[roleId] ?? (roleId.replace(/[^a-z0-9]/g, '').slice(0, 6) || 'worker')
-  let name = `${short}-${String(taskId).toLowerCase()}-${attempt}`.replace(/[^a-z0-9-]/g, '').slice(0, 32)
+  const base = `${short}-${String(taskId).toLowerCase()}-${attempt}`.replace(/[^a-z0-9-]/g, '')
+  // A claim must never reuse an old subagent name: DSH refuses duplicate names
+  // and the PM would otherwise be stuck waking a stale session. The suffix is
+  // both globally unique and traceable back to role/task/attempt.
+  const unique = randomUUID().replace(/-/g, '').slice(0, 6)
+  const head = base.slice(0, Math.max(1, 32 - unique.length - 1))
+  let name = `${head}-${unique}`
   if (!/^[a-z]/.test(name)) name = `w-${name}`.slice(0, 32)
   return name
 }
@@ -1148,7 +1308,7 @@ function employeeMailBlocksWork(mail) {
   return (mail.requiresAck && !mail.ackedAt) || (mail.wakePolicy === 'immediate' && !mail.readAt)
 }
 
-function workPacket(config, task, root, memoryText, handoffPath, employee = null, mailLines = []) {
+function workPacket(config, task, root, memoryText, handoffPath, employee = null, mailLines = [], repoAccessLines = []) {
   const roleId = task.steps[task.currentIndex]
   const role = config.roles[roleId]
   const feedback = task.feedback.slice(-3).reverse()
@@ -1156,6 +1316,15 @@ function workPacket(config, task, root, memoryText, handoffPath, employee = null
   const memory = tailText(memoryText, config.settings.memoryExcerptChars)
   const reviewRole = roleId === 'tester' || roleId === 'auditor'
   const allowedOutcomes = reviewRole ? 'done | changes | blocked' : 'done | blocked'
+  const isEmployeeSeat = task.active?.claimant === 'employee-seat'
+  const taskToken = typeof task.active?.token === 'string' && task.active.token.trim() ? task.active.token.trim() : null
+  const dispatchedWorkerToken = !isEmployeeSeat ? taskToken : null
+  const mailboxCall = dispatchedWorkerToken
+    ? 'superteam_mailbox(action="list", claim_token="<Task token>")'
+    : 'superteam_mailbox(action="list")'
+  const workerIdentityRule = dispatchedWorkerToken
+    ? 'Identity rule for this PM-dispatched task worker: every superteam_mailbox, superteam_tools and superteam_documents call MUST include claim_token equal to the Task token shown at the top and bottom of this packet. Copy it exactly. Without it the call fails with TOOL_CALLER_UNKNOWN; this is an identity requirement, not a repository-permission error.'
+    : 'You are an employee seat: your identity comes from the direct-chat binding; omit claim_token on superteam_mailbox, superteam_tools and superteam_documents.'
   const feedbackText = feedback.length === 0
     ? '无。'
     : feedback.map(item => {
@@ -1199,7 +1368,9 @@ function workPacket(config, task, root, memoryText, handoffPath, employee = null
     '# Superteam work packet',
     '',
     `- Task: ${task.id} — ${task.title}`,
+    ...(dispatchedWorkerToken ? [`- Task token (pass as claim_token to superteam_mailbox / superteam_tools / superteam_documents): ${dispatchedWorkerToken}`] : []),
     `- Repositories: ${(task.repo_ids?.length ? task.repo_ids : [task.repo_id ?? DEFAULT_REPO_ID]).join(', ')}`,
+    ...(repoAccessLines.length > 0 ? repoAccessLines : []),
     `- Role: ${roleDisplay(roleId, role)}`,
     ...(employee ? [`- Employee: ${employee.name} (${employee.uid})`, `- Employee roles: ${employee.roles.join(', ')}`] : []),
     `- Step: ${task.currentIndex + 1}/${task.steps.length}`,
@@ -1217,15 +1388,17 @@ function workPacket(config, task, root, memoryText, handoffPath, employee = null
     ...(Array.isArray(mailLines) && mailLines.length > 0
       ? [
           '## Mailbox and shared tools',
-          'Before starting work, call superteam_mailbox(action="list"), read and ack each mail that needs processing; only include memory_note on ack when you judge the information is worth remembering. Process mail first; do not ignore requires_ack mail.',
-          'To use a shared tool, call superteam_tools(action="list") on demand (no tool catalog is injected here). Tools include kind=script and kind=pipeline (a pipeline step may call a script or another pipeline). Use a matching granted tool by default; if you choose not to use one, state why in SUMMARY. A PM-dispatched task worker must pass claim_token equal to the Task token at the end of this packet. If you use one, include its run_id (and for pipelines, the step tool run_ids) in EVIDENCE.',
+          `Before starting work, call ${mailboxCall}, read and ack each mail that needs processing; only include memory_note on ack when you judge the information is worth remembering. Process mail first; do not ignore requires_ack mail.`,
+          `To use a shared tool, call superteam_tools(action="list"${dispatchedWorkerToken ? ', claim_token="<Task token>"' : ''}) on demand (no tool catalog is injected here). Tools include kind=script and kind=pipeline (a pipeline step may call a script or another pipeline). Use a matching granted tool by default; if you choose not to use one, state why in SUMMARY. A PM-dispatched task worker must pass claim_token equal to the Task token at the top and end of this packet on every superteam_mailbox, superteam_tools and superteam_documents call. If you use one, include its run_id (and for pipelines, the step tool run_ids) in EVIDENCE.`,
+          workerIdentityRule,
           ...mailLines,
           '',
         ]
       : [
           '## Mailbox and shared tools',
           'No unread mail currently requires processing.',
-          'To use a shared tool, call superteam_tools(action="list") on demand (no tool catalog is injected here). Tools include kind=script and kind=pipeline (a pipeline step may call a script or another pipeline). Use a matching granted tool by default; if you choose not to use one, state why in SUMMARY. A PM-dispatched task worker must pass claim_token equal to the Task token at the end of this packet. If you use one, include its run_id (and for pipelines, the step tool run_ids) in EVIDENCE.',
+          `To use a shared tool, call superteam_tools(action="list"${dispatchedWorkerToken ? ', claim_token="<Task token>"' : ''}) on demand (no tool catalog is injected here). Tools include kind=script and kind=pipeline (a pipeline step may call a script or another pipeline). Use a matching granted tool by default; if you choose not to use one, state why in SUMMARY. A PM-dispatched task worker must pass claim_token equal to the Task token at the top and end of this packet on every superteam_mailbox, superteam_tools and superteam_documents call. If you use one, include its run_id (and for pipelines, the step tool run_ids) in EVIDENCE.`,
+          workerIdentityRule,
           '',
         ]),
     '## Objective',
@@ -1530,6 +1703,8 @@ export class TeamStore {
     this.rolesDir = path.join(this.dir, 'roles')
     this.deliveriesDir = path.join(this.dir, 'deliveries')
     this.tasksDir = path.join(this.dir, 'tasks')
+    this.materialsDir = path.join(this.dir, 'materials')
+    this.mergeQueueDir = path.join(this.dir, 'merge-queue')
     this.versionsDir = path.join(this.dir, 'versions')
     this.iterationDir = path.join(this.dir, 'iteration')
     this.iterationStateFile = path.join(this.iterationDir, 'state.json')
@@ -1643,6 +1818,21 @@ export class TeamStore {
     const { schemaVersion, ...task } = raw
     task.version_id = typeof task.version_id === 'string' && task.version_id.trim() ? task.version_id.trim() : null
     task.version_gate = task.version_gate === true
+    task.exclusive_scopes = Array.isArray(task.exclusive_scopes)
+      ? [...new Set(task.exclusive_scopes.filter(scope => typeof scope === 'string' && scope.trim()).map(scope => scope.trim()))].slice(0, MAX_EXCLUSIVE_SCOPES)
+      : []
+    const failureStats = task.failureStats && typeof task.failureStats === 'object' ? task.failureStats : {}
+    task.failureStats = {
+      consecutive: Number.isInteger(failureStats.consecutive) && failureStats.consecutive >= 0
+        ? failureStats.consecutive
+        : (Number.isInteger(task.failures) && task.failures > 0 ? task.failures : 0),
+      total: Number.isInteger(failureStats.total) && failureStats.total >= 0
+        ? failureStats.total
+        : (Number.isInteger(task.failures) && task.failures > 0 ? task.failures : 0),
+    }
+    task.prework = Array.isArray(task.prework)
+      ? task.prework.filter(entry => entry && typeof entry === 'object' && !Array.isArray(entry)).slice(-MAX_PREWORK_ENTRIES)
+      : []
     task.repo_id = typeof task.repo_id === 'string' && task.repo_id.trim() ? task.repo_id.trim() : DEFAULT_REPO_ID
     task.repo_ids = Array.isArray(task.repo_ids)
       ? [...new Set(task.repo_ids.filter(id => typeof id === 'string' && id.trim()).map(id => id.trim()))]
@@ -1929,7 +2119,13 @@ export class TeamStore {
     const handoffPath = path.join(this.dir, 'handoffs', task.id, `${stem}.context.md`)
     const promptPath = path.join(this.dir, 'handoffs', task.id, `${stem}.prompt.md`)
     const mailLines = await this._pendingMailLinesForEmployeeUnsafe(employee.uid)
-    let instruction = workPacket(config, task, this.root, memoryForPacket, handoffPath, employee, mailLines)
+    const repos = this._repos(config)
+    const repoAccessLines = this._taskRepoIds(task).map(repoId => {
+      const repo = repos.find(item => item.id === repoId)
+      const level = repo ? repoLevelForRoles(repo.access, config.roles, employee.roles) : 'none'
+      return `- Repository access: ${repoId} = ${level} (read-only roles may read but must not write; write roles may change files; never read or write a repository with level none)`
+    })
+    let instruction = workPacket(config, task, this.root, memoryForPacket, handoffPath, employee, mailLines, repoAccessLines)
     const taskWorktrees = [task.worktree, ...(task.extra_worktrees ?? [])].filter(Boolean)
     if (taskWorktrees.length > 0) {
       const repoIds = task.repo_ids?.length ? task.repo_ids : [task.repo_id ?? DEFAULT_REPO_ID]
@@ -1948,6 +2144,9 @@ export class TeamStore {
         '不要自行 merge / rebase / cherry-pick 到主分支或别的分支；集成由 Host 在当前步骤完成时串行执行。除非工作包明确要求解决某个冲突，否则不要动主分支。',
         '测试、构建和证据都必须在对应仓库的 worktree 中真实执行；证据里写清文件路径、命令和结果，不要引用主工作区的旧结果冒充本次验证。多仓库任务请按仓库分别写明改动、命令和 commit。',
       ].join('\n')
+    }
+    if (task.active?.claimant !== 'employee-seat' && typeof task.active?.token === 'string' && task.active.token.trim()) {
+      instruction += `\n\nTask token: ${task.active.token.trim()}`
     }
     await this._writeFileAtomic(handoffPath, taskHandoff(config, task, memoryText, employee))
     await this._writeFileAtomic(promptPath, instruction)
@@ -2278,6 +2477,9 @@ export class TeamStore {
           model: task.active?.model ?? null,
           metrics: task.active?.metrics ?? null,
           stale,
+          write_scopes: [...(task.write_scopes ?? [])],
+          exclusive_scopes: [...(task.exclusive_scopes ?? [])],
+          overlapping_write_scopes: kind === 'work' ? this._writeScopeOverlapsForTask(config, state, task) : [],
         }
       })
       const ready = []
@@ -2291,7 +2493,8 @@ export class TeamStore {
         const assignedEmployeeUid = task.step_assignees?.[task.currentIndex] ?? null
         const eligibleEmployees = employees.filter(employee => employee.enabled
           && employee.roles.includes(roleId)
-          && (!assignedEmployeeUid || employee.uid === assignedEmployeeUid))
+          && (!assignedEmployeeUid || employee.uid === assignedEmployeeUid)
+          && this._employeeCanReadTaskRepos(config, employee, task))
         const dispatchable = eligibleEmployees.filter(employee => !employeeUsesSeat(employee))
         let canClaim = hasCapacity
           && dispatchable.length > 0
@@ -2332,6 +2535,11 @@ export class TeamStore {
           budget: task.budget ? { ...task.budget } : null,
           memory_filter: [...(task.memory_filter ?? [])],
           can_claim: canClaim,
+          version_id: task.version_id ?? null,
+          prework_count: (task.prework ?? []).length,
+          write_scopes: [...(task.write_scopes ?? [])],
+          exclusive_scopes: [...(task.exclusive_scopes ?? [])],
+          overlapping_write_scopes: this._writeScopeOverlapsForTask(config, state, task),
         })
       }
       for (const task of sortReady(state.tasks.filter(task => task.status === 'ready_delivery').map(task => ({
@@ -2450,6 +2658,8 @@ export class TeamStore {
           effective_max: effectiveMax,
           running_count: runningCount,
           available: readiness.available,
+          write_scope_mode: config.settings.writeScopeMode,
+          resource_pools: structuredClone(config.settings.resourcePools ?? {}),
           ...(readiness.reason ? { reason: readiness.reason } : {}),
         },
         needs_human: needsHuman,
@@ -2497,6 +2707,10 @@ export class TeamStore {
         if (value !== null) customFields[key] = value
       }
       const writeScopes = assertStringArray(args.write_scopes, 'write_scopes', { maxItems: 50 })
+      if (config.settings.writeScopeMode === 'advisory' && args.write_scopes === undefined) {
+        throw new TeamError('WRITE_SCOPES_REQUIRED', 'write_scopes is required in advisory write-scope mode; pass an explicit array (use [] only when the task genuinely writes no repository paths)')
+      }
+      const exclusiveScopes = normalizeExclusiveScopes(args.exclusive_scopes)
       const repoSelection = this._resolveRepoSelection(config, args)
       const dependsOn = assertStringArray(args.depends_on, 'depends_on', { maxItems: 32 })
       for (const dependencyId of dependsOn) {
@@ -2566,6 +2780,7 @@ export class TeamStore {
         context,
         priority,
         write_scopes: writeScopes,
+        exclusive_scopes: exclusiveScopes,
         depends_on: [...new Set(dependsOn)],
         model_overrides: modelOverrides,
         budget,
@@ -2576,6 +2791,8 @@ export class TeamStore {
         active: null,
         results: {},
         failures: 0,
+        failureStats: { consecutive: 0, total: 0 },
+        prework: [],
         feedback: [],
         decisions: [],
         history: [],
@@ -2691,6 +2908,7 @@ export class TeamStore {
         context: '',
         priority,
         write_scopes: [],
+        exclusive_scopes: [],
         depends_on: [],
         model_overrides: {},
         budget: null,
@@ -2701,6 +2919,8 @@ export class TeamStore {
         active: null,
         results: {},
         failures: 0,
+        failureStats: { consecutive: 0, total: 0 },
+        prework: [],
         feedback: [],
         decisions: [],
         history: [],
@@ -2782,6 +3002,25 @@ export class TeamStore {
 
       const fields = []
       const next = {}
+      const taskCurrentIndex = task.currentIndex
+      const taskOldAssignees = Array.from({ length: task.steps.length }, (_, index) => task.step_assignees?.[index] ?? null)
+      const tailResultIndices = Object.keys(task.results ?? {})
+        .map(Number)
+        .filter(index => Number.isInteger(index) && index >= taskCurrentIndex)
+      const flowEditable = taskCurrentIndex >= 0
+        && taskCurrentIndex < task.steps.length
+        && !tailResultIndices.length
+        && task.gate?.resumeStatus !== 'ready_delivery'
+      const assertFlowEditable = () => {
+        if (flowEditable) return
+        throw new TeamError('TASK_NOT_EDITABLE', `task ${taskId} cannot edit its workflow: the current step must exist and completed results cover only steps before it; resume_delivery and finalized workflows are not editable`)
+      }
+      const beforeFlow = {
+        steps: [...task.steps],
+        step_assignees: [...taskOldAssignees],
+        assignee_role: task.assignee_role ?? null,
+        assignee_employee_uid: task.assignee_employee_uid ?? null,
+      }
       if (args.repo_id !== undefined || args.repo_ids !== undefined) {
         const selection = this._resolveRepoSelection(config, args, task)
         const changed = selection.repoId !== (task.repo_id ?? DEFAULT_REPO_ID)
@@ -2871,6 +3110,13 @@ export class TeamStore {
           fields.push('write_scopes')
         }
       }
+      if (args.exclusive_scopes !== undefined) {
+        const value = normalizeExclusiveScopes(args.exclusive_scopes)
+        if (JSON.stringify(value) !== JSON.stringify(task.exclusive_scopes ?? [])) {
+          next.exclusive_scopes = value
+          fields.push('exclusive_scopes')
+        }
+      }
       if (args.depends_on !== undefined) {
         const value = [...new Set(assertStringArray(args.depends_on, 'depends_on', { maxItems: 32 }))]
         if (value.includes(task.id)) throw new TeamError('INVALID_ARGS', 'depends_on cannot reference the task itself')
@@ -2914,57 +3160,73 @@ export class TeamStore {
         }
       }
       if (args.steps !== undefined) {
-        if ((task.history ?? []).length > 0 || task.currentIndex !== 0 || task.status !== 'pending') {
-          throw new TeamError('TASK_STEPS_LOCKED', `steps for ${taskId} are locked after work has started; only a fresh pending task can change its workflow`)
-        }
+        assertFlowEditable()
         const value = assertStringArray(args.steps, 'steps', { maxItems: MAX_STEPS })
         if (value.length === 0) throw new TeamError('INVALID_ARGS', 'steps must contain at least one assignable role')
+        if (value.length <= taskCurrentIndex) {
+          throw new TeamError('INVALID_ARGS', `steps must keep at least ${taskCurrentIndex + 1} steps; completed steps cannot be removed`)
+        }
         for (const roleId of value) {
           const role = this._role(config, roleId)
           if (!role.assignable) throw new TeamError('INVALID_ARGS', `role ${roleId} cannot be assigned task steps`)
         }
+        const oldPrefix = task.steps.slice(0, taskCurrentIndex)
+        const newPrefix = value.slice(0, taskCurrentIndex)
+        if (JSON.stringify(oldPrefix) !== JSON.stringify(newPrefix)) {
+          throw new TeamError('TASK_STEPS_PREFIX_LOCKED', `steps[0..${taskCurrentIndex - 1}] are already completed and locked for ${taskId}; only the current step and later steps may change`)
+        }
         if (JSON.stringify(value) !== JSON.stringify(task.steps)) {
           next.steps = value
           fields.push('steps')
-          if (value[0] !== task.assignee_role) {
-            next.assignee_role = value[0]
-            fields.push('assignee_role')
-          }
         }
       }
       {
         const finalSteps = next.steps ?? task.steps
+        const oldPrefixAssignees = taskOldAssignees.slice(0, taskCurrentIndex)
         let assignees = null
         if (args.step_assignees !== undefined) {
+          assertFlowEditable()
           assignees = this._normalizeStepAssignees(config, employees, args.step_assignees, finalSteps)
         } else if (next.steps !== undefined) {
-          assignees = finalSteps.map(() => null)
+          assignees = finalSteps.map((_, index) => index < taskCurrentIndex ? (taskOldAssignees[index] ?? null) : null)
+        } else if (args.assignee_employee_uid !== undefined) {
+          assertFlowEditable()
+          assignees = finalSteps.map((_, index) => task.step_assignees?.[index] ?? null)
         } else if (task.step_assignees?.some(Boolean)) {
           assignees = this._normalizeStepAssignees(config, employees, task.step_assignees, finalSteps)
         }
         if (args.assignee_employee_uid !== undefined) {
-          if (!assignees) assignees = this._normalizeStepAssignees(config, employees, task.step_assignees, finalSteps)
+          assertFlowEditable()
+          if (!assignees) assignees = finalSteps.map((_, index) => task.step_assignees?.[index] ?? null)
           if (args.assignee_employee_uid === null || args.assignee_employee_uid === '') {
-            assignees[task.currentIndex] = null
+            assignees[taskCurrentIndex] = null
           } else {
             const uid = assertString(args.assignee_employee_uid, 'assignee_employee_uid', { max: 32 })
-            this._employeeForRole(config, employees, uid, finalSteps[task.currentIndex], { field: 'assignee_employee_uid' })
-            if (args.step_assignees !== undefined && assignees[task.currentIndex] && assignees[task.currentIndex] !== uid) {
+            this._employeeForRole(config, employees, uid, finalSteps[taskCurrentIndex], { field: 'assignee_employee_uid' })
+            if (args.step_assignees !== undefined && assignees[taskCurrentIndex] && assignees[taskCurrentIndex] !== uid) {
               throw new TeamError('INVALID_ARGS', 'assignee_employee_uid disagrees with step_assignees for the current step')
             }
-            assignees[task.currentIndex] = uid
+            assignees[taskCurrentIndex] = uid
           }
         }
         if (assignees) {
           const trimmed = finalSteps.map((_, index) => assignees[index] ?? null)
+          if (JSON.stringify(trimmed.slice(0, taskCurrentIndex)) !== JSON.stringify(oldPrefixAssignees)) {
+            throw new TeamError('TASK_STEPS_PREFIX_LOCKED', `step_assignees for completed steps are locked for ${taskId}; only the current step and later steps may be reassigned`)
+          }
           if (JSON.stringify(trimmed) !== JSON.stringify(task.step_assignees ?? [])) {
             next.step_assignees = trimmed
             fields.push('step_assignees')
           }
-          const currentUid = trimmed[task.currentIndex] ?? null
+          const currentUid = trimmed[taskCurrentIndex] ?? null
           if (currentUid !== (task.assignee_employee_uid ?? null)) {
             next.assignee_employee_uid = currentUid
             fields.push('assignee_employee_uid')
+          }
+          const currentRole = finalSteps[taskCurrentIndex] ?? null
+          if (currentRole !== null && currentRole !== (task.assignee_role ?? null)) {
+            next.assignee_role = currentRole
+            fields.push('assignee_role')
           }
         }
       }
@@ -2979,9 +3241,15 @@ export class TeamStore {
       }
       if (args.model_overrides !== undefined || next.steps !== undefined) {
         const steps = next.steps ?? task.steps
-        const raw = args.model_overrides !== undefined ? args.model_overrides : task.model_overrides
+        let raw = args.model_overrides !== undefined ? args.model_overrides : task.model_overrides
+        if (args.model_overrides === undefined && next.steps !== undefined) {
+          raw = Object.fromEntries(Object.entries(task.model_overrides ?? {}).filter(([key]) => {
+            if (!/^step:\d+$/.test(key)) return true
+            return Number(key.slice('step:'.length)) < steps.length
+          }))
+        }
         const value = normalizeTaskModelOverrides(raw, steps, config)
-        if (args.model_overrides !== undefined && JSON.stringify(value) !== JSON.stringify(task.model_overrides ?? {})) {
+        if (JSON.stringify(value) !== JSON.stringify(task.model_overrides ?? {})) {
           next.model_overrides = value
           fields.push('model_overrides')
         }
@@ -3007,6 +3275,23 @@ export class TeamStore {
         fields,
         revision: task.revision,
       })
+      if (['steps', 'step_assignees', 'assignee_role', 'assignee_employee_uid'].some(field => fields.includes(field))) {
+        await this._appendEvent({
+          event: 'ticket_flow_updated',
+          taskId: task.id,
+          role: 'pm',
+          employeeUid: office.pmEmployeeUid ?? null,
+          from_steps: beforeFlow.steps,
+          to_steps: [...task.steps],
+          from_step_assignees: beforeFlow.step_assignees,
+          to_step_assignees: [...(task.step_assignees ?? [])],
+          from_assignee_role: beforeFlow.assignee_role,
+          to_assignee_role: task.assignee_role ?? null,
+          from_assignee_employee_uid: beforeFlow.assignee_employee_uid,
+          to_assignee_employee_uid: task.assignee_employee_uid ?? null,
+          revision: task.revision,
+        })
+      }
       return {
         task_id: task.id,
         updated: true,
@@ -3031,6 +3316,7 @@ export class TeamStore {
         steps: [...task.steps],
         depends_on: [...(task.depends_on ?? [])],
         write_scopes: [...(task.write_scopes ?? [])],
+        exclusive_scopes: [...(task.exclusive_scopes ?? [])],
         budget: task.budget ? { ...task.budget } : null,
         memory_filter: [...(task.memory_filter ?? [])],
         model_overrides: task.model_overrides ? { ...task.model_overrides } : {},
@@ -3077,11 +3363,19 @@ export class TeamStore {
         } else if (assignedUid) {
           employee = this._employeeForRole(config, employees, assignedUid, roleId)
         } else {
-          const eligible = employees.filter(item => item.enabled && item.roles.includes(roleId))
-          if (eligible.length === 0) {
+          const eligibleByRole = employees.filter(item => item.enabled && item.roles.includes(roleId))
+          if (eligibleByRole.length === 0) {
             throw new TeamError('NO_EMPLOYEE_FOR_ROLE', `no enabled employee holds role ${roleId}; add an employee with that role before claiming ${task.id}`)
           }
+          const eligible = eligibleByRole.filter(item => this._employeeCanReadTaskRepos(config, item, task))
+          if (eligible.length === 0) {
+            throw new TeamError('REPO_ACCESS_DENIED', `no enabled employee holding role ${roleId} may read every repository required by ${taskId} (${this._taskRepoIds(task).join(', ')}); grant repository read access first`)
+          }
           employee = eligible.find(item => !employeeUsesSeat(item)) ?? eligible[0]
+        }
+        if (employee && !this._employeeCanReadTaskRepos(config, employee, task)) {
+          const missing = this._taskRepoAccess(config, employee, task)
+          throw new TeamError('REPO_ACCESS_DENIED', `employee ${employee.uid} (${employee.name}) lacks read access to repository ${missing.join(', ')} for ${taskId}`)
         }
         if (employee.wake?.enabled) {
           throw new TeamError('AUTONOMOUS_EMPLOYEE', `employee ${employee.uid} (${employee.name}) has autonomous wake enabled; its bound employee seat must claim this step through superteam_employee_work instead of the PM dispatching a temporary worker`)
@@ -3114,7 +3408,7 @@ export class TeamStore {
         if (this._roleActiveCount(state, roleId) >= this._roleQuota(config, roleId)) {
           throw new TeamError('ROLE_CAPACITY', `role ${roleId} already has ${this._roleActiveCount(state, roleId)} active step(s); its roleConcurrency is ${this._roleQuota(config, roleId)}`)
         }
-        this._checkWriteAndResourceLocks(config, state, task)
+        const lockState = this._checkWriteAndResourceLocks(config, state, task)
         let parallelFallback = readiness.reason
         const createdWorktree = !task.worktree
         for (const entry of worktreeReadinesses) {
@@ -3203,6 +3497,9 @@ export class TeamStore {
             isolated: Boolean(task.worktree),
             ...(parallelFallback && readiness.requested > 1 ? { fallback: parallelFallback } : {}),
           },
+          write_scope_mode: lockState?.writeScopeMode ?? config.settings.writeScopeMode,
+          overlapping_write_scopes: lockState?.overlaps ?? [],
+          exclusive_scopes: [...(task.exclusive_scopes ?? [])],
         }
       }
       if (task.status === 'ready_delivery') {
@@ -3271,6 +3568,36 @@ export class TeamStore {
       : config.settings.maxParallelWorkers
   }
 
+  _failureStats(task) {
+    if (!task.failureStats || typeof task.failureStats !== 'object') {
+      task.failureStats = {
+        consecutive: Number.isInteger(task.failures) && task.failures > 0 ? task.failures : 0,
+        total: Number.isInteger(task.failures) && task.failures > 0 ? task.failures : 0,
+      }
+    }
+    return task.failureStats
+  }
+
+  _recordTaskFailure(task, amount = 1) {
+    const stats = this._failureStats(task)
+    stats.consecutive = (stats.consecutive ?? 0) + amount
+    stats.total = (stats.total ?? 0) + amount
+    task.failures = stats.consecutive
+    return task.failures
+  }
+
+  _recordTaskSuccess(task) {
+    const stats = this._failureStats(task)
+    stats.consecutive = 0
+    task.failures = 0
+  }
+
+  _resetFailureBudget(task) {
+    const stats = this._failureStats(task)
+    stats.consecutive = 0
+    task.failures = 0
+  }
+
   _roleActiveCount(state, roleId) {
     return state.tasks.filter(task => task.status === 'active'
       && task.active?.kind === 'work'
@@ -3316,7 +3643,8 @@ export class TeamStore {
     const roleId = task.steps[index]
     if (!roleId || !config.roles[roleId]?.assignable || !employee.roles.includes(roleId)) return false
     const assigned = task.step_assignees?.[index] ?? null
-    return !assigned || assigned === employee.uid
+    if (assigned && assigned !== employee.uid) return false
+    return this._employeeCanReadTaskRepos(config, employee, task)
   }
 
   _employeeCandidate(config, state, employee, readiness, predicate = null) {
@@ -3492,6 +3820,8 @@ export class TeamStore {
       integrationCommand: config.settings.integrationCommand ?? '',
       integrationTimeoutMs: config.settings.integrationTimeoutMs ?? DEFAULT_INTEGRATION_TIMEOUT_MS,
       enabled: true,
+      access: normalizeRepoAccess(undefined, config.roles, { field: 'repos.main.access', errorCode: 'CONFIG_INVALID', defaultOpen: true }),
+      accessExplicit: false,
     }]
   }
 
@@ -3515,6 +3845,27 @@ export class TeamStore {
       enabled: repo.enabled !== false,
       is_main: repo.id === DEFAULT_REPO_ID,
       is_release: this._releaseRepoId(config) === repo.id,
+      access: {
+        read: [...(repo.access?.read ?? [])],
+        write: [...(repo.access?.write ?? [])],
+      },
+      access_explicit: repo.accessExplicit === true,
+    }
+  }
+
+  _assertRepoRootUnique(repos, repoId, root) {
+    const canonical = canonicalPathOf(root)
+    for (const other of repos) {
+      if (other.id === repoId) continue
+      let otherRoot
+      try {
+        otherRoot = canonicalPathOf(this._repoRoot(other))
+      } catch {
+        continue
+      }
+      if (otherRoot === canonical) {
+        throw new TeamError('REPO_PATH_INVALID', `repository ${repoId} resolves to the same directory as repository ${other.id}`)
+      }
     }
   }
 
@@ -3554,6 +3905,20 @@ export class TeamStore {
       ? task.repo_ids
       : [task?.repo_id ?? DEFAULT_REPO_ID]
     return [...new Set(ids)]
+  }
+
+  _taskRepoAccess(config, employee, task) {
+    const repos = this._repos(config)
+    const missing = []
+    for (const repoId of this._taskRepoIds(task)) {
+      const repo = repos.find(item => item.id === repoId)
+      if (!repo || repoLevelForRoles(repo.access, config.roles, employee.roles) === 'none') missing.push(repoId)
+    }
+    return missing
+  }
+
+  _employeeCanReadTaskRepos(config, employee, task) {
+    return this._taskRepoAccess(config, employee, task).length === 0
   }
 
   _resolveRepoSelection(config, args = {}, current = null) {
@@ -3668,6 +4033,12 @@ export class TeamStore {
         integrationCommand: normalizeRepoIntegrationCommand(args.integration_command ?? args.integrationCommand ?? '', `repo ${id} integration_command`),
         integrationTimeoutMs: normalizeRepoIntegrationTimeout(args.integration_timeout_ms ?? args.integrationTimeoutMs, config.settings.integrationTimeoutMs),
         enabled: args.enabled === undefined ? true : args.enabled === true,
+        access: normalizeRepoAccess(args.access, config.roles, {
+          field: `repo ${id} access`,
+          errorCode: 'INVALID_ARGS',
+          defaultOpen: false,
+        }),
+        accessExplicit: true,
       }
       const root = this._repoRoot(repo)
       let stat
@@ -3675,9 +4046,10 @@ export class TeamStore {
       if (!stat || !stat.isDirectory()) throw new TeamError('REPO_PATH_INVALID', `repository path ${JSON.stringify(repo.path)} is not an existing directory`)
       const repoState = await this._repoState(repo)
       if (!repoState.supported) throw new TeamError('REPO_PATH_INVALID', `repository ${id} path ${JSON.stringify(repo.path)} is not a git repository root: ${repoState.reason}`)
+      this._assertRepoRootUnique(repos, id, root)
       config.repos = [...repos, repo]
       await this._writeJson(this.configFile, config)
-      await this._appendEvent({ event: 'repo_added', repoId: id, path: repo.path })
+      await this._appendEvent({ event: 'repo_added', repoId: id, path: repo.path, access: repo.access, accessExplicit: repo.accessExplicit })
       return { added: true, repo: this._repoPublic(repo, config), ...this._repoSummary(config) }
     })
   }
@@ -3724,10 +4096,28 @@ export class TeamStore {
         }
         repo.enabled = args.enabled
       }
+      if (args.access !== undefined) {
+        repo.access = normalizeRepoAccess(args.access, config.roles, {
+          field: `repo ${repoId} access`,
+          errorCode: 'INVALID_ARGS',
+          defaultOpen: args.access === undefined || args.access === null,
+        })
+        repo.accessExplicit = true
+      }
+      this._assertRepoRootUnique(repos, repoId, this._repoRoot(repo))
+      const previousAccess = repos[index].access ?? null
       repos[index] = repo
       config.repos = repos
       await this._writeJson(this.configFile, config)
-      await this._appendEvent({ event: 'repo_updated', repoId, fields: Object.keys(args).filter(key => ['name', 'path', 'integration_command', 'integrationCommand', 'integration_timeout_ms', 'integrationTimeoutMs', 'enabled'].includes(key)) })
+      await this._appendEvent({ event: 'repo_updated', repoId, fields: Object.keys(args).filter(key => ['name', 'path', 'integration_command', 'integrationCommand', 'integration_timeout_ms', 'integrationTimeoutMs', 'enabled', 'access'].includes(key)) })
+      if (args.access !== undefined) {
+        await this._appendEvent({
+          event: 'repo_access_updated',
+          repoId,
+          from: previousAccess,
+          to: repo.access,
+        })
+      }
       return { updated: true, repo: this._repoPublic(repo, config), ...this._repoSummary(config) }
     })
   }
@@ -3816,8 +4206,13 @@ export class TeamStore {
   async _worktreeReadiness(repo = null) {
     const state = await this._repoState(repo)
     if (!state.supported) return { supported: false, available: false, reason: state.reason }
-    if (!state.clean) return { supported: true, available: false, reason: state.reason }
-    return { supported: true, available: true, reason: null, head: state.head }
+    return {
+      supported: true,
+      available: true,
+      reason: state.clean ? null : state.reason,
+      head: state.head,
+      dirty: !state.clean,
+    }
   }
 
   _worktreeHolders(state, excludeTaskId = null) {
@@ -3826,26 +4221,82 @@ export class TeamStore {
       && ['active', 'delivering', 'ready_delivery', 'pending', 'needs_human'].includes(task.status))
   }
 
-  _serialRoleBusy(state, config, excludeTaskId = null) {
-    return state.tasks.some(task => task.id !== excludeTaskId
+  _activeWorkTasks(state, excludeTaskId = null) {
+    return state.tasks.filter(task => task.id !== excludeTaskId
       && task.status === 'active'
-      && task.active?.kind === 'work'
-      && config.settings.serialRoles.includes(task.active.role ?? task.steps[task.currentIndex]))
+      && task.active?.kind === 'work')
+  }
+
+  _activeWorkRole(task) {
+    return task.active?.role ?? task.steps[task.currentIndex]
+  }
+
+  _roleInResourcePool(settings, roleId) {
+    return Object.entries(settings.resourcePools ?? {})
+      .filter(([, pool]) => pool.members.includes(roleId))
+      .map(([name]) => name)
+  }
+
+  _writeScopeOverlapsForTask(config, state, task) {
+    const overlaps = []
+    for (const holder of this._worktreeHolders(state, task.id)) {
+      const paths = writeScopeOverlaps(task, holder)
+      if (paths.length === 0) continue
+      overlaps.push({
+        task_id: holder.id,
+        title: holder.title,
+        status: holder.status,
+        repo_id: holder.repo_id ?? DEFAULT_REPO_ID,
+        scopes: [...new Set(paths.flatMap(item => [item.scope, item.other_scope]))],
+        pairs: paths,
+      })
+    }
+    return overlaps
+  }
+
+  _checkExclusiveResources(config, state, task) {
+    const settings = config.settings
+    const exclusive = Array.isArray(task.exclusive_scopes) ? task.exclusive_scopes : []
+    for (const scope of exclusive) {
+      const pool = settings.resourcePools?.[scope]
+      const holders = this._activeWorkTasks(state, task.id).filter(holder => holder.exclusive_scopes?.includes(scope)
+        || (pool && (pool.members.includes(this._activeWorkRole(holder)) || holder.exclusive_scopes?.includes(scope))))
+      if (holders.length > 0) {
+        throw new TeamError('RESOURCE_LOCKED', `exclusive resource "${scope}" is held by active task ${holders[0].id} (${holders[0].title}); retry after it finishes`)
+      }
+    }
   }
 
   _checkWriteAndResourceLocks(config, state, task) {
+    const settings = config.settings
     const nextRole = task.steps[task.currentIndex]
-    if (config.settings.serialRoles.includes(nextRole) && this._serialRoleBusy(state, config, task.id)) {
-      throw new TeamError('RESOURCE_LOCKED', `role ${nextRole} is a serial resource; another task is already running a check/build/audit step`)
+    const pools = settings.resourcePools ?? {}
+    const rolePools = this._roleInResourcePool(settings, nextRole)
+    for (const poolName of rolePools) {
+      const pool = pools[poolName]
+      const taskExclusive = task.exclusive_scopes?.includes(poolName)
+      const activeHolders = this._activeWorkTasks(state, task.id).filter(holder => holder.exclusive_scopes?.includes(poolName)
+        || pool.members.includes(this._activeWorkRole(holder)))
+      if (taskExclusive) {
+        if (activeHolders.length > 0) {
+          throw new TeamError('RESOURCE_LOCKED', `task ${task.id} requires exclusive resource pool "${poolName}", but active task ${activeHolders[0].id} (${activeHolders[0].title}) is still using it`)
+        }
+      } else if (activeHolders.length >= pool.capacity) {
+        throw new TeamError('RESOURCE_LOCKED', `resource pool "${poolName}" is full (${activeHolders.map(item => item.id).join(', ')}); capacity is ${pool.capacity}`)
+      }
     }
-    for (const holder of this._worktreeHolders(state, task.id)) {
-      if (writeScopesConflict(task, holder)) {
+    this._checkExclusiveResources(config, state, task)
+    const overlaps = this._writeScopeOverlapsForTask(config, state, task)
+    if (settings.writeScopeMode === 'strict') {
+      const conflicting = overlaps[0] ?? null
+      if (conflicting) {
         throw new TeamError(
           'WRITE_SCOPE_LOCKED',
-          `write scopes of ${task.id} overlap with active task ${holder.id} (${holder.title}); finish or deliver that task first`,
+          `write scopes of ${task.id} overlap with active task ${conflicting.task_id} (${conflicting.title}) at ${conflicting.scopes.join(', ')}; finish or deliver that task first (switch settings.writeScopeMode to "advisory" for optimistic overlap)`,
         )
       }
     }
+    return { writeScopeMode: settings.writeScopeMode, overlaps }
   }
 
   async _parallelReadiness(config, state, repo = null) {
@@ -3874,12 +4325,10 @@ export class TeamStore {
       if (Array.isArray(config.repos)) return { requested, effective: requested, available: true, reason: null, head: null }
       const defaultState = await this._repoState(null)
       if (!defaultState.supported) return { requested, effective: 1, available: false, reason: defaultState.reason }
-      if (!defaultState.clean) return { requested, effective: 1, available: false, reason: defaultState.reason }
       return { requested, effective: requested, available: true, reason: null, head: defaultState.head }
     }
     const repoState = await this._repoState(repo)
     if (!repoState.supported) return { requested, effective: 1, available: false, reason: repoState.reason }
-    if (!repoState.clean) return { requested, effective: 1, available: false, reason: repoState.reason }
     return { requested, effective: requested, available: true, reason: null, head: repoState.head }
   }
 
@@ -4004,6 +4453,19 @@ export class TeamStore {
   }
 
   async _commitTaskWorktree(task, message = `superteam: ${task.id} ${task.title}`, worktree = task.worktree) {
+    let unmerged = ''
+    try {
+      unmerged = await this._git(['diff', '--name-only', '--diff-filter=U'], { cwd: worktree.path })
+    } catch {
+      unmerged = ''
+    }
+    if (unmerged) {
+      const files = unmerged.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+      throw new TeamError(
+        'UNRESOLVED_CONFLICTS',
+        `task ${task.id} still has unresolved conflicts in ${files.join(', ')}; resolve and stage them before completing (the worker or a human must decide, the Host never picks a side)`,
+      )
+    }
     await this._git(['add', '-A'], { cwd: worktree.path, label: 'git add task worktree' })
     const staged = await this._git(['status', '--porcelain'], { cwd: worktree.path })
     if (!staged) return false
@@ -4031,147 +4493,520 @@ export class TeamStore {
     }
   }
 
-  async _integrateTask(config, task) {
-    const worktrees = this._taskWorktrees(task)
-    if (worktrees.length === 0) return null
-    const results = []
-    for (const worktree of worktrees) {
-      const repoDef = this._resolveRepoId(config, worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID, { allowDisabled: true })
-      if (worktree.integratedAt) {
-        const previous = task.integration?.repos?.find(item => item.repo_id === repoDef.id) ?? null
-        results.push(previous ?? {
-          repo_id: repoDef.id,
-          merged: true,
-          strategy: 'serial-worktree-ff',
-          base_commit: worktree.baseCommit ?? null,
-          merge_commit: worktree.integratedCommit ?? null,
-          command: repoDef.integrationCommand?.trim() ?? '',
-          output_path: null,
-          output_bytes: null,
-          at: worktree.integratedAt,
-          worktree_path: worktree.path,
-          branch: worktree.branch,
-        })
-        continue
-      }
-      const repoRoot = this._repoRoot(repoDef)
-      const mainBefore = await this._git(['rev-parse', 'HEAD'], { cwd: repoRoot })
-      const repoBefore = await this._repoState(repoDef)
-      if (!repoBefore.supported) {
-        throw new TeamError('INTEGRATION_UNAVAILABLE', `cannot integrate ${task.id} (${repoDef.id}): ${repoBefore.reason}`)
-      }
-      if (!repoBefore.clean) {
-        throw new TeamError('INTEGRATION_MAIN_DIRTY', `cannot integrate ${task.id} (${repoDef.id}): ${repoBefore.reason}`)
-      }
+  _mergeQueueFile(repoId) {
+    return path.join(this.mergeQueueDir, `${repoId}.json`)
+  }
+
+  async _readMergeQueueUnsafe(repoId) {
+    const raw = await this._readJson(this._mergeQueueFile(repoId), () => null)
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.entries)) {
+      return { schemaVersion: 1, repoId, updatedAt: null, entries: [] }
+    }
+    return {
+      schemaVersion: 1,
+      repoId,
+      updatedAt: raw.updatedAt ?? null,
+      entries: raw.entries.filter(entry => entry && typeof entry === 'object' && typeof entry.id === 'string'),
+    }
+  }
+
+  async _writeMergeQueueUnsafe(repoId, queue) {
+    queue.repoId = repoId
+    queue.updatedAt = nowIso()
+    queue.entries = queue.entries.slice(-200)
+    await this._writeJson(this._mergeQueueFile(repoId), queue)
+  }
+
+  async _checkpointTaskWorktrees(config, task, index) {
+    const checkpoints = []
+    for (const worktree of this._taskWorktrees(task)) {
+      if (worktree.integratedAt) continue
+      const at = nowIso()
+      const message = `superteam checkpoint: ${task.id} step ${index + 1} ${worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID}`
       try {
-        await this._commitTaskWorktree(task, `superteam: ${task.id} ${task.title}`, worktree)
+        const committed = await this._commitTaskWorktree(task, message, worktree)
+        const head = await this._git(['rev-parse', 'HEAD'], { cwd: worktree.path })
+        const checkpoint = {
+          at,
+          step_index: index,
+          repo_id: worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID,
+          committed,
+          commit: head,
+          branch: worktree.branch,
+        }
+        worktree.checkpoints = [...(worktree.checkpoints ?? []), checkpoint].slice(-100)
+        worktree.lastCheckpoint = head
+        checkpoints.push(checkpoint)
       } catch (error) {
-        const wrapped = new TeamError('INTEGRATION_COMMIT_FAILED', `committing ${task.id} worktree (${repoDef.id}) failed: ${error instanceof Error ? error.message : String(error)}`)
-        wrapped.details = { stage: 'commit', main_before: mainBefore, repo_id: repoDef.id, branch: worktree.branch, worktree_path: worktree.path }
+        checkpoints.push({
+          at,
+          step_index: index,
+          repo_id: worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID,
+          committed: false,
+          branch: worktree.branch,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    return checkpoints
+  }
+
+  async _enqueueIntegrationUnsafe(config, task, worktree) {
+    const repoId = worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID
+    const repoDef = this._resolveRepoId(config, repoId, { allowDisabled: true })
+    const repoRoot = this._repoRoot(repoDef)
+    await this._commitTaskWorktree(task, `superteam: ${task.id} ${task.title}`, worktree)
+    const taskHead = await this._git(['rev-parse', 'HEAD'], { cwd: worktree.path })
+    const mainBefore = await this._git(['rev-parse', 'HEAD'], { cwd: repoRoot })
+    const queue = await this._readMergeQueueUnsafe(repoId)
+    const existing = queue.entries.find(entry => entry.taskId === task.id
+      && entry.branch === worktree.branch
+      && entry.taskHead === taskHead
+      && ['queued', 'retry'].includes(entry.status))
+    if (existing) return { queue, entry: existing, reused: true }
+    const entry = {
+      id: `Q-${task.id}-${randomUUID().slice(0, 8)}`,
+      repoId,
+      taskId: task.id,
+      branch: worktree.branch,
+      taskHead,
+      taskBaseCommit: worktree.baseCommit ?? null,
+      worktreePath: worktree.path,
+      mainBeforeEnqueue: mainBefore,
+      status: 'queued',
+      attempt: 1,
+      enqueuedAt: nowIso(),
+    }
+    queue.entries.push(entry)
+    await this._writeMergeQueueUnsafe(repoId, queue)
+    await this._appendEvent({
+      event: 'merge_queue_enqueued',
+      taskId: task.id,
+      repoId,
+      queueEntryId: entry.id,
+      branch: entry.branch,
+      taskHead,
+      taskBaseCommit: entry.taskBaseCommit,
+      mainBefore,
+    })
+    return { queue, entry, reused: false }
+  }
+
+  async _integrateWorktreeFromQueueUnsafe(config, task, worktree, repoDef, entry) {
+    const repoRoot = this._repoRoot(repoDef)
+    const repoId = repoDef.id
+    const mainBefore = await this._git(['rev-parse', 'HEAD'], { cwd: repoRoot })
+    let mainBranch
+    try {
+      mainBranch = await this._git(['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: repoRoot, code: 'INTEGRATION_UNAVAILABLE', label: 'read main branch' })
+    } catch (error) {
+      throw new TeamError('INTEGRATION_UNAVAILABLE', `cannot determine the main branch of repository ${repoId}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    const branchHead = await this._git(['rev-parse', 'HEAD'], { cwd: worktree.path })
+    const integrationId = randomUUID().slice(0, 8)
+    const integrationPath = path.join(this.dir, 'worktrees', `_merge-${repoId}-${task.id}-${integrationId}`)
+    let created = false
+    try {
+      await this._ensureWorktreeExclude(repoRoot)
+      await fs.mkdir(path.dirname(integrationPath), { recursive: true })
+      await this._git(['worktree', 'add', '--detach', integrationPath, mainBefore], {
+        cwd: repoRoot,
+        label: 'git isolated merge worktree',
+      })
+      created = true
+      let mergeCommit
+      try {
+        await this._git(['-c', 'user.name=Superteam', '-c', 'user.email=superteam@local', 'merge', '--no-ff', '--no-edit', branchHead], {
+          cwd: integrationPath,
+          label: 'git merge task branch',
+        })
+        mergeCommit = await this._git(['rev-parse', 'HEAD'], { cwd: integrationPath })
+      } catch (error) {
+        let conflictFiles = []
+        let conflictSummary = ''
+        try {
+          const names = await this._git(['diff', '--name-only', '--diff-filter=U'], { cwd: integrationPath })
+          conflictFiles = names ? names.split(/\r?\n/).map(line => line.trim()).filter(Boolean) : []
+        } catch {
+          conflictFiles = []
+        }
+        try {
+          conflictSummary = await this._git(['status', '--porcelain=v1'], { cwd: integrationPath })
+        } catch {
+          conflictSummary = ''
+        }
+        try {
+          await this._git(['merge', '--abort'], { cwd: integrationPath })
+        } catch {
+          // The temporary worktree is removed below; main is untouched either way.
+        }
+        const wrapped = new TeamError(
+          'INTEGRATION_CONFLICT',
+          `merging ${task.id} (${repoId}/${worktree.branch}) into ${mainBranch} conflicted on ${conflictFiles.length > 0 ? conflictFiles.join(', ') : 'tracked files'}; main was not changed.`,
+        )
+        wrapped.details = {
+          stage: 'merge',
+          main_before: mainBefore,
+          merge_clean: false,
+          repo_id: repoId,
+          branch: worktree.branch,
+          worktree_path: worktree.path,
+          conflict_files: conflictFiles,
+          conflict_summary: stableOutput(`${conflictSummary}\n${error instanceof Error ? error.message : String(error)}`.trim(), 4000),
+          output: stableOutput(`${conflictSummary}\n${error instanceof Error ? error.message : String(error)}`.trim(), 6000),
+        }
         throw wrapped
       }
-      const integrationId = randomUUID().slice(0, 8)
-      const integrationBranch = `superteam-integration-${task.id.toLowerCase()}-${integrationId}`
-      const integrationPath = path.join(this.dir, 'worktrees', `_integration-${task.id}-${worktrees.length > 1 ? `${repoDef.id}-` : ''}${integrationId}`)
-      let created = false
-      try {
-        await this._ensureWorktreeExclude(repoRoot)
-        await fs.mkdir(path.dirname(integrationPath), { recursive: true })
-        await this._git(['worktree', 'add', '-b', integrationBranch, integrationPath, mainBefore], { cwd: repoRoot, label: 'git integration worktree add' })
-        created = true
+      let regression = { ok: true, output: '' }
+      const integrationCommand = repoDef.integrationCommand?.trim() ?? ''
+      if (integrationCommand) {
         try {
-          await this._git(['merge', '--no-ff', '--no-edit', worktree.branch], {
-            cwd: integrationPath,
-            label: 'git merge task branch',
-          })
+          regression = await this._runIntegrationCommand(integrationCommand, integrationPath, repoDef.integrationTimeoutMs ?? config.settings.integrationTimeoutMs)
         } catch (error) {
-          const wrapped = new TeamError('INTEGRATION_CONFLICT', `merging ${task.id} (${repoDef.id}/${worktree.branch}) into the current main line conflicted; the task branch was kept. ${error instanceof Error ? error.message : String(error)}`)
-          wrapped.details = { stage: 'merge', main_before: mainBefore, merge_clean: false, repo_id: repoDef.id, branch: worktree.branch, worktree_path: worktree.path }
+          regression = { ok: false, output: error instanceof Error ? error.message : String(error) }
+        }
+        if (!regression.ok) {
+          const wrapped = new TeamError(
+            'INTEGRATION_REGRESSION_FAILED',
+            `integration regression failed for ${task.id} (${repoId}) after merging ${worktree.branch} into ${mainBranch}; main was not changed.`,
+          )
+          wrapped.details = {
+            stage: 'regression',
+            main_before: mainBefore,
+            merge_clean: true,
+            merge_candidate: mergeCommit,
+            output: stableOutput(regression.output, 6000),
+            repo_id: repoId,
+            branch: worktree.branch,
+            worktree_path: worktree.path,
+            conflict_files: [],
+          }
           throw wrapped
         }
-        let regression = { ok: true, output: '' }
-        const integrationCommand = repoDef.integrationCommand?.trim() ?? ''
-        if (integrationCommand) {
-          try {
-            regression = await this._runIntegrationCommand(integrationCommand, integrationPath, repoDef.integrationTimeoutMs ?? config.settings.integrationTimeoutMs)
-          } catch (error) {
-            regression = { ok: false, output: error instanceof Error ? error.message : String(error) }
-          }
-          if (!regression.ok) {
-            const wrapped = new TeamError('INTEGRATION_REGRESSION_FAILED', `integration regression failed for ${task.id} (${repoDef.id}) after merging ${worktree.branch}.`)
-            wrapped.details = {
-              stage: 'regression',
-              main_before: mainBefore,
-              merge_clean: true,
-              output: stableOutput(regression.output, 6000),
-              repo_id: repoDef.id,
-              branch: worktree.branch,
-              worktree_path: worktree.path,
-            }
-            throw wrapped
-          }
-        }
-        const mainNow = await this._git(['rev-parse', 'HEAD'], { cwd: repoRoot })
-        if (mainNow !== mainBefore) {
-          throw new TeamError('INTEGRATION_MAIN_MOVED', `main HEAD of ${repoDef.id} moved from ${mainBefore} to ${mainNow} while integrating ${task.id}`)
-        }
-        const repoNow = await this._repoState(repoDef)
-        if (!repoNow.supported || !repoNow.clean) {
-          throw new TeamError('INTEGRATION_MAIN_DIRTY', `cannot fast-forward ${task.id}: ${repoNow.reason ?? 'main worktree is not clean'}`)
-        }
-        try {
-          await this._git(['merge', '--ff-only', integrationBranch], { cwd: repoRoot, label: 'git merge --ff-only integration' })
-        } catch (error) {
-          throw new TeamError('INTEGRATION_MAIN_DIRTY', `fast-forwarding the main line failed for ${task.id}: ${error instanceof Error ? error.message : String(error)}`)
-        }
-        worktree.integratedAt = nowIso()
-        worktree.integratedCommit = await this._git(['rev-parse', 'HEAD'], { cwd: repoRoot })
-        worktree.finalCommit = worktree.integratedCommit
-        const outputText = String(regression.output ?? '')
-        const artifactName = `${worktrees.length > 1 ? `integration-success-${repoDef.id}-` : 'integration-success-'}${fileStamp(worktree.integratedAt)}.log`
-        const artifact = await this._writeTaskArtifact(task.id, artifactName, outputText)
-        results.push({
-          repo_id: repoDef.id,
-          merged: true,
-          strategy: 'serial-worktree-ff',
-          base_commit: worktree.baseCommit ?? null,
-          merge_commit: worktree.integratedCommit,
-          command: integrationCommand,
-          output_path: artifact.path,
-          output_bytes: artifact.bytes,
-          at: worktree.integratedAt,
-          worktree_path: worktree.path,
+      }
+      const mainNow = await this._git(['rev-parse', 'HEAD'], { cwd: repoRoot })
+      if (mainNow !== mainBefore) {
+        const wrapped = new TeamError(
+          'INTEGRATION_MAIN_MOVED',
+          `main HEAD of ${repoId} moved from ${mainBefore} to ${mainNow} while ${task.id} was being validated; main was not changed by this attempt.`,
+        )
+        wrapped.details = {
+          stage: 'publish',
+          main_before: mainBefore,
+          merge_clean: true,
+          merge_candidate: mergeCommit,
+          repo_id: repoId,
           branch: worktree.branch,
+          worktree_path: worktree.path,
+          conflict_files: [],
+          output: `main moved: ${mainBefore} -> ${mainNow}`,
+        }
+        throw wrapped
+      }
+      try {
+        // Fast-forward the real main worktree so files match the ref, while
+        // allowing unrelated local changes to stay in place. Git refuses the
+        // fast-forward if local changes would be overwritten; in that case
+        // HEAD stays at mainBefore and main is not partially polluted.
+        await this._git(['merge', '--ff-only', '--no-edit', mergeCommit], {
+          cwd: repoRoot,
+          code: 'INTEGRATION_MAIN_DIRTY',
+          label: 'fast-forward main after successful isolated integration',
         })
-      } finally {
-        if (created) {
-          try {
-            await this._git(['worktree', 'remove', '--force', integrationPath], { cwd: repoRoot, label: 'git integration cleanup' })
-          } catch {
-            // A failed cleanup is observable by the leftover ignored directory, never a reason to alter the task state.
-          }
-          try {
-            await this._git(['branch', '-D', integrationBranch], { cwd: repoRoot, label: 'git integration branch cleanup' })
-          } catch {
-            // The branch is already merged or was never created; leave it for manual inspection.
-          }
+      } catch (error) {
+        const wrapped = new TeamError(
+          'INTEGRATION_MAIN_MOVED',
+          `main ${mainBranch} of ${repoId} could not be fast-forwarded for ${task.id}; local changes may conflict with the merged files and main was left unchanged: ${error instanceof Error ? error.message : String(error)}`,
+        )
+        wrapped.details = {
+          stage: 'publish',
+          main_before: mainBefore,
+          merge_clean: true,
+          merge_candidate: mergeCommit,
+          repo_id: repoId,
+          branch: worktree.branch,
+          worktree_path: worktree.path,
+          conflict_files: [],
+          output: error instanceof Error ? error.message : String(error),
+        }
+        throw wrapped
+      }
+      const integratedAt = nowIso()
+      const outputText = String(regression.output ?? '')
+      const artifactName = `integration-success-${repoId}-${fileStamp(integratedAt)}.log`
+      const artifact = await this._writeTaskArtifact(task.id, artifactName, outputText)
+      return {
+        repo_id: repoId,
+        merged: true,
+        strategy: 'serial-merge-queue',
+        main_branch: mainBranch,
+        base_commit: mainBefore,
+        task_base_commit: worktree.baseCommit ?? entry.taskBaseCommit ?? null,
+        task_head: branchHead,
+        merge_commit: mergeCommit,
+        command: integrationCommand,
+        output_path: artifact.path,
+        output_bytes: artifact.bytes,
+        at: integratedAt,
+        worktree_path: worktree.path,
+        branch: worktree.branch,
+        queue_entry_id: entry.id,
+        isolated_worktree: integrationPath,
+        main_worktree_clean_required: false,
+      }
+    } finally {
+      if (created) {
+        try {
+          await this._git(['worktree', 'remove', '--force', integrationPath], { cwd: repoRoot, label: 'git isolated merge cleanup' })
+        } catch {
+          // A leftover ignored directory is visible to the user and never pollutes main.
         }
       }
     }
-    const primary = results[0]
+  }
+
+  _recordRepoIntegration(task, result) {
+    const repos = (Array.isArray(task.integration?.repos) ? task.integration.repos : [])
+      .filter(item => item.repo_id !== result.repo_id)
+    repos.push(result)
+    const primary = repos[0] ?? result
     task.integration = {
-      merged: results.every(item => item.merged === true),
-      strategy: 'serial-worktree-ff',
-      repo_id: primary?.repo_id ?? task.repo_id ?? DEFAULT_REPO_ID,
-      base_commit: primary?.base_commit ?? null,
-      merge_commit: primary?.merge_commit ?? null,
-      command: primary?.command ?? '',
-      output_path: primary?.output_path ?? null,
-      output_bytes: primary?.output_bytes ?? null,
-      at: primary?.at ?? nowIso(),
-      repos: results,
+      merged: this._taskWorktrees(task).every(worktree => Boolean(worktree.integratedAt)),
+      strategy: 'serial-merge-queue',
+      repo_id: primary.repo_id,
+      base_commit: primary.base_commit ?? null,
+      merge_commit: primary.merge_commit ?? null,
+      command: primary.command ?? '',
+      output_path: primary.output_path ?? null,
+      output_bytes: primary.output_bytes ?? null,
+      at: primary.at ?? nowIso(),
+      repos,
     }
     return task.integration
+  }
+
+  _reworkTaskAfterQueueFailureUnsafe(config, state, task, failure) {
+    if (!task || ['delivered', 'cancelled'].includes(task.status)) return
+    const target = reworkTargetForIntegration(task.steps, Math.max(0, task.steps.length - 1))
+    task.status = 'pending'
+    task.currentIndex = target
+    task.assignee_role = task.steps[target] ?? task.assignee_role ?? null
+    task.assignee_employee_uid = task.step_assignees?.[target] ?? null
+    task.active = null
+    task.gate = null
+    task.feedback.push({
+      at: failure.at,
+      fromRole: 'integrator',
+      toRole: task.steps[target],
+      kind: 'integration',
+      summary: `合并队列处理 ${task.id} 失败（${failure.code}）：${failure.message}`,
+      evidence: stableOutput([
+        failure.conflict_files?.length ? `conflict files: ${failure.conflict_files.join(', ')}` : '',
+        failure.conflict_summary ?? '',
+        failure.output ?? '',
+      ].filter(Boolean).join('\n'), 3000),
+    })
+    clearResultsFrom(task, target)
+    this._recordTaskFailure(task)
+    task.updatedAt = failure.at
+  }
+
+  async _drainMergeQueueUnsafe(config, state, repoId, currentTaskId = null) {
+    const queue = await this._readMergeQueueUnsafe(repoId)
+    const results = []
+    for (const entry of queue.entries) {
+      if (!['queued', 'retry'].includes(entry.status)) continue
+      const task = state.tasks.find(item => item.id === entry.taskId) ?? null
+      const worktree = task ? this._taskWorktrees(task).find(item => item.branch === entry.branch) ?? null : null
+      if (!task || !worktree) {
+        entry.status = 'failed'
+        entry.finishedAt = nowIso()
+        entry.failure = { code: 'INTEGRATION_TASK_MISSING', message: `queue entry ${entry.id} references missing task/branch ${entry.taskId}/${entry.branch}` }
+        await this._writeMergeQueueUnsafe(repoId, queue)
+        results.push({ ok: false, entry, failure: entry.failure })
+        continue
+      }
+      if (worktree.integratedAt) {
+        entry.status = 'merged'
+        entry.finishedAt = entry.finishedAt ?? nowIso()
+        await this._writeMergeQueueUnsafe(repoId, queue)
+        continue
+      }
+      const repoDef = this._resolveRepoId(config, repoId, { allowDisabled: true })
+      entry.startedAt = nowIso()
+      entry.attempt = Number.isInteger(entry.attempt) ? entry.attempt + 1 : 1
+      try {
+        const result = await this._integrateWorktreeFromQueueUnsafe(config, task, worktree, repoDef, entry)
+        entry.status = 'merged'
+        entry.finishedAt = result.at
+        entry.integration = result
+        delete entry.failure
+        worktree.integratedAt = result.at
+        worktree.integratedCommit = result.merge_commit
+        worktree.finalCommit = result.merge_commit
+        worktree.queueEntryId = entry.id
+        this._recordRepoIntegration(task, result)
+        await this._writeMergeQueueUnsafe(repoId, queue)
+        await this._appendEvent({
+          event: 'merge_queue_merged',
+          taskId: task.id,
+          repoId,
+          queueEntryId: entry.id,
+          baseCommit: result.base_commit,
+          taskBaseCommit: result.task_base_commit,
+          mergeCommit: result.merge_commit,
+          branch: result.branch,
+        })
+        results.push({ ok: true, entry, taskId: task.id, result })
+      } catch (error) {
+        const code = error instanceof TeamError ? error.code : 'INTEGRATION_FAILED'
+        const details = error instanceof TeamError && error.details ? error.details : {}
+        const at = nowIso()
+        const failureOutput = details.output === undefined || details.output === null ? '' : String(details.output)
+        const artifact = await this._writeTaskArtifact(task.id, `merge-queue-failure-${fileStamp(at)}.log`, failureOutput)
+        const failure = {
+          at,
+          code,
+          message: error instanceof Error ? error.message : String(error),
+          stage: details.stage ?? 'integration',
+          repo_id: details.repo_id ?? repoId,
+          output_path: artifact.path,
+          output_bytes: artifact.bytes,
+          output: stableOutput(failureOutput, 6000),
+          main_before: details.main_before ?? null,
+          merge_candidate: details.merge_candidate ?? null,
+          merge_clean: details.merge_clean ?? null,
+          branch: details.branch ?? worktree.branch,
+          worktree_path: details.worktree_path ?? worktree.path,
+          conflict_files: Array.isArray(details.conflict_files) ? [...details.conflict_files] : [],
+          conflict_summary: details.conflict_summary ?? null,
+          queue_entry_id: entry.id,
+          main_changed: false,
+        }
+        entry.status = 'failed'
+        entry.finishedAt = at
+        entry.failure = failure
+        if (task.id !== currentTaskId && !['delivered', 'cancelled'].includes(task.status)) {
+          task.integrationFailures = [...(task.integrationFailures ?? []), failure]
+          this._reworkTaskAfterQueueFailureUnsafe(config, state, task, failure)
+        }
+        await this._writeMergeQueueUnsafe(repoId, queue)
+        await this._appendEvent({
+          event: 'merge_queue_failed',
+          taskId: task.id,
+          repoId,
+          queueEntryId: entry.id,
+          code,
+          stage: failure.stage,
+          conflictFiles: failure.conflict_files,
+          mainBefore: failure.main_before,
+          mainChanged: false,
+        })
+        results.push({ ok: false, entry, taskId: task.id, failure })
+      }
+    }
+    return results
+  }
+
+  async _integrateTask(config, state, task) {
+    const worktrees = this._taskWorktrees(task).filter(worktree => !worktree.integratedAt)
+    if (worktrees.length === 0) return task.integration ?? null
+    const repoIds = []
+    for (const worktree of worktrees) {
+      const repoId = worktree.repoId ?? task.repo_id ?? DEFAULT_REPO_ID
+      if (!repoIds.includes(repoId)) repoIds.push(repoId)
+      try {
+        await this._enqueueIntegrationUnsafe(config, task, worktree)
+      } catch (error) {
+        const wrapped = new TeamError(
+          error instanceof TeamError && ['INTEGRATION_CONFLICT', 'UNRESOLVED_CONFLICTS'].includes(error.code)
+            ? error.code
+            : 'INTEGRATION_COMMIT_FAILED',
+          `committing/enqueueing ${task.id} worktree (${repoId}) failed: ${error instanceof Error ? error.message : String(error)}`,
+        )
+        wrapped.details = {
+          stage: 'commit',
+          main_before: null,
+          repo_id: repoId,
+          branch: worktree.branch,
+          worktree_path: worktree.path,
+          conflict_files: [],
+          output: error instanceof Error ? error.message : String(error),
+        }
+        throw wrapped
+      }
+    }
+    const failures = []
+    for (const repoId of repoIds) {
+      const results = await this._drainMergeQueueUnsafe(config, state, repoId, task.id)
+      for (const outcome of results) {
+        if (!outcome.ok && outcome.taskId === task.id) failures.push(outcome.failure)
+      }
+    }
+    if (failures.length > 0) {
+      const first = failures[0]
+      const wrapped = new TeamError(first.code, first.message)
+      wrapped.details = {
+        stage: first.stage,
+        main_before: first.main_before,
+        merge_clean: first.merge_clean,
+        output: first.output,
+        repo_id: first.repo_id,
+        branch: first.branch,
+        worktree_path: first.worktree_path,
+        conflict_files: first.conflict_files,
+        conflict_summary: first.conflict_summary,
+        queue_entry_id: first.queue_entry_id,
+      }
+      throw wrapped
+    }
+    if (!this._taskWorktrees(task).every(worktree => Boolean(worktree.integratedAt))) {
+      throw new TeamError('INTEGRATION_PENDING', `task ${task.id} still has repository worktrees waiting in the merge queue`)
+    }
+    return task.integration ?? null
+  }
+
+  async mergeQueueStatus(args = {}) {
+    return this._lock(async () => {
+      const { config } = await this._initUnsafe()
+      await this._requirePrimaryUnsafe(config, args)
+      const repos = this._repos(config)
+      const repoId = args.repo_id === undefined || args.repo_id === null || args.repo_id === ''
+        ? null
+        : this._resolveRepoId(config, args.repo_id, { allowDisabled: true }).id
+      const queues = []
+      for (const repo of repos) {
+        if (repoId && repo.id !== repoId) continue
+        const queue = await this._readMergeQueueUnsafe(repo.id)
+        queues.push({
+          repo_id: repo.id,
+          updated_at: queue.updatedAt,
+          entries: queue.entries.slice(-50).map(entry => ({
+            id: entry.id,
+            task_id: entry.taskId,
+            branch: entry.branch,
+            status: entry.status,
+            attempt: entry.attempt,
+            enqueued_at: entry.enqueuedAt,
+            started_at: entry.startedAt ?? null,
+            finished_at: entry.finishedAt ?? null,
+            task_base_commit: entry.taskBaseCommit ?? null,
+            task_head: entry.taskHead ?? null,
+            base_commit: entry.integration?.base_commit ?? entry.failure?.main_before ?? null,
+            merge_commit: entry.integration?.merge_commit ?? entry.failure?.merge_candidate ?? null,
+            failure: entry.failure ? {
+              code: entry.failure.code,
+              stage: entry.failure.stage,
+              message: entry.failure.message,
+              conflict_files: entry.failure.conflict_files ?? [],
+              conflict_summary: entry.failure.conflict_summary ?? null,
+              output_path: entry.failure.output_path ?? null,
+            } : null,
+          })),
+        })
+      }
+      return { integration: 'merge-queue', queues }
+    })
   }
 
   async employeeClaim(args = {}) {
@@ -4228,7 +5063,7 @@ export class TeamStore {
       for (const candidateRepo of repoDefs) {
         worktreeReadinesses.push({
           repo: candidateRepo,
-          readiness: candidateRepo.id === repoDef.id ? worktreeReadiness : await this._worktreeReadiness(candidateRepo),
+            readiness: candidateRepo.id === repoDef.id ? worktreeReadiness : await this._worktreeReadiness(candidateRepo),
         })
       }
       let effectiveMax = candidate.effectiveMax
@@ -4254,6 +5089,7 @@ export class TeamStore {
       if (running.length >= effectiveMax) {
         throw new TeamError('NO_EMPLOYEE_WORK', 'no parallel slot is available for this employee')
       }
+      const lockInfo = this._checkWriteAndResourceLocks(config, state, task)
       const token = randomUUID()
       const at = nowIso()
       const attempt = task.failures + 1
@@ -4329,6 +5165,9 @@ export class TeamStore {
           isolated: Boolean(task.worktree),
           ...(baseReadiness.reason && baseReadiness.requested > 1 ? { fallback: baseReadiness.reason } : {}),
         },
+        write_scope_mode: lockInfo?.writeScopeMode ?? config.settings.writeScopeMode,
+        overlapping_write_scopes: lockInfo?.overlaps ?? [],
+        exclusive_scopes: [...(task.exclusive_scopes ?? [])],
       }
     })
   }
@@ -4513,7 +5352,7 @@ export class TeamStore {
       const roleId = task.active.role ?? task.steps[task.currentIndex]
       const at = nowIso()
       task.active = null
-      task.failures += 1
+      this._recordTaskFailure(task)
       task.status = task.failures >= config.settings.maxFailures ? 'needs_human' : 'pending'
       task.gate = task.status === 'needs_human'
         ? {
@@ -4628,7 +5467,7 @@ export class TeamStore {
         const active = task.active
         const roleId = active.role ?? task.steps[task.currentIndex]
         task.active = null
-        task.failures += 1
+        this._recordTaskFailure(task)
         task.status = 'needs_human'
         task.gate = {
           question: `任务 ${task.id} 的 worker 租约已于 ${leaseExpiresAt} 过期；已释放 active/serial 资源并保留任务分支。请决定重试、暂停或取消。`,
@@ -4746,21 +5585,6 @@ export class TeamStore {
       const roleId = task.steps[task.currentIndex]
       const at = nowIso()
       const index = task.currentIndex
-      if (outcome === 'done'
-        && index === task.steps.length - 1
-        && task.worktree
-        && this._taskWorktrees(task).some(worktree => !worktree.integratedAt)) {
-        const otherSerial = state.tasks.find(item => item.id !== task.id
-          && item.status === 'active'
-          && item.active?.kind === 'work'
-          && config.settings.serialRoles.includes(item.active.role ?? item.steps[item.currentIndex]))
-        if (otherSerial) {
-          throw new TeamError(
-            'RESOURCE_LOCKED',
-            `integration regression for ${task.id} must wait until active serial step ${otherSerial.id} (${otherSerial.active?.role ?? otherSerial.steps[otherSerial.currentIndex]}) finishes; keep this worker result and retry superteam_complete afterwards`,
-          )
-        }
-      }
       const historyEntry = {
         at,
         index,
@@ -4802,6 +5626,7 @@ export class TeamStore {
       let nextIndex = index
       let gate = null
       if (outcome === 'done') {
+        this._recordTaskSuccess(task)
         const result = {
           outcome: 'done',
           role: roleId,
@@ -4820,7 +5645,7 @@ export class TeamStore {
           nextStatus = 'ready_delivery'
         }
       } else if (outcome === 'changes') {
-        task.failures += 1
+        this._recordTaskFailure(task)
         const target = reworkTargetForChanges(task.steps, index)
         historyEntry.rework_target = target
         if (task.failures >= config.settings.maxFailures) {
@@ -4841,7 +5666,7 @@ export class TeamStore {
           task.feedback.push({ at, fromRole: roleId, toRole: task.steps[target], kind: 'changes', summary, evidence })
         }
       } else if (outcome === 'retry') {
-        task.failures += 1
+        this._recordTaskFailure(task)
         if (task.failures >= config.settings.maxFailures) {
           nextStatus = 'needs_human'
           gate = {
@@ -4866,9 +5691,14 @@ export class TeamStore {
       let integration = null
       let integrationFailure = null
       let integrationReworkTarget = null
+      let checkpoints = []
+      if (outcome === 'done' && index + 1 < task.steps.length) {
+        checkpoints = await this._checkpointTaskWorktrees(config, task, index)
+        historyEntry.checkpoints = checkpoints
+      }
       if (outcome === 'done' && nextStatus === 'ready_delivery' && this._taskWorktrees(task).some(worktree => !worktree.integratedAt)) {
         try {
-          integration = await this._integrateTask(config, task)
+          integration = await this._integrateTask(config, state, task)
         } catch (error) {
           const code = error instanceof TeamError ? error.code : 'INTEGRATION_FAILED'
           const details = error instanceof TeamError && error.details ? error.details : {}
@@ -4883,16 +5713,20 @@ export class TeamStore {
             output_path: artifact.path,
             output_bytes: artifact.bytes,
             main_before: details.main_before ?? null,
+            merge_candidate: details.merge_candidate ?? null,
             branch: details.branch ?? task.worktree?.branch ?? null,
             worktree_path: details.worktree_path ?? task.worktree?.path ?? null,
+            conflict_files: Array.isArray(details.conflict_files) ? [...details.conflict_files] : [],
+            conflict_summary: details.conflict_summary ?? null,
+            queue_entry_id: details.queue_entry_id ?? null,
           }
           task.integrationFailures = [...(task.integrationFailures ?? []), integrationFailure]
           for (const worktree of this._taskWorktrees(task)) {
+            if (worktree.integratedAt) continue
             delete worktree.integratedAt
             delete worktree.integratedCommit
             delete worktree.finalCommit
           }
-          delete task.integration
           const target = reworkTargetForIntegration(task.steps, index)
           historyEntry.integration_failed = true
           historyEntry.rework_target = target
@@ -4900,17 +5734,28 @@ export class TeamStore {
           nextIndex = target
           clearResultsFrom(task, target)
           const syncPath = details.worktree_path ?? task.worktree?.path
-          if (code === 'INTEGRATION_REGRESSION_FAILED' && details.merge_clean && details.main_before && syncPath) {
+          const shouldSyncMain = details.main_before && syncPath && ['INTEGRATION_CONFLICT', 'INTEGRATION_REGRESSION_FAILED'].includes(code)
+          if (shouldSyncMain) {
             try {
+              let alreadyMerging = false
+              try {
+                alreadyMerging = Boolean(await this._git(['rev-parse', '--verify', '-q', 'MERGE_HEAD'], { cwd: syncPath }))
+              } catch {
+                alreadyMerging = false
+              }
+              if (alreadyMerging) throw new Error('the task worktree already has an unresolved merge in progress; resolve it before the next integration attempt')
               await this._git(['merge', '--no-edit', details.main_before], {
                 cwd: syncPath,
                 label: 'sync main into task branch',
               })
             } catch (syncError) {
               try {
-                await this._git(['merge', '--abort'], { cwd: syncPath, label: 'abort main sync' })
+                const names = await this._git(['diff', '--name-only', '--diff-filter=U'], { cwd: syncPath })
+                const syncFiles = names ? names.split(/\r?\n/).map(line => line.trim()).filter(Boolean) : []
+                integrationFailure.sync_conflict_files = syncFiles
+                integrationFailure.conflict_files = [...new Set([...(integrationFailure.conflict_files ?? []), ...syncFiles])]
               } catch {
-                // The worker will see the conflicted worktree and the integration feedback.
+                // The sync error itself is retained below.
               }
               integrationFailure.sync_error = syncError instanceof Error ? syncError.message : String(syncError)
             }
@@ -4920,14 +5765,16 @@ export class TeamStore {
             fromRole: 'integrator',
             toRole: task.steps[target],
             kind: 'integration',
-            summary: `自动集成失败（${code}）：${error instanceof Error ? error.message : String(error)}`,
-            evidence: stableOutput(details.output ?? error instanceof Error ? error.message : String(error), 3000),
+            summary: `自动集成失败（${code}）：${error instanceof Error ? error.message : String(error)}${integrationFailure.conflict_files?.length ? `。冲突文件：${integrationFailure.conflict_files.join(', ')}；请在任务分支工作区解决冲突并 git add，再重新 complete（Host 不会自动选边）` : ''}`,
+            evidence: stableOutput([
+              integrationFailure.conflict_files?.length ? `冲突文件：${integrationFailure.conflict_files.join(', ')}` : '',
+              integrationFailure.conflict_summary ?? '',
+              details.output ?? error instanceof Error ? error.message : String(error),
+            ].filter(Boolean).join('\n'), 3000),
           })
-          task.failures += 1
+          this._recordTaskFailure(task)
           const environmentFailure = [
-            'INTEGRATION_CONFLICT',
             'INTEGRATION_MAIN_DIRTY',
-            'INTEGRATION_MAIN_MOVED',
             'INTEGRATION_UNAVAILABLE',
             'INTEGRATION_COMMAND_REQUIRED',
             'INTEGRATION_COMMIT_FAILED',
@@ -4956,7 +5803,7 @@ export class TeamStore {
       task.gate = gate
       task.active = null
       task.updatedAt = at
-      if (nextStatus === 'ready_delivery') task.failures = 0
+      if (nextStatus === 'ready_delivery') this._resetFailureBudget(task)
       await this._saveState(config, state)
       await this._appendEvent({
         event: integrationFailure
@@ -4996,10 +5843,13 @@ export class TeamStore {
         current_step_index: task.currentIndex,
         failures: task.failures,
         max_failures: config.settings.maxFailures,
+        failure_stats: { ...this._failureStats(task) },
         memory_recorded: memoryRecorded,
         memory_decision: memoryDecision,
         needs_human: task.status === 'needs_human',
         gate: task.gate,
+        checkpoints,
+        write_scope_mode: config.settings.writeScopeMode,
         integration,
         integration_failure: integrationFailure,
         integration_rework_target: integrationReworkTarget,
@@ -5150,19 +6000,48 @@ export class TeamStore {
       if (task.status !== 'needs_human') throw new TeamError('TASK_NOT_WAITING_FOR_HUMAN', `task ${taskId} is ${task.status}, not needs_human`)
       const at = nowIso()
       const gate = task.gate ?? { question: '', resumeStatus: 'pending' }
-      task.decisions.push({ at, question: gate.question, answer })
+      const plan = assertString(args.plan ?? args.new_plan, 'plan', { required: false, max: 12000 })
+      const failuresBefore = {
+        budget: task.failures,
+        consecutive: this._failureStats(task).consecutive,
+        total: this._failureStats(task).total,
+      }
+      task.decisions.push({ at, question: gate.question, answer, ...(plan ? { plan } : {}) })
+      if (plan) {
+        task.history = Array.isArray(task.history) ? task.history : []
+        task.history.push({
+          at,
+          index: task.currentIndex,
+          role: 'user',
+          outcome: 'resume_plan',
+          summary: plan,
+          evidence: `failure budget reset after ${failuresBefore.consecutive} consecutive / ${failuresBefore.total} total failure(s)`,
+          risks: '',
+        })
+      }
       task.status = gate.resumeStatus === 'ready_delivery' ? 'ready_delivery' : 'pending'
       if (task.status === 'pending') task.assignee_role = task.steps[task.currentIndex] ?? task.assignee_role ?? null
       task.gate = null
-      task.failures = 0
+      this._resetFailureBudget(task)
       task.updatedAt = at
       await this._saveState(config, state)
-      await this._appendEvent({ event: 'resumed', taskId: task.id, role: 'pm', status: task.status })
+      await this._appendEvent({
+        event: 'resumed',
+        taskId: task.id,
+        role: 'pm',
+        status: task.status,
+        plan: plan || null,
+        failures_before: failuresBefore,
+      })
       return {
         task_id: task.id,
         revision: task.revision,
         status: task.status,
         current_role: task.status === 'ready_delivery' ? 'pm' : task.steps[task.currentIndex],
+        failure_budget_reset: true,
+        failures_before: failuresBefore,
+        failure_stats: { ...this._failureStats(task) },
+        ...(plan ? { plan } : {}),
         note: 'Call superteam_status and continue the team loop.',
       }
     })
@@ -5839,13 +6718,33 @@ export class TeamStore {
         const gateVersions = this._activeVersionGateRoleUse(roleId, versions)
         const referencingTasks = state.tasks.filter(task => !['delivered', 'cancelled'].includes(task.status) && task.steps.includes(roleId))
         const blockers = []
+        const explicitRepoAccess = []
+        for (const repo of config.repos ?? []) {
+          const access = repo.access ?? { read: [], write: [] }
+          const references = (access.read ?? []).includes(roleId) || (access.write ?? []).includes(roleId)
+          if (!references) continue
+          if (repo.accessExplicit === true) {
+            explicitRepoAccess.push(repo.id)
+          } else {
+            repo.access = {
+              read: (access.read ?? []).filter(id => id !== roleId),
+              write: (access.write ?? []).filter(id => id !== roleId),
+            }
+          }
+        }
         if (holders.length > 0) blockers.push(`employees still holding it: ${holders.map(employee => `${employee.uid} ${employee.name}`).join(', ')}`)
         if (gateVersions.length > 0) blockers.push(`active version gate/review policy references: ${gateVersions.join(', ')}`)
         if (referencingTasks.length > 0) blockers.push(`undelivered tasks referencing it in their steps: ${referencingTasks.map(task => task.id).join(', ')}`)
+        if (explicitRepoAccess.length > 0) blockers.push(`repository access still grants it: ${explicitRepoAccess.join(', ')}`)
         if (blockers.length > 0) {
           throw new TeamError('ROLE_IN_USE', `cannot delete ${roleId}; ${blockers.join('; ')}`)
         }
         delete config.roles[roleId]
+        config.settings.resourcePools = reconcileResourcePoolsForRoles(
+          config.settings.resourcePools,
+          config.roles,
+          config.settings.maxParallelWorkers,
+        )
         const defaultSteps = config.settings.defaultSteps.filter(id => config.roles[id]?.assignable)
         config.settings.defaultSteps = defaultSteps.length > 0 ? defaultSteps : remainingAssignable.slice(0, MAX_STEPS)
         config.ticket_types = repairTicketTypesForRoles(config.ticket_types, config.roles, config.settings.defaultSteps)
@@ -5881,6 +6780,11 @@ export class TeamStore {
       }
       const isNew = !existing
       config.roles[roleId] = { name, assignable }
+      config.settings.resourcePools = reconcileResourcePoolsForRoles(
+        config.settings.resourcePools,
+        config.roles,
+        config.settings.maxParallelWorkers,
+      )
       const defaultSteps = config.settings.defaultSteps.filter(id => config.roles[id]?.assignable)
       config.settings.defaultSteps = defaultSteps.length > 0 ? defaultSteps : remainingAssignable.slice(0, MAX_STEPS)
       config.ticket_types = repairTicketTypesForRoles(config.ticket_types, config.roles, config.settings.defaultSteps)
@@ -6157,17 +7061,6 @@ export class TeamStore {
         }
         next.memoryRetentionDays = args.memory_retention_days
       }
-      if (args.serial_roles !== undefined) {
-        if (!Array.isArray(args.serial_roles) || args.serial_roles.some(roleId => typeof roleId !== 'string')) {
-          throw new TeamError('INVALID_ARGS', 'serial_roles must be an array of role ids')
-        }
-        const serialRoles = [...new Set(args.serial_roles.map(roleId => roleId.trim()).filter(Boolean))]
-        for (const roleId of serialRoles) {
-          const role = this._role(config, roleId)
-          if (!role.assignable) throw new TeamError('ROLE_NOT_ASSIGNABLE', `role ${roleId} cannot be a serial resource role`)
-        }
-        next.serialRoles = serialRoles
-      }
       if (args.role_concurrency !== undefined) {
         if (typeof args.role_concurrency !== 'object' || args.role_concurrency === null || Array.isArray(args.role_concurrency)) {
           throw new TeamError('INVALID_ARGS', 'role_concurrency must be an object like { "developer": 2 }')
@@ -6182,6 +7075,32 @@ export class TeamStore {
           roleConcurrency[roleId] = rawLimit
         }
         next.roleConcurrency = roleConcurrency
+      }
+      if (args.write_scope_mode !== undefined) {
+        if (!WRITE_SCOPE_MODES.includes(args.write_scope_mode)) {
+          throw new TeamError('INVALID_ARGS', `write_scope_mode must be one of ${WRITE_SCOPE_MODES.join(', ')}`)
+        }
+        next.writeScopeMode = args.write_scope_mode
+      }
+      if (args.resource_pools !== undefined) {
+        next.resourcePools = normalizeResourcePools(args.resource_pools, config.roles, next.maxParallelWorkers)
+      } else if (args.max_parallel_workers !== undefined) {
+        const pools = {}
+        for (const [name, pool] of Object.entries(next.resourcePools ?? {})) {
+          pools[name] = { ...pool, capacity: Math.min(pool.capacity, next.maxParallelWorkers) }
+        }
+        next.resourcePools = pools
+      }
+      if (args.max_items_per_version !== undefined) {
+        if (args.max_items_per_version === null) {
+          next.maxItemsPerVersion = null
+        } else if (!Number.isInteger(args.max_items_per_version)
+          || args.max_items_per_version < 1
+          || args.max_items_per_version > MAX_ITEMS_PER_VERSION_LIMIT) {
+          throw new TeamError('INVALID_ARGS', `max_items_per_version must be null or an integer between 1 and ${MAX_ITEMS_PER_VERSION_LIMIT}`)
+        } else {
+          next.maxItemsPerVersion = args.max_items_per_version
+        }
       }
       const hasRepoIntegration = (Array.isArray(config.repos) ? config.repos : []).some(repo => repo.enabled !== false
         && (repo.id === DEFAULT_REPO_ID
@@ -6205,7 +7124,6 @@ export class TeamStore {
         role: 'pm',
         maxParallelWorkers: next.maxParallelWorkers,
         integrationCommand: next.integrationCommand,
-        serialRoles: next.serialRoles,
       })
       const parallel = await this._parallelReadiness(config, state)
       return {
@@ -6215,9 +7133,11 @@ export class TeamStore {
           integrationTimeoutMs: next.integrationTimeoutMs,
           memoryMaxEntries: next.memoryMaxEntries,
           memoryRetentionDays: next.memoryRetentionDays,
-          serialRoles: [...next.serialRoles],
           roleConcurrency: { ...next.roleConcurrency },
           lockLeaseMinutes: next.lockLeaseMinutes,
+          writeScopeMode: next.writeScopeMode,
+          resourcePools: structuredClone(next.resourcePools ?? {}),
+          maxItemsPerVersion: next.maxItemsPerVersion ?? null,
         },
         parallel: {
           requested: parallel.requested,
@@ -6424,12 +7344,18 @@ export class TeamStore {
         roleId,
         { name: role.name, assignable: role.assignable },
       ]))
+      const nextResourcePools = reconcileResourcePoolsForRoles(
+        config.settings.resourcePools,
+        nextRoles,
+        config.settings.maxParallelWorkers,
+      )
       const nextConfig = normalizeConfig({
         ...config,
         roles: nextRoles,
         settings: {
           ...config.settings,
           defaultSteps: plan.next_default_steps,
+          resourcePools: nextResourcePools,
         },
         ticket_types: plan.next_ticket_types,
       }, config.project.name)
@@ -7319,6 +8245,7 @@ export class TeamStore {
           priority: task.priority,
           steps: [...task.steps],
           write_scopes: [...(task.write_scopes ?? [])],
+          exclusive_scopes: [...(task.exclusive_scopes ?? [])],
           depends_on: [...(task.depends_on ?? [])],
           dependencies_ready: this._dependenciesSatisfied(task, state),
           current_index: task.currentIndex,
@@ -7341,6 +8268,8 @@ export class TeamStore {
             return uid ? employeeByUid.get(uid)?.name ?? task.active?.employeeName ?? null : null
           })(),
           failures: task.failures,
+          failure_stats: task.failureStats ? { ...task.failureStats } : { consecutive: task.failures, total: task.failures },
+          prework: structuredClone(task.prework ?? []),
           question: task.gate?.question ?? null,
           gate_options: Array.isArray(task.gate?.options) ? [...task.gate.options] : [],
           gate_resume_status: task.gate?.resumeStatus ?? null,
@@ -7424,9 +8353,11 @@ export class TeamStore {
           maxParallelWorkers: config.settings.maxParallelWorkers,
           integrationCommand: config.settings.integrationCommand,
           integrationTimeoutMs: config.settings.integrationTimeoutMs,
-          serialRoles: [...config.settings.serialRoles],
           roleConcurrency: { ...config.settings.roleConcurrency },
           lockLeaseMinutes: config.settings.lockLeaseMinutes,
+          writeScopeMode: config.settings.writeScopeMode,
+          resourcePools: structuredClone(config.settings.resourcePools ?? {}),
+          maxItemsPerVersion: config.settings.maxItemsPerVersion ?? null,
         },
         tasks,
         task_views: panelTaskViews,
@@ -7511,9 +8442,28 @@ export class TeamStore {
     }
   }
 
+  _versionItemLimit(config, version = null) {
+    const explicit = version?.max_items_per_version
+    if (Number.isInteger(explicit) && explicit > 0) return explicit
+    const policy = version?.policy?.max_items_per_version
+    if (Number.isInteger(policy) && policy > 0) return policy
+    if (Number.isInteger(config.settings.maxItemsPerVersion) && config.settings.maxItemsPerVersion > 0) {
+      return config.settings.maxItemsPerVersion
+    }
+    return config.iteration.scope.max_items_per_version
+  }
+
+  _normalizeVersionMaxItems(value, field = 'max_items_per_version') {
+    if (value === null) return null
+    if (!Number.isInteger(value) || value < 1 || value > MAX_ITEMS_PER_VERSION_LIMIT) {
+      throw new TeamError('INVALID_ARGS', `${field} must be null or an integer between 1 and ${MAX_ITEMS_PER_VERSION_LIMIT}`)
+    }
+    return value
+  }
+
   _normalizeVersionTicketIdsUnsafe(config, state, rawTicketIds, { maxTickets = undefined } = {}) {
     if (!Array.isArray(rawTicketIds)) throw new TeamError('VERSION_TICKET_INVALID', 'ticket_ids must be an array')
-    const limit = maxTickets === null || maxTickets === undefined ? config.iteration.scope.max_items_per_version : maxTickets
+    const limit = maxTickets === null || maxTickets === undefined ? this._versionItemLimit(config) : maxTickets
     if (Number.isInteger(limit) && rawTicketIds.length > limit) {
       throw new TeamError('VERSION_TOO_LARGE', `a version may contain at most ${limit} tickets`)
     }
@@ -7601,6 +8551,7 @@ export class TeamStore {
       context: `这是版本 ${version.id} 的发版门禁任务（gate_steps: ${steps.join(' -> ')}）。只做版本级验收与必要的修复准备；不扩大范围。`,
       priority: 'high',
       write_scopes: [],
+      exclusive_scopes: [],
       depends_on: [],
       model_overrides: {},
       budget: null,
@@ -7611,6 +8562,8 @@ export class TeamStore {
       active: null,
       results: {},
       failures: 0,
+      failureStats: { consecutive: 0, total: 0 },
+      prework: [],
       feedback: [],
       decisions: [],
       history: [],
@@ -8158,9 +9111,14 @@ export class TeamStore {
       const objective = assertString(args.objective, 'objective', { max: 12000 })
       const releaseCriteria = assertString(args.release_criteria, 'release_criteria', { max: 12000 })
       const itemOrigin = args.origin === 'pm' ? 'pm' : 'user'
+      const maxItemsPerVersion = args.max_items_per_version === undefined
+        ? null
+        : this._normalizeVersionMaxItems(args.max_items_per_version)
       const ticketIds = args.ticket_ids === undefined
         ? []
-        : this._normalizeVersionTicketIdsUnsafe(config, state, args.ticket_ids)
+        : this._normalizeVersionTicketIdsUnsafe(config, state, args.ticket_ids, {
+            maxTickets: maxItemsPerVersion ?? undefined,
+          })
       if (itemOrigin === 'pm') {
         if (context.iteration.state !== 'active' || context.iteration.mode !== 'goal_autonomous') {
           throw new TeamError('VERSION_QUEUE_NOT_EMPTY', 'origin="pm" versions can only be proposed while autonomous goal mode is active')
@@ -8182,6 +9140,7 @@ export class TeamStore {
         status: 'planned',
         target_at: targetAt,
         ticket_ids: ticketIds,
+        max_items_per_version: maxItemsPerVersion,
         policy: null,
         release_approval: { state: 'not_required' },
         created_at: at,
@@ -8230,11 +9189,24 @@ export class TeamStore {
       if (args.release_criteria !== undefined) next.release_criteria = assertString(args.release_criteria, 'release_criteria', { max: 12000 })
       if (args.label !== undefined) next.label = this._parseVersionLabel(args.label)
       if (args.target_at !== undefined) next.target_at = this._parseTargetAt(args.target_at)
+      if (args.max_items_per_version !== undefined) {
+        next.max_items_per_version = this._normalizeVersionMaxItems(args.max_items_per_version)
+      }
+      const effectiveLimit = next.max_items_per_version !== undefined
+        ? (next.max_items_per_version ?? this._versionItemLimit(config, {
+            ...version,
+            max_items_per_version: null,
+            policy: version.policy ? { ...version.policy, max_items_per_version: null } : null,
+          }))
+        : this._versionItemLimit(config, version)
+      if (next.max_items_per_version !== undefined && version.ticket_ids.length > effectiveLimit) {
+        throw new TeamError(
+          'VERSION_TOO_LARGE',
+          `version ${versionId} already contains ${version.ticket_ids.length} tickets; max_items_per_version cannot be lowered below that`,
+        )
+      }
       if (args.ticket_ids !== undefined) {
-        const limit = wasPlanned
-          ? config.iteration.scope.max_items_per_version
-          : (version.policy?.max_items_per_version ?? config.iteration.scope.max_items_per_version)
-        const ticketIds = this._normalizeVersionTicketIdsUnsafe(config, state, args.ticket_ids, { maxTickets: limit })
+        const ticketIds = this._normalizeVersionTicketIdsUnsafe(config, state, args.ticket_ids, { maxTickets: effectiveLimit })
         if (!wasPlanned && ticketIds.length === 0) {
           throw new TeamError('VERSION_EMPTY', `version ${versionId} is ${version.status}; remove every ticket only by cancelling the version`)
         }
@@ -8245,7 +9217,7 @@ export class TeamStore {
       if (fields.length === 0) {
         return { updated: false, version_id: versionId, revision: version.revision, fields: [] }
       }
-      const planChanged = fields.some(key => key !== 'target_at')
+      const planChanged = fields.some(key => !['target_at', 'max_items_per_version'].includes(key))
       const gate = state.tasks.find(task => task.version_id === version.id && task.version_gate === true) ?? null
       if (!wasPlanned && planChanged && gate?.status === 'active' && gate.active?.kind === 'work') {
         throw new TeamError('VERSION_HAS_ACTIVE_TASKS', `release gate ${gate.id} is running; stop it with superteam_worker_control before changing version ${versionId}'s plan`)
@@ -8284,6 +9256,9 @@ export class TeamStore {
       }
       if (links.attached.length > 0 || links.detached.length > 0 || retiredGateTaskId) await this._saveState(config, state)
       Object.assign(version, Object.fromEntries(fields.map(key => [key, next[key]])))
+      if (next.max_items_per_version !== undefined && version.policy) {
+        version.policy = { ...version.policy, max_items_per_version: effectiveLimit }
+      }
       version.revision += 1
       version.updated_at = at
       await this._writeVersionUnsafe(version)
@@ -8358,7 +9333,10 @@ export class TeamStore {
       }
       const at = nowIso()
       version.status = 'active'
-      version.policy = this._iterationPolicySnapshot(config.iteration)
+      version.policy = {
+        ...this._iterationPolicySnapshot(config.iteration),
+        max_items_per_version: this._versionItemLimit(config, version),
+      }
       version.release_approval = version.policy.release_approval === 'human'
         ? { state: 'not_requested', asked_at: null, approved_at: null }
         : { state: 'not_required' }
@@ -8717,6 +9695,11 @@ export class TeamStore {
       custom_fields: { ...(task.custom_fields ?? {}) },
       priority: task.priority,
       depends_on: [...(task.depends_on ?? [])],
+      write_scopes: [...(task.write_scopes ?? [])],
+      exclusive_scopes: [...(task.exclusive_scopes ?? [])],
+      failures: task.failures,
+      failure_stats: task.failureStats ? { ...task.failureStats } : { consecutive: task.failures, total: task.failures },
+      prework_count: (task.prework ?? []).length,
       version_id: task.version_id ?? null,
       version_gate: task.version_gate === true,
       repo_id: task.repo_id ?? DEFAULT_REPO_ID,
@@ -8810,6 +9793,8 @@ export class TeamStore {
           current_index: task.currentIndex,
           created_by: task.createdBy ?? null,
           delivery_path: task.deliveryPath ?? null,
+          prework: structuredClone(task.prework ?? []),
+          decisions: (task.decisions ?? []).map(item => ({ ...item })),
           gate: task.gate ? { ...task.gate } : null,
           closed_gate: task.closed_gate ? { ...task.closed_gate } : null,
           parent: parentTask ? { task_id: parentTask.id, title: parentTask.title, status: parentTask.status } : null,
@@ -9030,7 +10015,7 @@ export class TeamStore {
       task.active = null
       task.gate = restoredGate
       task.closed_gate = null
-      task.failures = 0
+      this._resetFailureBudget(task)
       task.resolution = null
       task.closed_by = null
       task.cancelled_at = null
@@ -9083,7 +10068,7 @@ export class TeamStore {
       kind = 'direct-chat'
     }
     if (!employee) {
-      throw new TeamError('TOOL_CALLER_UNKNOWN', 'team tools require the primary PM session, a bound employee direct chat, or a task worker claim_token')
+      throw new TeamError('TOOL_CALLER_UNKNOWN', 'team tools require the primary PM session, a bound employee direct chat, or a task worker claim_token. If you are a PM-dispatched task worker, pass claim_token equal to the Task token shown at the top and bottom of your work packet on every superteam_mailbox, superteam_tools and superteam_documents call; omitting it is an identity error, not a repository-permission error.')
     }
     if (!employee.enabled) throw new TeamError('EMPLOYEE_DISABLED', `employee ${employee.uid} ${employee.name} is disabled`)
     return { employee, kind, taskId, sessionId }
@@ -10746,6 +11731,248 @@ export class TeamStore {
         allowOwnerOverride: true,
       })
       return { ...result, document_library: await this._documentLibrarySnapshotUnsafe(employees) }
+    })
+  }
+
+  async _authorizeTaskCollaborationUnsafe(config, state, office, args, task) {
+    const caller = await this._resolveTeamToolCallerUnsafe(config, state, office, args)
+    if (caller.kind === 'pm') return caller
+    if (caller.kind === 'task-worker') {
+      if (caller.taskId !== task.id) {
+        throw new TeamError('TASK_ACCESS_DENIED', `this claim belongs to ${caller.taskId}; it cannot write ${task.id} collaboration material`)
+      }
+      return caller
+    }
+    const roleMember = (task.steps ?? []).some(roleId => caller.employee.roles.includes(roleId))
+    if (roleMember || task.reporter_employee_uid === caller.employee.uid) return caller
+    throw new TeamError('TASK_ACCESS_DENIED', `employee ${caller.employee.uid} (${caller.employee.name}) is not on task ${task.id}; only its workflow roles, reporter, PM and active worker may use its collaboration area`)
+  }
+
+  _taskMaterialsDir(taskId) {
+    return path.join(this.materialsDir, taskId)
+  }
+
+  async _describeTaskMaterial(taskId, entry) {
+    const file = path.join(this._taskMaterialsDir(taskId), entry.name)
+    const stat = await fs.stat(file)
+    return {
+      name: entry.name,
+      bytes: stat.size,
+      updated_at: stat.mtime.toISOString(),
+      relative_path: path.relative(this.root, file).split(path.sep).join('/'),
+    }
+  }
+
+  async taskMaterials(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const office = await this._readOfficeUnsafe()
+      const taskId = assertString(args.task_id, 'task_id', { max: 40 })
+      const task = state.tasks.find(item => item.id === taskId)
+      if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      const caller = await this._authorizeTaskCollaborationUnsafe(config, state, office, args, task)
+      const action = args.action
+      if (!['list', 'read', 'write', 'append', 'delete', 'import'].includes(action)) {
+        throw new TeamError('INVALID_ARGS', 'action must be list, read, write, append, delete, or import')
+      }
+      const dir = this._taskMaterialsDir(taskId)
+      if (action === 'list') {
+        let names = []
+        try {
+          names = (await fs.readdir(dir, { withFileTypes: true })).filter(entry => entry.isFile()).map(entry => entry.name)
+        } catch (error) {
+          if (error?.code !== 'ENOENT') throw error
+        }
+        names.sort()
+        const materials = []
+        for (const name of names) materials.push(await this._describeTaskMaterial(taskId, { name }))
+        return {
+          task_id: taskId,
+          action,
+          directory: path.relative(this.root, dir).split(path.sep).join('/'),
+          materials,
+          count: materials.length,
+          hint: 'This task-scoped area is shared by every role working this ticket, outside business source trees and all worktrees.',
+        }
+      }
+      const name = sanitizeMaterialName(args.name)
+      const file = path.join(dir, name)
+      if (action === 'read') {
+        let content
+        try {
+          content = await fs.readFile(file, 'utf8')
+        } catch (error) {
+          if (error?.code === 'ENOENT') throw new TeamError('TASK_MATERIAL_NOT_FOUND', `no task material "${name}" on ${taskId}`)
+          throw error
+        }
+        if (content.includes('\u0000')) {
+          throw new TeamError('TASK_MATERIAL_BINARY', `task material "${name}" looks binary; download it by its path instead of reading it as text`)
+        }
+        const offset = args.offset === undefined ? 0 : args.offset
+        if (!Number.isInteger(offset) || offset < 0) throw new TeamError('INVALID_ARGS', 'offset must be a non-negative integer')
+        const requested = args.max_chars === undefined ? DEFAULT_DOCUMENT_READ_CHARS : args.max_chars
+        if (!Number.isInteger(requested) || requested < 1 || requested > MAX_DOCUMENT_READ_CHARS) {
+          throw new TeamError('INVALID_ARGS', `max_chars must be an integer between 1 and ${MAX_DOCUMENT_READ_CHARS}`)
+        }
+        return {
+          task_id: taskId,
+          action,
+          material: await this._describeTaskMaterial(taskId, { name }),
+          offset,
+          chars: countChars(content),
+          content: Array.from(content).slice(offset, offset + requested).join(''),
+          truncated: offset + requested < countChars(content),
+        }
+      }
+      if (action === 'write' || action === 'append') {
+        const content = assertString(args.content, 'content', { required: action === 'write', max: MAX_TASK_MATERIAL_TEXT })
+        let nextContent = content
+        if (action === 'append') {
+          let previous = ''
+          try {
+            previous = await fs.readFile(file, 'utf8')
+          } catch (error) {
+            if (error?.code !== 'ENOENT') throw error
+          }
+          if (previous && content && !previous.endsWith('\n')) nextContent = `${previous}\n${content}`
+          else nextContent = `${previous}${content}`
+          if (nextContent.length > MAX_TASK_MATERIAL_TEXT) {
+            throw new TeamError('TASK_MATERIAL_TOO_LARGE', `task material "${name}" would exceed ${MAX_TASK_MATERIAL_TEXT} characters`)
+          }
+        }
+        await fs.mkdir(dir, { recursive: true })
+        await this._writeFileAtomic(file, nextContent)
+        const at = nowIso()
+        await this._appendEvent({
+          event: 'task_material_written',
+          taskId,
+          role: caller.employee.roles[0] ?? null,
+          employeeUid: caller.employee.uid,
+          name,
+          action,
+          bytes: Buffer.byteLength(nextContent, 'utf8'),
+        })
+        return {
+          task_id: taskId,
+          action,
+          material: await this._describeTaskMaterial(taskId, { name }),
+          written_at: at,
+          written_by: caller.employee.uid,
+        }
+      }
+      if (action === 'delete') {
+        try {
+          await fs.unlink(file)
+        } catch (error) {
+          if (error?.code === 'ENOENT') throw new TeamError('TASK_MATERIAL_NOT_FOUND', `no task material "${name}" on ${taskId}`)
+          throw error
+        }
+        await this._appendEvent({
+          event: 'task_material_deleted',
+          taskId,
+          employeeUid: caller.employee.uid,
+          name,
+        })
+        return { task_id: taskId, action, deleted: true, name }
+      }
+      // action === 'import'
+      const sourcePath = assertString(args.source_path, 'source_path', { max: 1000 })
+      const source = path.resolve(this.root, sourcePath)
+      const insideRoot = relativeInside(this.root, source)
+      if (!insideRoot) throw new TeamError('INVALID_ARGS', 'source_path must stay inside the project workspace')
+      if (caller.kind === 'task-worker') {
+        const allowedRoots = [
+          path.join(this.dir, 'materials', taskId),
+          ...this._taskRepoIds(task).map(repoId => repoId === DEFAULT_REPO_ID
+            ? path.join(this.dir, 'worktrees', taskId)
+            : path.join(this.dir, 'worktrees', repoId, taskId)),
+        ]
+        if (!allowedRoots.some(root => relativeInside(root, source))) {
+          throw new TeamError('TASK_ACCESS_DENIED', `a task worker may import only from its own worktrees or the shared materials area of ${taskId}`)
+        }
+      }
+      const sourceStat = await fs.stat(source).catch(() => null)
+      if (!sourceStat || !sourceStat.isFile()) throw new TeamError('INVALID_ARGS', `source_path ${sourcePath} is not a readable file`)
+      if (sourceStat.size > MAX_TASK_MATERIAL_BYTES) {
+        throw new TeamError('TASK_MATERIAL_TOO_LARGE', `source file is ${sourceStat.size} bytes; task materials are limited to ${MAX_TASK_MATERIAL_BYTES} bytes`)
+      }
+      await fs.mkdir(dir, { recursive: true })
+      await fs.copyFile(source, file)
+      await this._appendEvent({
+        event: 'task_material_imported',
+        taskId,
+        employeeUid: caller.employee.uid,
+        name,
+        source: path.relative(this.root, source).split(path.sep).join('/'),
+      })
+      return {
+        task_id: taskId,
+        action,
+        material: await this._describeTaskMaterial(taskId, { name }),
+        imported_from: path.relative(this.root, source).split(path.sep).join('/'),
+      }
+    })
+  }
+
+  async taskProgress(args = {}) {
+    return this._lock(async () => {
+      const { config, state } = await this._initUnsafe()
+      const office = await this._readOfficeUnsafe()
+      const taskId = assertString(args.task_id, 'task_id', { max: 40 })
+      const task = state.tasks.find(item => item.id === taskId)
+      if (!task) throw new TeamError('TASK_NOT_FOUND', `no task ${taskId}`)
+      if (['delivered', 'cancelled'].includes(task.status)) {
+        throw new TeamError('TASK_NOT_EDITABLE', `task ${taskId} is ${task.status}; pre-work progress can only be recorded on an open ticket`)
+      }
+      const caller = await this._authorizeTaskCollaborationUnsafe(config, state, office, args, task)
+      const kind = assertString(args.kind ?? args.delivery_kind ?? 'prework', 'kind', { max: 40 })
+      if (!TASK_PROGRESS_KINDS.includes(kind)) {
+        throw new TeamError('INVALID_ARGS', `kind must be one of ${TASK_PROGRESS_KINDS.join(', ')}`)
+      }
+      const summary = assertString(args.summary, 'summary', { max: 8000 })
+      const evidence = assertString(args.evidence, 'evidence', { required: false, max: 8000 })
+      let targetVersionId = null
+      if (args.target_version_id !== undefined && args.target_version_id !== null && args.target_version_id !== '') {
+        targetVersionId = this._assertVersionId(args.target_version_id)
+        const version = (await this._listVersionsUnsafe()).find(item => item.id === targetVersionId)
+        if (!version) throw new TeamError('VERSION_NOT_FOUND', `no version ${targetVersionId}`)
+      }
+      const at = nowIso()
+      const entry = {
+        at,
+        kind,
+        summary,
+        evidence,
+        target_version_id: targetVersionId,
+        employee_uid: caller.employee.uid,
+        employee_name: caller.employee.name,
+        role: caller.kind === 'pm' ? 'pm' : caller.employee.roles[0] ?? null,
+        task_status: task.status,
+        version_id: task.version_id ?? null,
+      }
+      task.prework = [...(task.prework ?? []), entry].slice(-MAX_PREWORK_ENTRIES)
+      task.updatedAt = at
+      await this._saveState(config, state)
+      await this._appendEvent({
+        event: 'task_progress_recorded',
+        taskId,
+        kind,
+        employeeUid: caller.employee.uid,
+        targetVersionId,
+        summary,
+      })
+      return {
+        recorded: true,
+        task_id: taskId,
+        revision: task.revision,
+        status: task.status,
+        version_id: task.version_id ?? null,
+        prework_count: task.prework.length,
+        entry,
+        hint: task.version_id
+          ? 'This is recorded as preparation evidence; it does not replace the ticket workflow or delivery.'
+          : 'The ticket is still unversioned/not started, but this planning pre-work, blocker reason or target-version intent is now durably recorded in the ledger.',
+      }
     })
   }
 

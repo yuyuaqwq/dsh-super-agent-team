@@ -2355,9 +2355,11 @@ test('Host repository RPCs register member repos and tickets carry repo_id', asy
     name: 'Design',
     path: 'design',
     integration_command: 'node -e "process.exit(0)"',
+    access: { read: ['planner'], write: ['developer'] },
   })
   assert.equal(added.ok, true, JSON.stringify(added.error ?? null))
   assert.equal(added.value.repo_result.repo.id, 'design')
+  assert.deepEqual(added.value.repo_result.repo.access, { read: ['planner'], write: ['developer'] })
   assert.equal(added.value.panel.repos.some(repo => repo.id === 'design'), true)
   const created = await host.call('createTicket', {
     sessionId: 'session-pm-a',
@@ -2372,9 +2374,15 @@ test('Host repository RPCs register member repos and tickets carry repo_id', asy
   const released = await host.call('setReleaseRepo', { sessionId: 'session-pm-a', repo_id: 'design' })
   assert.equal(released.ok, true, JSON.stringify(released.error ?? null))
   assert.equal(released.value.panel.release_repo_id, 'design')
-  const updated = await host.call('updateRepo', { sessionId: 'session-pm-a', repo_id: 'design', name: 'Design repo' })
+  const updated = await host.call('updateRepo', {
+    sessionId: 'session-pm-a',
+    repo_id: 'design',
+    name: 'Design repo',
+    access: { read: ['planner', 'tester'], write: ['developer'] },
+  })
   assert.equal(updated.ok, true, JSON.stringify(updated.error ?? null))
   assert.equal(updated.value.repo_result.repo.name, 'Design repo')
+  assert.deepEqual(updated.value.repo_result.repo.access, { read: ['planner', 'tester'], write: ['developer'] })
   const denied = await host.call('addRepo', { sessionId: 'session-pm-b', id: 'bad', path: 'design' })
   assert.equal(denied.ok, false)
   assert.equal(denied.error.code, 'superteam/not-primary-pm')

@@ -204,7 +204,7 @@ test('tool grants authorize pipeline steps, workers use claim tokens and work pa
   assert.match(claimed.instruction, /\[tool_granted\] 新工具已授权：文本统计 JSON/)
   assert.match(claimed.instruction, /kind=pipeline；步骤：text_stats → json_summary/)
   assert.match(claimed.instruction, /mail_id=/)
-  assert.match(claimed.instruction, /superteam_tools\(action="list"\)/)
+  assert.match(claimed.instruction, /superteam_tools\(action="list", claim_token="<Task token>"\)/)
   assert.doesNotMatch(claimed.instruction, /## Available shared tools/)
   const called = await store.teamTools({
     sessionId: 'worker-session',

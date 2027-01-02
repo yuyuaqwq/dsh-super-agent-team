@@ -1,8 +1,10 @@
 import { existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
+import { isInsideOrEqual, relativeInside } from './repo-access.mjs'
 
 export const EMPLOYEE_GUARD_DENIAL = 'Employee sessions cannot access the team ledger or .super-team control files directly. Use the superteam_* tools instead.'
 export const EMPLOYEE_TOOL_DENIAL = 'This tool is not available to employee sessions.'
+export const EMPLOYEE_REPO_ACCESS_DENIED = 'REPO_ACCESS_DENIED: '
 export const EMPLOYEE_TOOL_ALLOWLIST = new Set([
   'read',
   'read_image',
@@ -25,6 +27,8 @@ export const EMPLOYEE_TOOL_ALLOWLIST = new Set([
   'superteam_tools',
   'superteam_mailbox',
   'superteam_documents',
+  'superteam_task_materials',
+  'superteam_task_progress',
 ])
 
 const TEAM_DIR_NAME = '.super-team'
@@ -48,7 +52,23 @@ function canonicalPath(rawPath, cwd) {
   try {
     return realpathSync.native(resolved)
   } catch {
-    return resolved
+    // The target may not exist yet (for example a new file). Resolve the
+    // nearest existing ancestor so a symlinked parent cannot escape policy checks.
+    const tail = []
+    let current = resolved
+    for (;;) {
+      if (existsSync(current)) {
+        try {
+          return path.join(realpathSync.native(current), ...tail)
+        } catch {
+          return resolved
+        }
+      }
+      const parent = path.dirname(current)
+      if (parent === current) return resolved
+      tail.unshift(path.basename(current))
+      current = parent
+    }
   }
 }
 
@@ -121,45 +141,137 @@ function stripTaskWorktreePaths(text, taskId) {
   return text.replace(pattern, '')
 }
 
-function checkReadPath(rawPath, cwd, protectTeamControl) {
-  const resolved = canonicalPath(rawPath, cwd)
-  if (!resolved) return undefined
-  const teamDir = findTeamDir(cwd)
-  const rel = teamRelative(resolved, teamDir)
-  if (rel === null) return undefined
-  if (isLedgerFile(resolved)) return EMPLOYEE_GUARD_DENIAL
-  if (!protectTeamControl) return undefined
-  const ownTask = ownWorktreeTaskId(cwd, teamDir)
-  if (rel === 'handoffs' || rel.startsWith('handoffs/')) return undefined
-  if (inTaskWorktrees(rel, ownTask)) return undefined
-  return EMPLOYEE_GUARD_DENIAL
-}
-
-function checkWritePath(rawPath, cwd, protectTeamControl) {
-  const resolved = canonicalPath(rawPath, cwd)
-  if (!resolved) return undefined
-  const teamDir = findTeamDir(cwd)
-  const rel = teamRelative(resolved, teamDir)
-  if (rel !== null) {
-    if (isLedgerFile(resolved)) return EMPLOYEE_GUARD_DENIAL
-    if (!protectTeamControl) return undefined
-    const ownTask = ownWorktreeTaskId(cwd, teamDir)
-    if (!inTaskWorktrees(rel, ownTask)) return EMPLOYEE_GUARD_DENIAL
-  }
-  if (protectTeamControl && !insideCwd(resolved, cwd)) {
-    const teamDir = findTeamDir(cwd)
-    const rel = teamDir ? teamRelative(resolved, teamDir) : null
-    if (!inTaskWorktrees(rel, ownWorktreeTaskId(cwd, teamDir))) return EMPLOYEE_GUARD_DENIAL
-  }
-  return undefined
-}
-
 function insideCwd(resolved, cwd) {
   const base = canonicalPath(cwd, cwd)
   return Boolean(base && resolved && relativeTo(base, resolved) !== null)
 }
 
-function checkShell(args, cwd, protectTeamControl) {
+function repoDenial(message) {
+  return `${EMPLOYEE_REPO_ACCESS_DENIED}${message}`
+}
+
+function repoForTarget(policy, target, teamDir) {
+  if (teamDir) {
+    const rel = teamRelative(target, teamDir)
+    if (rel !== null && (rel === 'worktrees' || rel.startsWith('worktrees/'))) {
+      const parts = rel.split('/')
+      let repoId = null
+      if (parts[1] && /^T\d+$/.test(parts[1])) repoId = 'main'
+      else if (parts[2] && /^T\d+$/.test(parts[2])) repoId = parts[1]
+      if (!repoId) return { repoId: null, level: 'none', worktree: true }
+      const repo = (policy.repos ?? []).find(item => item.id === repoId)
+      return { repoId, level: repo?.level ?? 'none', worktree: true }
+    }
+  }
+  let best = null
+  for (const repo of policy.repos ?? []) {
+    if (isInsideOrEqual(repo.root, target) && (!best || repo.root.length > best.root.length)) best = repo
+  }
+  if (!best) return null
+  return { repoId: best.id, level: best.level, worktree: false, root: best.root }
+}
+
+function checkPolicyRead(policy, target, teamDir) {
+  if (!policy) return undefined
+  if (policy.denied) return repoDenial('repository access policy is unavailable for this session')
+  const own = repoForTarget(policy, target, teamDir)
+  if (own && own.level === 'none') {
+    return repoDenial(`read access to repository ${own.repoId ?? '(unknown)'} is not granted`)
+  }
+  for (const repo of policy.repos ?? []) {
+    if (isInsideOrEqual(target, repo.root) && repo.level === 'none') {
+      return repoDenial(`directory read would include repository ${repo.id} without read access`)
+    }
+  }
+  return undefined
+}
+
+function checkPolicyWrite(policy, target, teamDir) {
+  if (!policy) return undefined
+  if (policy.denied) return repoDenial('repository access policy is unavailable for this session')
+  const own = repoForTarget(policy, target, teamDir)
+  if (!own) return undefined
+  if (own.level !== 'write') {
+    return repoDenial(`write access to repository ${own.repoId ?? '(unknown)'} is not granted (current level: ${own.level})`)
+  }
+  return undefined
+}
+
+function checkPolicyShell(policy, workdirResolved, command, teamDir) {
+  if (!policy) return undefined
+  if (policy.denied) return repoDenial('repository access policy is unavailable for this session')
+  const own = repoForTarget(policy, workdirResolved, teamDir)
+  if (own && own.level === 'none') {
+    return repoDenial(`shell workdir in repository ${own.repoId ?? '(unknown)'} is not readable`)
+  }
+  const lower = String(command ?? '').toLowerCase().replaceAll('\\', '/')
+  for (const repo of policy.repos ?? []) {
+    if (repo.level !== 'none') continue
+    const rootText = String(repo.root ?? '').replaceAll('\\', '/').toLowerCase()
+    if (rootText && rootText !== '/' && lower.includes(rootText)) {
+      return repoDenial(`command references repository ${repo.id} without read access`)
+    }
+    const relPath = String(repo.path ?? '').replaceAll('\\', '/').replace(/^\.\//, '').toLowerCase()
+    if (relPath && relPath !== '.' && relPath.includes('/')) {
+      const escaped = relPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      if (new RegExp(`(^|[\\s"'])${escaped}(?=$|[\\s/'"])`).test(lower)) {
+        return repoDenial(`command references repository ${repo.id} without read access`)
+      }
+    }
+  }
+  return undefined
+}
+
+function checkReadPath(rawPath, cwd, protectTeamControl, policy, teamDir) {
+  const resolved = canonicalPath(rawPath, cwd)
+  if (!resolved) return undefined
+  const resolvedTeamDir = teamDir ?? findTeamDir(cwd)
+  const rel = teamRelative(resolved, resolvedTeamDir)
+  if (rel !== null) {
+    if (isLedgerFile(resolved)) return EMPLOYEE_GUARD_DENIAL
+    const ownTask = ownWorktreeTaskId(cwd, resolvedTeamDir)
+    if (ownTask && rel.startsWith('materials/')) {
+      const materialTask = rel.split('/')[1] ?? null
+      if (materialTask === ownTask) return undefined
+    }
+    if (protectTeamControl) {
+      if (rel === 'handoffs' || rel.startsWith('handoffs/')) return undefined
+      if (!(worktreeTaskIdOf(rel) && inTaskWorktrees(rel, ownTask))) return EMPLOYEE_GUARD_DENIAL
+    } else if (!worktreeTaskIdOf(rel)) {
+      return undefined
+    }
+  }
+  return checkPolicyRead(policy, resolved, resolvedTeamDir)
+}
+
+function checkWritePath(rawPath, cwd, protectTeamControl, policy, teamDir) {
+  const resolved = canonicalPath(rawPath, cwd)
+  if (!resolved) return undefined
+  const resolvedTeamDir = teamDir ?? findTeamDir(cwd)
+  const rel = teamRelative(resolved, resolvedTeamDir)
+  const inWorktree = worktreeTaskIdOf(rel) !== null
+  if (rel !== null) {
+    if (isLedgerFile(resolved)) return EMPLOYEE_GUARD_DENIAL
+    const ownTask = ownWorktreeTaskId(cwd, resolvedTeamDir)
+    if (ownTask && rel.startsWith('materials/')) {
+      const materialTask = rel.split('/')[1] ?? null
+      if (materialTask === ownTask) return undefined
+    }
+    if (protectTeamControl) {
+      if (!inWorktree || !inTaskWorktrees(rel, ownTask)) return EMPLOYEE_GUARD_DENIAL
+    } else if (!inWorktree) {
+      return undefined
+    }
+  }
+  if (protectTeamControl && !insideCwd(resolved, cwd)) {
+    const ownTask = ownWorktreeTaskId(cwd, resolvedTeamDir)
+    const relToTeam = resolvedTeamDir ? teamRelative(resolved, resolvedTeamDir) : null
+    if (!inTaskWorktrees(relToTeam, ownTask)) return EMPLOYEE_GUARD_DENIAL
+  }
+  return checkPolicyWrite(policy, resolved, resolvedTeamDir)
+}
+
+function checkShell(args, cwd, protectTeamControl, policy) {
   const command = String(args.command ?? '')
   const teamDir = findTeamDir(cwd)
   const ownTask = ownWorktreeTaskId(cwd, teamDir)
@@ -172,7 +284,7 @@ function checkShell(args, cwd, protectTeamControl) {
   if (ownTask) text = stripTaskWorktreePaths(text, ownTask)
   if (/ledger\.sqlite/i.test(text)) return EMPLOYEE_GUARD_DENIAL
   if (protectTeamControl && text.includes(TEAM_DIR_NAME)) return EMPLOYEE_GUARD_DENIAL
-  return undefined
+  return checkPolicyShell(policy, workdirResolved, command, teamDir)
 }
 
 export function createEmployeeGuard({
@@ -180,20 +292,33 @@ export function createEmployeeGuard({
   protectTeamControl = true,
   enforceAllowlist = protectTeamControl,
   allowedTools = EMPLOYEE_TOOL_ALLOWLIST,
+  getRepoPolicy = null,
 } = {}) {
   return execution => {
     const name = String(execution?.name ?? '')
     if (enforceAllowlist && !allowedTools.has(name)) return EMPLOYEE_TOOL_DENIAL
     const args = execution?.arguments && typeof execution.arguments === 'object' ? execution.arguments : {}
     const cwd = execution?.agent ? getCwd(execution.agent) : undefined
-    if (SHELL_TOOLS.has(name)) return checkShell(args, cwd, protectTeamControl)
+    const needsRepoPolicy = Boolean(getRepoPolicy)
+      && (SHELL_TOOLS.has(name) || READ_PATH_TOOLS.has(name) || WRITE_PATH_TOOLS.has(name) || name === 'apply_patch')
+    let policy = null
+    if (needsRepoPolicy) {
+      try {
+        policy = getRepoPolicy(execution, { cwd })
+      } catch {
+        policy = null
+      }
+      if (!policy) policy = { denied: true, repos: [] }
+    }
+    if (SHELL_TOOLS.has(name)) return checkShell(args, cwd, protectTeamControl, policy)
     if (name === 'apply_patch') {
       const input = String(args.input ?? '')
+      const teamDir = findTeamDir(cwd)
       const filePattern = /^\s*\*\*\* (?:Add|Update|Delete) File:\s*(.+?)\s*$/gm
       const movePattern = /^\s*\*\*\* Move to:\s*(.+?)\s*$/gm
       for (const pattern of [filePattern, movePattern]) {
         for (const match of input.matchAll(pattern)) {
-          const denial = checkWritePath(match[1], cwd, protectTeamControl)
+          const denial = checkWritePath(match[1], cwd, protectTeamControl, policy, teamDir)
           if (denial) return denial
         }
       }
@@ -202,11 +327,17 @@ export function createEmployeeGuard({
     const readField = READ_PATH_TOOLS.get(name)
     if (readField) {
       const raw = args[readField]
-      if (raw === undefined || raw === null || raw === '') return undefined
-      return checkReadPath(raw, cwd, protectTeamControl)
+      if (raw === undefined || raw === null || raw === '') {
+        if ((name === 'glob' || name === 'grep') && needsRepoPolicy) {
+          const resolvedCwd = canonicalPath(cwd, cwd)
+          if (resolvedCwd) return checkPolicyRead(policy, resolvedCwd, findTeamDir(cwd))
+        }
+        return undefined
+      }
+      return checkReadPath(raw, cwd, protectTeamControl, policy, findTeamDir(cwd))
     }
     const writeField = WRITE_PATH_TOOLS.get(name)
-    if (writeField) return checkWritePath(args[writeField], cwd, protectTeamControl)
+    if (writeField) return checkWritePath(args[writeField], cwd, protectTeamControl, policy, findTeamDir(cwd))
     return undefined
   }
 }

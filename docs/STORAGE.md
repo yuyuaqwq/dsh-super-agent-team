@@ -28,6 +28,8 @@
   meetings/<meeting-id>.md       多员工会议原始发言
 worktrees/Txxxx/               每个任务工作步骤使用的 git worktree
   tasks/Txxxx/artifacts/         任务产物（集成日志等；任务元数据在 SQLite）
+  materials/Txxxx/              任务级跨角色共享资料区（报告、截图、清单；不在业务源码树/worktree 内）
+  merge-queue/<repo>.json       每仓库串行 Git 合并队列审计（task base、main base、merge commit、回归日志、冲突原因）
   versions/Vxxxx/release.md      版本发布记录（版本元数据在 SQLite）
   archive/
     json-ledger-<timestamp>/     旧 JSON 任务/版本/事件元数据（迁移后）
@@ -206,6 +208,8 @@ team_tool_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_id TEXT, version INTEG
 | SQLite `team_tool_grants` | 随工具保留；用户可随时覆盖（撤销）授权 |
 | SQLite `team_tool_runs` | 每次调用尝试追加保留，当前没有自动裁剪（面板显示最近 50 条） |
 | 集成日志 | 永久保留在任务 `artifacts/` |
+| 任务共享资料 | `.super-team/materials/Txxxx/` 保留供跨角色审计与交接；当前不自动清理 |
+| 合并队列记录 | `.super-team/merge-queue/<repo>.json` 每仓库保留最近 200 条，任务产物另存失败/回归日志 |
 | handoffs | 保留用于审计，当前不自动删除 |
 | deliveries | 保留最终交付报告 |
 | worktrees | 已集成任务在 deliver 成功时自动 `git worktree remove`；主 PM 也可用 `superteam_worktrees` 查看并按任务 revision 手动清理（拒绝活动任务，脏目录需归档或显式丢弃）；分支和 commit 始终保留，非终态任务下次 claim 会从分支恢复目录 |

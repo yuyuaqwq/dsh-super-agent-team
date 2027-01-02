@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { createEmployeeGuard } from './src/employee-guard.mjs'
 import { applyEmployeeChatModel } from './src/employee-chat-model.mjs'
 import { triggerEmployeeWake } from './src/employee-wake-trigger.mjs'
+import { resolveGuardRepoPolicySync } from './src/repo-access.mjs'
 
 export const name = 'superteam-employee-chat'
 export const inject = ['tools', 'workingDirectory']
@@ -69,6 +70,11 @@ export function apply(ctx) {
   ctx.effect(() => ctx.tools.guard(createEmployeeGuard({
     getCwd: getAgentCwd,
     protectTeamControl: true,
+    getRepoPolicy: (execution, { cwd }) => resolveGuardRepoPolicySync({
+      cwd,
+      sessionId: execution?.agent?.session?.id ?? execution?.agent?.id,
+      mode: 'employee',
+    }),
   })))
   ctx.on('agent/created', ({ agent }) => {
     const session = agent?.session
@@ -295,13 +301,13 @@ export function apply(ctx) {
 
   const teamToolsTool = {
     name: 'superteam_tools',
-    description: 'Use the project shared tool library as this employee. Every entry is a tool with kind="script" or kind="pipeline" (ordered composition of published tools; step tools may be scripts or other published pipelines). In a bound direct chat or autonomous seat the employee identity comes from the chat binding. A PM-dispatched task worker must pass claim_token equal to the Task token in its work packet. Only tools published by the user AND granted to this employee are visible/callable. action="list" returns compact granted tools with kind; action="describe" gives kind, full instructions/input schema and script contract or ordered step templates; action="call" runs a granted tool and returns a bounded summary/data, artifacts, run_id and for pipelines per-step tool run_ids; action="propose" submits or updates a draft for user review — kind="script" uses source/entry_path, kind="pipeline" uses steps [{tool_id, input}]. Drafts are NOT executable; only the human user publishes, disables and grants tools in the Superteam panel. Never invent permissions, pass another employee\'s token, or bypass TOOL_NOT_GRANTED.',
+    description: 'Use the project shared tool library as this employee. Every entry is a tool with kind="script" or kind="pipeline" (ordered composition of published tools; step tools may be scripts or other published pipelines). In a bound direct chat or autonomous seat the employee identity comes from the chat binding. A PM-dispatched task worker MUST pass claim_token equal to the Task token from its work packet on EVERY action (list/read/ack/describe/call/propose/folder operations); copy it from the top or the final line of the work packet. Omitting it fails with TOOL_CALLER_UNKNOWN. Never reuse another employee\'s token. Only tools published by the user AND granted to this employee are visible/callable. action="list" returns compact granted tools with kind; action="describe" gives kind, full instructions/input schema and script contract or ordered step templates; action="call" runs a granted tool and returns a bounded summary/data, artifacts, run_id and for pipelines per-step tool run_ids; action="propose" submits or updates a draft for user review — kind="script" uses source/entry_path, kind="pipeline" uses steps [{tool_id, input}]. Drafts are NOT executable; only the human user publishes, disables and grants tools in the Superteam panel. Never invent permissions, pass another employee\'s token, or bypass TOOL_NOT_GRANTED.',
     parameters: objectSchema({
       action: { type: 'string', enum: ['list', 'describe', 'call', 'propose'], description: 'list = granted tools; describe = full schema and contract; call = invoke with input; propose = submit a draft for user review.' },
       tool_id: { type: 'string', description: 'Tool key for describe/call/propose (lowercase letters, digits, underscore, hyphen; max 48).' },
       kind: { type: 'string', enum: ['script', 'pipeline'], description: 'For action=propose: script = single Node script using source/entry_path and risk/timeout; pipeline = ordered composition using steps.' },
       input: { type: 'object', additionalProperties: true, description: 'For action=call: JSON input object matching the tool input_schema.' },
-      claim_token: { type: 'string', description: 'Only for a PM-dispatched task worker: the Task token from the work packet. Omit in direct chat or an autonomous seat.' },
+      claim_token: { type: 'string', description: 'REQUIRED for a PM-dispatched task worker on every call: copy the exact "Task token" shown at the top and bottom of the work packet. Without it the call fails with TOOL_CALLER_UNKNOWN. Omit in a bound direct chat or autonomous seat, where identity comes from the chat binding.' },
       name: { type: 'string', description: 'For action=propose: short display name (max 80 chars).' },
       description: { type: 'string', description: 'For action=propose: what the tool does, when to use it and its output contract (max 4000 chars). Keep it concise.' },
       risk: { type: 'string', enum: ['read', 'write'], description: 'For action=propose: read = no side effects; write = may change project data or external state.' },
@@ -336,7 +342,7 @@ export function apply(ctx) {
       action: { type: 'string', enum: ['list', 'read', 'ack'], description: 'list = unread/recent mail; read = inspect one mail (marks read); ack = mark processed, optionally remember a note.' },
       mail_id: { type: 'string', description: 'For action=read or ack: mail id from list.' },
       memory_note: { type: 'string', description: 'For action=ack: optional concise, non-sensitive note to append to your own long-term memory if this information is worth remembering.' },
-      claim_token: { type: 'string', description: 'Only for a PM-dispatched task worker: the Task token from the work packet. Omit in direct chat or an autonomous seat.' },
+      claim_token: { type: 'string', description: 'REQUIRED for a PM-dispatched task worker on every call: copy the exact "Task token" shown at the top and bottom of the work packet. Without it the call fails with TOOL_CALLER_UNKNOWN. Omit in a bound direct chat or autonomous seat, where identity comes from the chat binding.' },
     }, ['action']),
     output: toolOutput(),
     async execute(args, exec) {
@@ -371,7 +377,7 @@ export function apply(ctx) {
       employee_uids: { type: 'array', items: { type: 'string' }, maxItems: 100, description: 'For action=share: complete list of employees who may read your document (owner excluded). Replaces the current share list.' },
       offset: { type: 'integer', minimum: 0, description: 'For action=read: character offset into the content (default 0).' },
       max_chars: { type: 'integer', minimum: 1, maximum: 40000, description: 'For action=read: maximum characters to return (default 12000, max 40000).' },
-      claim_token: { type: 'string', description: 'Only for a PM-dispatched task worker: the Task token from the work packet. Omit in direct chat or an autonomous seat.' },
+      claim_token: { type: 'string', description: 'REQUIRED for a PM-dispatched task worker on every call: copy the exact "Task token" shown at the top and bottom of the work packet. Without it the call fails with TOOL_CALLER_UNKNOWN. Omit in a bound direct chat or autonomous seat, where identity comes from the chat binding.' },
     }, ['action']),
     output: toolOutput(),
     async execute(args, exec) {
@@ -390,4 +396,65 @@ export function apply(ctx) {
     },
   }
   ctx.effect(() => ctx.tools.register(documentsTool))
+
+  const taskMaterialsTool = {
+    name: 'superteam_task_materials',
+    description: 'Read and write the shared materials area of one ticket. Every role working that ticket (developer, tester, auditor, planner, PM) sees the same files, stored under .super-team/materials/<task_id>/ outside business source trees and every worktree. Use action="list" to see names; action="read" pages text; action="write" replaces one text file; action="append" adds text; action="import" copies an existing local report/screenshot/checklist (source_path) into the shared area; action="delete" removes one file. This is the handoff surface for reports, screenshots and checklists: do not copy them into each other\'s worktrees or modify business source just to pass a note. In a bound direct chat or autonomous seat identity comes from the chat binding; a PM-dispatched task worker MUST pass claim_token from its work packet. Only the ticket workflow roles, its reporter, the PM and its active worker may use that ticket\'s materials.',
+    parameters: objectSchema({
+      action: { type: 'string', enum: ['list', 'read', 'write', 'append', 'delete', 'import'], description: 'list/read/write/append/delete/import shared ticket materials.' },
+      task_id: { type: 'string', description: 'Ticket id such as T0001.' },
+      name: { type: 'string', description: 'Material file name for read/write/append/delete/import (for example report.md or screenshot.png).' },
+      content: { type: 'string', description: 'Text content for write or append (at most 120000 characters).' },
+      source_path: { type: 'string', description: 'For action=import: path inside the project workspace of the report/screenshot/checklist to copy. Task workers may import only from their own task worktrees or this ticket\'s materials area.' },
+      offset: { type: 'integer', minimum: 0, description: 'For action=read: character offset (default 0).' },
+      max_chars: { type: 'integer', minimum: 1, maximum: 40000, description: 'For action=read: maximum characters to return (default 12000).' },
+      claim_token: { type: 'string', description: 'REQUIRED for a PM-dispatched task worker: the Task token from the work packet. Omit in a bound direct-chat or autonomous seat.' },
+    }, ['action', 'task_id']),
+    output: toolOutput(),
+    async execute(args, exec) {
+      try {
+        const agent = exec.agent
+        if (!agent) throw new Error('superteam_task_materials requires an agent context')
+        const root = await resolveProjectRoot(ctx, agent, exec.signal)
+        const store = new TeamStore(root)
+        const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+        const sessionId = agent.session?.id ?? agent.id
+        return await store.taskMaterials({ ...input, sessionId })
+      } catch (error) {
+        if (error instanceof TeamError) throw new Error(error.message)
+        throw error
+      }
+    },
+  }
+  ctx.effect(() => ctx.tools.register(taskMaterialsTool))
+
+  const taskProgressTool = {
+    name: 'superteam_task_progress',
+    description: 'Record durable planning pre-work, a blocker reason, or a pending-version intent on an open ticket without claiming it. This is for unversioned tickets that cannot enter the work loop yet: use action="record" with kind prework (策划预研交付), blocker (why work cannot start), or pending_version (which version should own it and why), plus a factual summary and evidence. It never changes the ticket status, advances a workflow step, or replaces a formal delivery; the entry is stored in the ticket ledger (prework) and events. Available to the ticket\'s workflow roles, its reporter, the PM and an active task worker; a PM-dispatched task worker must pass claim_token.',
+    parameters: objectSchema({
+      action: { type: 'string', enum: ['record'], description: 'record = append one durable preparation/blocker/target-version note.' },
+      task_id: { type: 'string', description: 'Open ticket id such as T0001.' },
+      kind: { type: 'string', enum: ['prework', 'blocker', 'pending_version'], description: 'prework = completed planning/research deliverable; blocker = why work cannot start; pending_version = target version intent.' },
+      summary: { type: 'string', description: 'Factual description of the preparation, blocker or version intent.' },
+      evidence: { type: 'string', description: 'Optional concrete files, findings, links or acceptance notes.' },
+      target_version_id: { type: 'string', description: 'Optional version id such as V0001 that should own this ticket.' },
+      claim_token: { type: 'string', description: 'REQUIRED for a PM-dispatched task worker: the Task token from the work packet. Omit in a bound direct-chat or autonomous seat.' },
+    }, ['action', 'task_id', 'kind', 'summary']),
+    output: toolOutput(),
+    async execute(args, exec) {
+      try {
+        const agent = exec.agent
+        if (!agent) throw new Error('superteam_task_progress requires an agent context')
+        const root = await resolveProjectRoot(ctx, agent, exec.signal)
+        const store = new TeamStore(root)
+        const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+        const sessionId = agent.session?.id ?? agent.id
+        return await store.taskProgress({ ...input, sessionId })
+      } catch (error) {
+        if (error instanceof TeamError) throw new Error(error.message)
+        throw error
+      }
+    },
+  }
+  ctx.effect(() => ctx.tools.register(taskProgressTool))
 }

@@ -12,6 +12,7 @@ import { stageInterruptedWorkerMemory } from './src/memory-candidate.mjs'
 import { syncLiveEmployeeChatModel } from './src/employee-chat-model.mjs'
 import { ensureEmployeeChatSeat } from './src/employee-chat-seat.mjs'
 import { triggerEmployeeWake } from './src/employee-wake-trigger.mjs'
+import { resolveGuardRepoPolicySync } from './src/repo-access.mjs'
 
 export const name = 'superteam'
 export const inject = ['tools', 'workingDirectory']
@@ -400,6 +401,11 @@ export function apply(ctx, options = {}) {
   ctx.effect(() => ctx.tools.guard(createEmployeeGuard({
     getCwd: getAgentCwd,
     protectTeamControl: false,
+    getRepoPolicy: (execution, { cwd }) => resolveGuardRepoPolicySync({
+      cwd,
+      sessionId: execution?.agent?.session?.id ?? execution?.agent?.id,
+      mode: 'pm',
+    }),
   })))
 
   const templateLibrary = new TemplateLibrary({ file: options.templateFile })
@@ -538,6 +544,12 @@ export function apply(ctx, options = {}) {
           items: { type: 'string' },
           description: 'Ordered ids of existing tickets (T0001 style) that belong to this version. Create real tickets first; activation or plan edits never create or copy tasks. A ticket can be added to any unreleased version only when it is not a gate ticket and not owned by another planned/active/unreleased version. ticket_ids may be changed on active/verifying/release_ready versions; the change retires the current gate and re-reconciles. An activated version must keep at least one ticket.',
         },
+        max_items_per_version: {
+          type: ['integer', 'null'],
+          minimum: 1,
+          maximum: 50,
+          description: 'Optional per-version ticket limit. Overrides settings.maxItemsPerVersion and the iteration preset limit; null clears it. Create/update_plan accept this. Raising the limit of an active/verifying/release_ready version is allowed without retiring its release gate; lowering it below the current ticket count is rejected.',
+        },
         report: stringParam('Final release report in Markdown. Required when actually releasing; optional for the first approval-request call.'),
         confirm: { type: 'boolean', description: 'For action=cleanup: must be true, and only after the user explicitly confirms cleaning that specific cancelled version record.' },
         reason: stringParam('Reason for cancelling or cleaning up a version.'),
@@ -643,11 +655,28 @@ export function apply(ctx, options = {}) {
         integration_command: stringParam('Optional per-repository integration/regression command run in the temporary integration worktree after merging.'),
         integration_timeout_ms: { type: 'integer', minimum: 1000, maximum: 3600000, description: 'Integration command timeout in milliseconds.' },
         enabled: { type: 'boolean', description: 'Enable or disable this repository for new claims.' },
+        access: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            read: { type: 'array', items: { type: 'string' }, description: 'Role ids that may read this repository.' },
+            write: { type: 'array', items: { type: 'string' }, description: 'Role ids that may read and write this repository; pm is read-only unless listed here.' },
+          },
+          description: 'Repository access matrix by role. For add, omitting access denies every non-PM role; for update, pass the full set to replace it. The pm role is implicitly read-only on every repository.',
+        },
       }, ['action']),
       run: async (store, args) => {
         if (args.action === 'list') return store.repoList(args)
-        if (args.action === 'add') return store.repoAdd(args)
-        if (args.action === 'update') return store.repoUpdate(args)
+        if (args.action === 'add') {
+          const result = await store.repoAdd(args)
+          triggerEmployeeWake()
+          return result
+        }
+        if (args.action === 'update') {
+          const result = await store.repoUpdate(args)
+          triggerEmployeeWake()
+          return result
+        }
         if (args.action === 'remove') return store.repoRemove(args)
         if (args.action === 'set_release') return store.repoSetRelease(args)
         throw new TeamError('INVALID_ARGS', 'action must be list, add, update, remove, or set_release')
@@ -685,7 +714,12 @@ export function apply(ctx, options = {}) {
         write_scopes: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Repository-relative paths the task may touch. These are hard write locks while the task is active: overlapping scopes in the same repository cannot be active at the same time, empty scopes lock the whole repository, and wildcards are treated conservatively as whole-repository locks.',
+          description: 'Repository-relative paths the task may touch, used to predict conflicts and for review. Under settings.writeScopeMode="strict" (default) overlapping scopes in the active tasks of the same repository block a second claim; under "advisory" overlapping scopes are allowed and reported in claim/status. Empty scopes never lock the whole project; wildcards remain conservative overlap signals. Required when writeScopeMode="advisory".',
+        },
+        exclusive_scopes: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional true exclusive resources (for example "deploy" or a resource_pools name) that must not be held by another active task. Keep this list small; ordinary file overlap should use write_scopes instead.',
         },
         depends_on: {
           type: 'array',
@@ -733,7 +767,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_task_update',
-      description: 'Edit one pending or needs_human ticket with compare-and-set protection. Version-referenced tickets are ordinary tickets and remain editable here; only the automatic release-gate ticket is locked. expected_revision is required; read it from superteam_status or the previous task tool. Only changed fields are applied. assignee_roles replaces the list of extra co-assignees; the workflow primary assignee follows the current step and is always included. custom_fields is a partial patch keyed by field key: only supplied keys change and null clears a value, validated against the definitions managed by superteam_ticket_fields. steps can change only while the ticket is fresh (pending, no history, currentIndex=0); dependencies must exist, cannot reference the ticket itself, and must stay acyclic. Status transitions, claims, completions, delivery and worker control stay on their dedicated tools.',
+      description: 'Edit one pending or needs_human ticket with compare-and-set protection. Version-referenced tickets are ordinary tickets and remain editable here; only the automatic release-gate ticket is locked. expected_revision is required; read it from superteam_status or the previous task tool. Only changed fields are applied. assignee_roles replaces the list of extra co-assignees; the workflow primary assignee follows the current step and is always included. custom_fields is a partial patch keyed by field key: only supplied keys change and null clears a value, validated against the definitions managed by superteam_ticket_fields. When no worker is active, steps can be edited for the current step and later (pending or needs_human); completed steps before currentIndex, their order and their assigned employees are locked. Active/delivering tickets must be finished or stopped first; workflows with no remaining editable tail (for example ready_delivery) are rejected. dependencies must exist, cannot reference the ticket itself, and must stay acyclic. Status transitions, claims, completions, delivery and worker control stay on their dedicated tools.',
       parameters: objectSchema({
         task_id: stringParam('Task id to edit.'),
         expected_revision: revisionParam(),
@@ -749,14 +783,17 @@ export function apply(ctx, options = {}) {
         steps: {
           type: 'array',
           items: { type: 'string' },
-          description: 'New ordered assignable role ids. Only allowed for a fresh pending task with no history.',
+          description: 'New ordered assignable role ids. Completed steps before currentIndex are immutable; the current step and later steps may be replaced, appended, reordered or shortened. Use when no worker is active.',
         },
         priority: { type: 'string', enum: ['high', 'normal', 'low'], description: 'New priority.' },
         type: ticketTypeParam,
         reporter_role: reporterRoleParam,
         reporter_employee_uid: employeeUidParam,
         assignee_employee_uid: employeeUidParam,
-        step_assignees: stepAssigneesParam,
+        step_assignees: {
+          ...stepAssigneesParam,
+          description: 'Optional employee UID or null per step, aligned with steps. Completed steps before currentIndex keep their existing assignee; the current step and later steps may be reassigned. Omitted with a steps replacement clears assignments for current and later steps while preserving the completed prefix.',
+        },
         assignee_roles: {
           type: 'array',
           items: { type: 'string' },
@@ -771,7 +808,12 @@ export function apply(ctx, options = {}) {
         write_scopes: {
           type: 'array',
           items: { type: 'string' },
-          description: 'New repository-relative write scopes; these become hard locks for active tasks in the same repository.',
+          description: 'New repository-relative write scopes; strict mode blocks overlapping active tasks, advisory mode reports overlaps as warnings.',
+        },
+        exclusive_scopes: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'New optional exclusive resource names that serialize only tasks declaring the same resource.',
         },
         depends_on: {
           type: 'array',
@@ -812,7 +854,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_claim',
-      description: 'Claim the next ready work step of a task before dispatching exactly one worker. Requires expected_revision from the task status entry. Only tickets linked to an active (or verifying) version can be claimed; unversioned tickets stay in the backlog and fail with TICKET_NOT_VERSIONED until attached to a planned version and activated. The claim resolves one concrete employee: pass employee_uid, or the step employee assignment is used, or the first enabled non-autonomous employee holding that role is chosen. The worker receives that employee identity, charter, model and private memory; an autonomous employee is refused and must claim through its own seat. Every work claim requires the ticket\'s repository (repo_id from superteam_repos) to be a clean git repository root and creates or reuses this task\'s isolated worktree and branch in that repository; maxParallelWorkers=1 still isolates tasks but allows only one active task. Parallel mode (>1) additionally requires an integration_command on that repository (or settings.integration_command for main). For a ready-delivery task the primary PM employee delivers; do not spawn a worker for that kind.',
+      description: 'Claim the next ready work step of a task before dispatching exactly one worker. Requires expected_revision from the task status entry. Only tickets linked to an active (or verifying) version can be claimed; unversioned tickets stay in the backlog and fail with TICKET_NOT_VERSIONED until attached to a planned version and activated (use superteam_task_progress to record planning pre-work or blockers meanwhile). The claim resolves one concrete employee: pass employee_uid, or the step employee assignment is used, or the first enabled non-autonomous employee holding that role is chosen. The worker receives that employee identity, charter, model and private memory; an autonomous employee is refused and must claim through its own seat. Every work claim requires the ticket\'s repository (repo_id from superteam_repos) to be a git repository root and creates or reuses this task\'s isolated worktree and branch in that repository; unrelated local changes in the main worktree do not block isolation or integration. maxParallelWorkers=1 still isolates tasks but allows only one active task. Parallel mode (>1) additionally requires an integration_command on that repository (or settings.integration_command for main). write_scope_mode="strict" keeps the directory/file hard lock; "advisory" allows overlapping mergeable scopes, reports the overlapping paths, and relies on the serial Git merge queue. For a ready-delivery task the primary PM employee delivers; do not spawn a worker for that kind.',
       parameters: objectSchema({
         task_id: stringParam('Task id returned by superteam_status or superteam_task_create.'),
         employee_uid: employeeUidParam,
@@ -822,7 +864,7 @@ export function apply(ctx, options = {}) {
     }),
     makeTool(ctx, {
       name: 'superteam_complete',
-      description: 'Record the result of the currently claimed work step. Requires the claim token and expected_revision returned by claim. outcome=done advances the flow; changes sends review feedback back to the most recent developer step (or the previous step); retry retries the same step; blocked turns the step into a user decision. On the final done step, the Host commits the task worktree, merges it serially into the main line, runs integration_command when configured, and only then makes the task ready for delivery; if another serial tester/auditor step is active, complete returns RESOURCE_LOCKED and must be retried after it finishes without discarding the worker result. An integration failure returns status pending (automatic rework on the same branch) or needs_human for conflicts/environment failures. The history entry records both the employee UID and the role. memory_note is REQUIRED: pass the worker\'s MEMORY line verbatim to append to the claiming employee\'s private memory, or pass "none" when there is no durable lesson. Omitting memory_note is rejected with MEMORY_DECISION_REQUIRED; the result reports memory_recorded and memory_decision. Call superteam_status afterwards when queue details or new ready work are needed.',
+      description: 'Record the result of the currently claimed work step. Requires the claim token and expected_revision returned by claim. outcome=done advances the flow and auto-commits a checkpoint to this task branch (no push); changes sends review feedback back to the most recent developer step (or the previous step); retry retries the same step; blocked turns the step into a user decision. On the final done step, the Host commits the task worktree, enqueues it in the per-repository serial Git merge queue, merges it into the latest main inside a temporary isolated worktree, runs integration_command there, and only advances main after success. Merge conflicts and regression failures keep main unchanged, attach conflict files/log evidence, and return the task to the developer branch (status pending) for resolution on the same branch; the Host never auto-picks a side. Needs_human is reserved for environment failures or exceeding the consecutive failure budget. The history entry records both the employee UID and the role. memory_note is REQUIRED: pass the worker\'s MEMORY line verbatim to append to the claiming employee\'s private memory, or pass "none" when there is no durable lesson. Omitting memory_note is rejected with MEMORY_DECISION_REQUIRED; the result reports memory_recorded and memory_decision. Call superteam_status afterwards when queue details or new ready work are needed.',
       parameters: objectSchema({
         task_id: stringParam('Task id.'),
         token: stringParam('Claim token returned by superteam_claim.'),
@@ -864,6 +906,7 @@ export function apply(ctx, options = {}) {
       parameters: objectSchema({
         task_id: stringParam('Task id.'),
         answer: stringParam('The user answer or decision, including any constraints they gave.'),
+        plan: stringParam('Optional new plan the PM will follow after this recovery. Stored in the decision history; the consecutive/total failure counters are reset for the new attempt while lifetime totals remain auditable.'),
         expected_revision: revisionParam(),
       }, ['task_id', 'answer', 'expected_revision']),
       run: (store, args) => store.resume(args),
@@ -1008,8 +1051,35 @@ export function apply(ctx, options = {}) {
       run: (store, args) => store.documents(args),
     }),
     makeTool(ctx, {
+      name: 'superteam_task_materials',
+      description: 'Manage the shared materials area of one ticket: .super-team/materials/<task_id>/ is readable and writable by every role working that ticket (planner, developer, tester, auditor, PM) and its active worker, without touching any worktree or business source tree. Use it as the handoff bus for reports, screenshots, checklists and evidence. action="list" returns names and byte sizes; action="read" pages text; action="write" replaces text; action="append" adds text; action="import" copies an existing local report/screenshot/checklist from inside the project workspace (source_path) into the shared area; action="delete" removes one file. Only the ticket workflow roles, its reporter, primary PM and active worker may use that ticket\'s materials.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['list', 'read', 'write', 'append', 'delete', 'import'], description: 'Operation to perform.' },
+        task_id: stringParam('Ticket id such as T0001.'),
+        name: stringParam('Material file name for read/write/append/delete/import.'),
+        content: stringParam('Text content for write/append (at most 120000 characters).'),
+        source_path: stringParam('For action=import: path inside the project workspace to copy into the shared area.'),
+        offset: { type: 'integer', minimum: 0, description: 'For action=read: character offset (default 0).' },
+        max_chars: { type: 'integer', minimum: 1, maximum: 40000, description: 'For action=read: maximum characters to return.' },
+      }, ['action', 'task_id']),
+      run: (store, args) => store.taskMaterials(args),
+    }),
+    makeTool(ctx, {
+      name: 'superteam_task_progress',
+      description: 'Record durable planning pre-work, a blocker reason or a pending-version intent on an open ticket WITHOUT claiming it or changing its status. Use this for unversioned tickets that cannot enter the work loop yet: kind="prework" for a completed planning/research deliverable, "blocker" for why work cannot start, "pending_version" for which version should own it and why. summary/evidence are stored in the ticket ledger prework list and events; this never replaces the formal workflow or delivery. Available to the ticket workflow roles, its reporter, primary PM and active worker.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['record'], description: 'record = append one durable note.' },
+        task_id: stringParam('Open ticket id such as T0001.'),
+        kind: { type: 'string', enum: ['prework', 'blocker', 'pending_version'], description: 'prework = planning/research deliverable; blocker = why work cannot start; pending_version = target version intent.' },
+        summary: stringParam('Factual description of the preparation, blocker or version intent.'),
+        evidence: stringParam('Optional concrete files, findings or acceptance notes.'),
+        target_version_id: stringParam('Optional version id such as V0001 that should own this ticket.'),
+      }, ['action', 'task_id', 'kind', 'summary']),
+      run: (store, args) => store.taskProgress(args),
+    }),
+    makeTool(ctx, {
       name: 'superteam_team_settings',
-      description: 'Inspect or change project-wide team execution settings, especially concurrency and integration. Use get to inspect. Use set only when the user explicitly asks for parallel workers / faster throughput. Task isolation is always on: every work claim requires a clean git project whose root is the workspace and creates or reuses that task\'s worktree and branch. maxParallelWorkers only caps how many tasks run at once; max_parallel_workers > 1 requires a non-empty integration_command. The Host enforces write scopes and serial tester/auditor resources, merges each finished task serially into the main line, and runs integration_command as the regression gate when configured. A single active task can integrate without integration_command. Without the git/worktree conditions new claims fail with WORKTREE_UNAVAILABLE instead of using the shared project root. Never raise concurrency on your own initiative.',
+      description: 'Inspect or change project-wide team execution settings. Use get to inspect. Use set only when the user explicitly asks for parallel workers / faster throughput or explicitly approves a write-scope mode change. Task isolation is always on: every work claim requires a git project whose root is the workspace and creates or reuses that task\'s worktree and branch. maxParallelWorkers only caps how many tasks run at once; max_parallel_workers > 1 requires a non-empty integration_command. write_scope_mode defaults to strict (overlapping directory/file scopes block a claim); advisory allows overlapping mergeable tasks and reports overlap paths in claim/status. Integration always uses per-repository serial Git merge queues: checkpoints auto-commit on every done step, each task branch is merged in a temporary isolated worktree, integration_command runs there, and main advances only after success; conflicts/regressions return to developer. resource_pools replace global role mutexes: each pool has members and capacity (defaults qa=tester/1 and audit=auditor/1); tasks can serialize further with exclusive_scopes. Failure budget counts consecutive failures (a successful done step resets it; failure_stats.total keeps lifetime audit); resume(plan=...) records a new plan and resets the budget. max_items_per_version sets the project default ticket limit per version (null = iteration policy). Never raise concurrency or switch safety modes on your own initiative.',
       parameters: objectSchema({
         action: { type: 'string', enum: ['get', 'set'], description: 'get = read current settings and whether parallel mode is currently usable; set = update the supplied settings.' },
         memory_max_entries: { type: 'integer', minimum: 5, maximum: 200, description: 'For action=set: maximum timestamped work-lesson entries kept per employee (default 40); when exceeded the oldest are auto-forgotten down to about 80% of the cap.' },
@@ -1018,8 +1088,10 @@ export function apply(ctx, options = {}) {
         integration_command: { type: 'string', description: 'For action=set: shell regression command run serially in a temporary integration worktree after merging a task branch and before delivery. Required when max_parallel_workers > 1. Example: npm test.' },
         integration_timeout_ms: { type: 'integer', minimum: 1000, maximum: 3600000, description: 'For action=set: regression command timeout in milliseconds (default 300000).' },
         lock_lease_minutes: { type: 'integer', minimum: 1, maximum: 1440, description: 'For action=set: minutes before an active worker lease expires without a heartbeat. The Host watchdog expires overdue leases into needs_human (releasing active/serial resources while preserving the task branch); default 60. PM can renew with superteam_worker_control(action="heartbeat").' },
-        serial_roles: { type: 'array', items: { type: 'string' }, description: 'For action=set: roles whose work steps and check/build/audit resources must run one at a time (default tester and auditor).' },
         role_concurrency: { type: 'object', additionalProperties: { type: 'integer', minimum: 1, maximum: 8 }, description: 'For action=set: per-role active-step caps, e.g. {"developer":2,"planner":1}. Omitted roles use max_parallel_workers. Values are clamped to max_parallel_workers.' },
+        write_scope_mode: { type: 'string', enum: ['strict', 'advisory'], description: 'For action=set: strict (default) blocks claims whose write_scopes overlap an active task in the same repository; advisory allows them and reports overlapping paths in claim/status.' },
+        resource_pools: { type: 'object', additionalProperties: { type: 'object', properties: { members: { type: 'array', items: { type: 'string' } }, capacity: { type: 'integer', minimum: 1, maximum: 8 } }, required: ['members'], additionalProperties: false }, description: 'For action=set: named resource pools replacing global role mutexes, e.g. {"qa":{"members":["tester"],"capacity":2},"audit":{"members":["auditor"],"capacity":1}}. Defaults are qa=tester/1 and audit=auditor/1. A task role in a pool consumes one slot; a task declaring exclusive_scopes with that pool name requires the whole pool to be idle. Pass {} to disable pools.' },
+        max_items_per_version: { type: ['integer', 'null'], minimum: 1, maximum: 50, description: 'For action=set: project default maximum tickets per version; null falls back to the iteration policy. Per-version override is accepted by superteam_version create/update_plan.' },
       }, ['action']),
       run: async (store, args) => {
         if (args.action === 'get') {
@@ -1031,11 +1103,13 @@ export function apply(ctx, options = {}) {
               maxParallelWorkers: settings.maxParallelWorkers ?? 1,
               integrationCommand: settings.integrationCommand ?? '',
               integrationTimeoutMs: settings.integrationTimeoutMs ?? 300000,
-              serialRoles: settings.serialRoles ?? [],
               roleConcurrency: settings.roleConcurrency ?? {},
               lockLeaseMinutes: settings.lockLeaseMinutes ?? 60,
               memoryMaxEntries: settings.memoryMaxEntries ?? 40,
               memoryRetentionDays: settings.memoryRetentionDays ?? 90,
+              writeScopeMode: settings.writeScopeMode ?? 'strict',
+              resourcePools: settings.resourcePools ?? {},
+              maxItemsPerVersion: settings.maxItemsPerVersion ?? null,
             },
             parallel: snapshot.parallel ?? null,
             tasks: state.tasks.map(task => ({
@@ -1049,7 +1123,7 @@ export function apply(ctx, options = {}) {
         }
         if (args.action === 'set') {
           const input = { sessionId: args.sessionId }
-          for (const key of ['max_parallel_workers', 'integration_command', 'integration_timeout_ms', 'serial_roles', 'role_concurrency', 'lock_lease_minutes', 'memory_max_entries', 'memory_retention_days']) {
+          for (const key of ['max_parallel_workers', 'integration_command', 'integration_timeout_ms', 'role_concurrency', 'lock_lease_minutes', 'memory_max_entries', 'memory_retention_days', 'write_scope_mode', 'resource_pools', 'max_items_per_version']) {
             if (args[key] !== undefined) input[key] = args[key]
           }
           return store.configureSettings(input)
@@ -1092,6 +1166,18 @@ export function apply(ctx, options = {}) {
           })
         }
         throw new TeamError('INVALID_ARGS', 'action must be list or cleanup')
+      },
+    }),
+    makeTool(ctx, {
+      name: 'superteam_merge_queue',
+      description: 'Inspect the per-repository serial Git merge queues. Each entry records the task branch, task base commit, the main commit it was merged onto, the resulting merge commit, and any failure such as conflict files, regression log path or main-moved retry. Queues are drained serially per repository; a failed entry never blocks later entries, and main only advances after the isolated integration_command succeeds.',
+      parameters: objectSchema({
+        action: { type: 'string', enum: ['status'], description: 'status = list recent merge-queue entries per repository.' },
+        repo_id: stringParam('Optional repository id filter.'),
+      }, ['action']),
+      run: (store, args) => {
+        if (args.action !== 'status') throw new TeamError('INVALID_ARGS', 'action must be status')
+        return store.mergeQueueStatus(args)
       },
     }),
     makeTool(ctx, {
