@@ -11,6 +11,7 @@ import { createEmployeeGuard } from './src/employee-guard.mjs'
 import { stageInterruptedWorkerMemory } from './src/memory-candidate.mjs'
 import { syncLiveEmployeeChatModel } from './src/employee-chat-model.mjs'
 import { ensureEmployeeChatSeat } from './src/employee-chat-seat.mjs'
+import { triggerEmployeeWake } from './src/employee-wake-trigger.mjs'
 
 export const name = 'superteam'
 export const inject = ['tools', 'workingDirectory']
@@ -113,6 +114,25 @@ function applySessionTitle(ctx, agent, target) {
   }
 }
 
+const EMPLOYEE_WAKE_TOOLS = new Set([
+  'superteam_autonomy',
+  'superteam_version',
+  'superteam_ticket',
+  'superteam_task_create',
+  'superteam_task_update',
+  'superteam_claim',
+  'superteam_complete',
+  'superteam_deliver',
+  'superteam_escalate',
+  'superteam_resume',
+  'superteam_employees',
+  'superteam_role_config',
+  'superteam_team_settings',
+  'superteam_team_template',
+  'superteam_worker_control',
+  'superteam_repos',
+])
+
 function makeTool(ctx, definition) {
   return {
     name: definition.name,
@@ -129,6 +149,7 @@ function makeTool(ctx, definition) {
         const sessionId = agent.session?.id ?? agent.id
         const result = await definition.run(store, { ...input, sessionId }, { agent, exec })
         if (definition.afterRun && result) await definition.afterRun(result, { agent, exec, store })
+        if (EMPLOYEE_WAKE_TOOLS.has(definition.name)) triggerEmployeeWake()
         return result
       } catch (error) {
         if (error instanceof TeamError) throw new Error(error.message)
@@ -899,7 +920,7 @@ export function apply(ctx, options = {}) {
           reasoning_effort: stringParam('Optional provider-supported reasoning effort id.'),
         }, ['provider', 'model']),
           clear_model: { type: 'boolean', description: 'For action=set: clear this employee\'s model so workers inherit the PM/default model.' },
-          dispatch_via_chat: { type: 'boolean', description: 'For action=set: when true, work steps for this employee are dispatched to its bound direct-chat seat instead of a PM-spawned temporary subagent (the employee claims/completes them in its own chat seat). A missing direct chat is created and bound automatically; independent of wake_enabled; not allowed for employees holding the pm role.' },
+          dispatch_via_chat: { type: 'boolean', description: 'For action=set: when true, each new ready step for this employee is dispatched to its bound direct-chat seat instead of a PM-spawned temporary subagent (the employee claims/completes it in its own chat seat). Saving the employee, task/version changes and step completions trigger dispatch immediately; the 15-second scan is only fallback and wake_every_minutes does not delay a new step. A missing direct chat is created and bound automatically; independent of wake_enabled; not allowed for employees holding the pm role.' },
           wake_enabled: { type: 'boolean', description: 'For action=set: enable autonomous wake for this employee. A missing employee direct chat is created and bound automatically; rejected for any employee holding the pm role.' },
         wake_every_minutes: { type: 'number', description: 'For action=set with wake: interval in minutes (5-1440, default 30).' },
         enabled: { type: 'boolean', description: 'For action=set: enable or disable the employee. The primary PM must remain enabled; choose another primary PM first.' },

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { TeamStore, TeamError, TEAM_DIR } from './src/team-store.mjs'
 import { applyEmployeeChatModel, syncLiveEmployeeChatModel } from './src/employee-chat-model.mjs'
 import { employeeChatContextMessage, ensureEmployeeChatSeat, kickoffEmployeeChat, workspaceIdForSession } from './src/employee-chat-seat.mjs'
+import { registerEmployeeWakeTrigger, triggerEmployeeWake } from './src/employee-wake-trigger.mjs'
 import { stageInterruptedWorkerMemory } from './src/memory-candidate.mjs'
 import { manageTick } from './src/tick.mjs'
 import {
@@ -1308,7 +1309,11 @@ export async function runEmployeeWakeScan(ctx, wakeState = new Map(), now = Date
         const slotRequired = assignment.work_actionable && !assignment.mail_actionable
         const slotOk = !slotRequired || slots > 0
         const intervalMs = assignment.every_minutes * 60_000
-        const due = !previous.actionable || now - previous.lastWakeAt >= intervalMs
+        const dispatchSignature = assignment.dispatch_via_chat === true && assignment.work_actionable
+          ? `${assignment.next_task_id ?? ''}:${assignment.next_step_index ?? ''}:${assignment.next_role_id ?? ''}`
+          : null
+        const newDispatch = Boolean(dispatchSignature) && previous.dispatchSignature !== dispatchSignature
+        const due = newDispatch || !previous.actionable || now - previous.lastWakeAt >= intervalMs
         if (canWake && due && slotOk) {
           try {
             await applyEmployeeChatModel(ctx, agent, store, assignment.employee_uid)
@@ -1320,6 +1325,7 @@ export async function runEmployeeWakeScan(ctx, wakeState = new Map(), now = Date
           previous.lastWakeAt = now
           previous.actionable = true
           previous.chatSessionId = assignment.chat_session_id
+          previous.dispatchSignature = dispatchSignature
           woke.push({ employee_uid: assignment.employee_uid, employee_name: assignment.employee_name, taskId: assignment.next_task_id, sessionId: assignment.chat_session_id, reason: assignment.reason })
         } else if (assignment.actionable && canWake && due) {
           // Another employee already took the available parallel slot in this scan; retry next scan.
@@ -1332,6 +1338,7 @@ export async function runEmployeeWakeScan(ctx, wakeState = new Map(), now = Date
         } else {
           previous.actionable = true
         }
+        if (!dispatchSignature) previous.dispatchSignature = null
         wakeState.set(key, previous)
       }
       const leaseResult = await store.expireActiveLeases({ now })
@@ -1440,19 +1447,42 @@ export function apply(ctx, options = {}) {
   const templateLibrary = new TemplateLibrary({ file: options.templateFile })
   const wakeState = new Map()
   let wakeScanRunning = false
+  let wakeScanQueued = false
   let wakeTimer = null
+  async function runWakeScanLoop() {
+    if (wakeScanRunning) {
+      wakeScanQueued = true
+      return
+    }
+    wakeScanRunning = true
+    try {
+      do {
+        wakeScanQueued = false
+        await runEmployeeWakeScan(ctx, wakeState).catch(() => {})
+      } while (wakeScanQueued)
+    } finally {
+      wakeScanRunning = false
+    }
+  }
   if (options.wakeScan !== false) {
     wakeTimer = setInterval(() => {
-      if (wakeScanRunning) return
-      wakeScanRunning = true
-      void runEmployeeWakeScan(ctx, wakeState)
-        .catch(() => {})
-        .finally(() => { wakeScanRunning = false })
+      void runWakeScanLoop()
     }, options.wakeScanMs ?? ROLE_WAKE_SCAN_MS)
     wakeTimer.unref?.()
+    const disposeWakeTrigger = registerEmployeeWakeTrigger((triggerOptions = {}) => {
+      void runWakeScanLoop()
+      for (const agent of triggerOptions.waitForAgents ?? []) {
+        if (!agent || typeof agent.whenIdle !== 'function') continue
+        void Promise.resolve(agent.whenIdle()).then(() => {
+          void runWakeScanLoop()
+        }).catch(() => {})
+      }
+    })
+    void runWakeScanLoop()
     ctx.effect(() => () => {
       if (wakeTimer) clearInterval(wakeTimer)
       wakeTimer = null
+      disposeWakeTrigger()
     })
   }
   ctx.effect(() => ctx.connection.rpc.handle('/superteam', async (endpoint, rawPayload, signal) => {
@@ -1532,18 +1562,28 @@ export function apply(ctx, options = {}) {
           expected_revision: payload.expected_revision,
         }
         if (action === 'close') {
-          return success(await store.ticketClose({ ...common, resolution: payload.resolution }))
+          const result = await store.ticketClose({ ...common, resolution: payload.resolution })
+          triggerEmployeeWake()
+          return success(result)
         }
-        if (action === 'reopen') return success(await store.ticketReopen(common))
+        if (action === 'reopen') {
+          const result = await store.ticketReopen(common)
+          triggerEmployeeWake()
+          return success(result)
+        }
         if (action === 'escalate') {
-          return success(await store.escalate({
+          const result = await store.escalate({
             ...common,
             question: payload.question,
             options: payload.options,
-          }))
+          })
+          triggerEmployeeWake()
+          return success(result)
         }
         if (action === 'resume') {
-          return success(await store.resume({ ...common, answer: payload.answer }))
+          const result = await store.resume({ ...common, answer: payload.answer })
+          triggerEmployeeWake()
+          return success(result)
         }
         return failure('superteam/invalid-args', 'action must be close, reopen, escalate, or resume')
       }
@@ -2539,9 +2579,10 @@ export function apply(ctx, options = {}) {
           saved = await store.configureEmployee(args)
         }
         let chatModel = null
+        let chatAgent = null
         if (saved.employee?.uid) {
           const chat = await store.getEmployeeChat({ employee_uid: saved.employee.uid })
-          const chatAgent = chat.chat?.session_id ? ctx.agents.get(chat.chat.session_id) : undefined
+          chatAgent = chat.chat?.session_id ? ctx.agents.get(chat.chat.session_id) : undefined
           if (chatAgent) {
             applyTitle(ctx, chatAgent, chat.chat.title)
             if (payload.model !== undefined || payload.clear_model === true) {
@@ -2550,6 +2591,7 @@ export function apply(ctx, options = {}) {
           }
         }
         const panel = await panelValue(ctx, store, sessionId, preset)
+        triggerEmployeeWake({ waitForAgents: chatAgent ? [chatAgent] : [] })
         return success({ panel, saved, ...(chatModel ? { chat_model: chatModel } : {}), ...(seatCreation ? { chat_seat: seatCreation } : {}) })
       }
 
@@ -2681,6 +2723,7 @@ export function apply(ctx, options = {}) {
           ? await store.autonomyPause({ sessionId })
           : await store.autonomyResume({ sessionId })
         const panel = await panelValue(ctx, store, sessionId, preset)
+        triggerEmployeeWake()
         return success({ panel, iteration_result: result })
       }
 
@@ -2755,6 +2798,7 @@ export function apply(ctx, options = {}) {
           return failure('superteam/invalid-args', 'versionAction supports create, update_plan, activate, cancel, or cleanup')
         }
         const panel = await panelValue(ctx, store, sessionId, preset)
+        triggerEmployeeWake()
         return success({ version_result: result, panel })
       }
 
@@ -2791,6 +2835,7 @@ export function apply(ctx, options = {}) {
         }
         const result = await store.taskUpdate(args)
         const panel = await panelValue(ctx, store, sessionId, preset)
+        triggerEmployeeWake()
         return success({ ticket_result: result, panel })
       }
 

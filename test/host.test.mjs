@@ -9,7 +9,7 @@ import { cloneBuiltinTemplates } from '../src/team-templates.mjs'
 import { readTaskHistory, snapshotLedger } from './storage-helpers.mjs'
 import { initGitRepo } from './git-fixture.mjs'
 
-async function makeHost(t, { preset = 'superteam', presetForSession = null, schedule = null, liveSessions = null, withWorkspaceRegistry = true, subagents = null, sessionQuery = null, sessionProjections = null, defaultModel = null, agentStatus = 'idle' } = {}) {
+async function makeHost(t, { preset = 'superteam', presetForSession = null, schedule = null, liveSessions = null, withWorkspaceRegistry = true, subagents = null, sessionQuery = null, sessionProjections = null, defaultModel = null, agentStatus = 'idle', wakeScan = false, wakeScanMs = null } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-host-test-'))
   const templateDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-host-templates-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
@@ -67,6 +67,7 @@ async function makeHost(t, { preset = 'superteam', presetForSession = null, sche
     workspaceRegistry: withWorkspaceRegistry ? workspaceRegistry : undefined,
   }
   let rpcHandler
+  const effectDisposers = []
   const ctx = {
     connection: {
       rpc: {
@@ -100,10 +101,19 @@ async function makeHost(t, { preset = 'superteam', presetForSession = null, sche
       }),
     },
     workingDirectory: { ensure: async () => root },
-    effect: (effect) => effect(),
+    effect: (effect) => {
+      const dispose = effect()
+      if (typeof dispose === 'function') effectDisposers.push(dispose)
+      return dispose
+    },
     get: (name) => services[name],
   }
-  applyHost(ctx, { templateFile, wakeScan: false })
+  applyHost(ctx, { templateFile, wakeScan, ...(Number.isFinite(wakeScanMs) ? { wakeScanMs } : {}) })
+  t.after(() => {
+    for (const dispose of effectDisposers.reverse()) {
+      try { dispose() } catch { /* test context is already shutting down */ }
+    }
+  })
 
   return {
     root,
@@ -2394,6 +2404,35 @@ test('Host saveEmployee auto-creates a direct-chat seat when enabling dispatch_v
   assert.ok(host.createdSessions.some(item => item.sessionId === chat.chat.session_id && item.request.agentPreset === 'superteam-worker'))
   assert.equal(host.followups.length, 0, 'auto-created seat must not spend a kickoff model turn')
   assert.ok(host.injected.some(item => item.sessionId === chat.chat.session_id), 'the employee context should be injected into the new seat')
+})
+
+test('Host saveEmployee triggers direct-chat dispatch immediately when dispatch_via_chat is enabled', async (t) => {
+  const host = await makeHost(t, { wakeScan: true, wakeScanMs: 3600000 })
+  await host.store.status({ sessionId: 'session-pm-a' })
+  const workspace = host.addWorkspace('ws-a', host.root, 'Team A')
+  workspace.sessionIds.push('session-pm-a')
+  await host.store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-e5' })
+  const task = await host.store.taskCreate({
+    title: 'Dispatch immediately',
+    objective: 'Wake the employee seat as soon as dispatch is enabled.',
+    acceptance: 'The employee receives a dispatch message without the periodic scan.',
+    steps: ['tester', 'tester'],
+  })
+  assert.ok(task.task_id)
+  const saved = await host.call('saveEmployee', {
+    sessionId: 'session-pm-a',
+    employee_uid: 'E0005',
+    dispatch_via_chat: true,
+  })
+  assert.equal(saved.ok, true, JSON.stringify(saved.error ?? null))
+  const dispatchMessages = () => host.followups.filter(item => item.sessionId === 'seat-e5'
+    && /【员工会话派活】/.test(item.message?.content?.[0]?.text ?? ''))
+  for (let attempt = 0; attempt < 200 && dispatchMessages().length === 0; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  assert.equal(dispatchMessages().length, 1)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(dispatchMessages().length, 1, 'the same pending step must not be dispatched twice')
 })
 
 test('Host ticket type and manual ticket RPCs enforce primary-PM writes and dynamic types', async (t) => {

@@ -6,6 +6,7 @@ import path from 'node:path'
 import { TeamError, TeamStore } from '../src/team-store.mjs'
 import { apply as applyPreset } from '../preset.js'
 import { manageTick } from '../src/tick.mjs'
+import { registerEmployeeWakeTrigger } from '../src/employee-wake-trigger.mjs'
 import {
   computeNextAction,
   independentReviewValid,
@@ -769,6 +770,9 @@ test('PM tools register autonomy and version controls, and enable refreshes the 
     },
   }
   applyPreset(ctx, { templateFile: path.join(root, 'templates.json') })
+  const wakeTriggers = []
+  const disposeWakeTrigger = registerEmployeeWakeTrigger((options) => { wakeTriggers.push(options) })
+  t.after(() => disposeWakeTrigger())
   assert.ok(tools.get('superteam_autonomy'))
   assert.ok(tools.get('superteam_version'))
   assert.ok(tools.get('superteam_tick'))
@@ -808,6 +812,7 @@ test('PM tools register autonomy and version controls, and enable refreshes the 
   }, exec)
   assert.equal(activated.activated, true)
   assert.deepEqual(activated.ticket_ids, [toolTicket.task_id])
+  assert.ok(wakeTriggers.length > 0, 'PM work-producing tools should request an immediate wake scan')
   scheduleTasks.clear()
   const lostTick = await tools.get('superteam_autonomy').execute({ action: 'status' }, exec)
   assert.equal(lostTick.state, 'paused')

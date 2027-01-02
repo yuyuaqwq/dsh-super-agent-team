@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createEmployeeGuard } from './src/employee-guard.mjs'
 import { applyEmployeeChatModel } from './src/employee-chat-model.mjs'
+import { triggerEmployeeWake } from './src/employee-wake-trigger.mjs'
 
 export const name = 'superteam-employee-chat'
 export const inject = ['tools', 'workingDirectory']
@@ -165,7 +166,7 @@ export function apply(ctx) {
 
   const workTool = {
     name: 'superteam_employee_work',
-    description: 'Only usable in a session bound as a direct employee chat whose employee has autonomous wake enabled. action="claim" lets this exact employee claim the next ready step whose role they hold and whose step is unassigned or assigned to them; action="complete" reports the result with the claim token, expected_revision, and true summary/evidence. This tool cannot create tasks, change steps/priorities, deliver to the user, or complete for another employee or an ordinary PM-dispatched worker.',
+    description: 'Only usable in a session bound as a direct employee chat whose employee has autonomous wake or dispatch_via_chat enabled. action="claim" lets this exact employee claim the next ready step whose role they hold and whose step is unassigned or assigned to them; action="complete" reports the result with the claim token, expected_revision, and true summary/evidence. This tool cannot create tasks, change steps/priorities, deliver to the user, or complete for another employee or an ordinary PM-dispatched worker.',
     parameters: objectSchema({
       action: { type: 'string', enum: ['claim', 'complete'], description: 'claim = claim the next eligible step for this employee; complete = submit the claimed step result.' },
       task_id: { type: 'string', description: 'Required for complete: task id returned by claim.' },
@@ -232,6 +233,7 @@ export function apply(ctx) {
             }
             setAgentSandboxMode(agent, 'read-only')
           }
+          triggerEmployeeWake({ waitForAgents: [agent] })
           return result
         }
         throw new TeamError('INVALID_ARGS', 'action must be claim or complete')

@@ -6,6 +6,7 @@ import path from 'node:path'
 import { TeamStore } from './versioned-store.mjs'
 import { apply as applyWorker } from '../worker.js'
 import { collectSessionMetrics, runEmployeeWakeScan } from '../index.js'
+import { registerEmployeeWakeTrigger, triggerEmployeeWake } from '../src/employee-wake-trigger.mjs'
 import { initGitRepo } from './git-fixture.mjs'
 
 function makeWorkerTools(root) {
@@ -252,6 +253,9 @@ test('worker role-work tool claims and completes only for its bound seat', async
   const work = tools.get('superteam_employee_work')
   const roleChat = tools.get('superteam_employee_chat')
   assert.ok(work)
+  const wakeOptions = []
+  const disposeWakeTrigger = registerEmployeeWakeTrigger((options) => { wakeOptions.push(options) })
+  t.after(() => disposeWakeTrigger())
   const modeEvents = []
   const exec = {
     agent: {
@@ -301,6 +305,7 @@ test('worker role-work tool claims and completes only for its bound seat', async
     expected_revision: claim.revision,
   }, exec)
   assert.equal(result.status, 'ready_delivery')
+  assert.ok(wakeOptions.some(options => Array.isArray(options.waitForAgents) && options.waitForAgents.includes(exec.agent)))
   assert.equal(path.resolve(tools.state.cwd), path.resolve(root))
   assert.equal(tools.state.mode, 'read-only')
   assert.deepEqual(modeEvents, ['workspace-write', 'read-only'])
@@ -434,6 +439,83 @@ test('direct-chat dispatch sends work to the employee seat without enabling auto
     memory_note: 'none',
   })
   assert.equal(completed.status, 'ready_delivery')
+})
+
+test('direct-chat dispatch wakes for each new ready step without the autonomous wake cooldown', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'superteam-autonomy-chat-dispatch-steps-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  initGitRepo(root)
+  const store = new TeamStore(root)
+  await store.status({ sessionId: 'pm-session' })
+  await store.bindEmployeeChat({ employee_uid: 'E0005', sessionId: 'seat-e5' })
+  await store.configureEmployee({
+    sessionId: 'pm-session',
+    action: 'set',
+    employee_uid: 'E0005',
+    dispatch_via_chat: true,
+    wake_every_minutes: 30,
+  })
+  const created = await store.taskCreate({
+    title: 'Two-step chat work',
+    objective: 'Dispatch both ready steps promptly.',
+    acceptance: 'Both steps reach the employee seat.',
+    steps: ['tester', 'tester'],
+  })
+  const agent = {
+    status: 'idle',
+    followups: [],
+    followup(message) {
+      this.followups.push(message)
+      this.status = 'running'
+    },
+  }
+  const ctx = {
+    agents: { get: (sessionId) => sessionId === 'seat-e5' ? agent : undefined },
+    get: (name) => name === 'workspaceRegistry'
+      ? {
+          list: () => [{ id: 'ws-a', title: 'Team A', defaultEnvironmentId: 'env-a' }],
+          environments: { mainDirectory: () => root },
+        }
+      : undefined,
+  }
+  const wakeState = new Map()
+  const first = await runEmployeeWakeScan(ctx, wakeState, 2000)
+  assert.equal(first.woke.length, 1)
+  assert.equal(first.woke[0].taskId, created.task_id)
+  agent.status = 'idle'
+  const sameWork = await runEmployeeWakeScan(ctx, wakeState, 3000)
+  assert.equal(sameWork.woke.length, 0, 'the same pending step must not be dispatched twice')
+  const claim = await store.employeeClaim({ employee_uid: 'E0005', sessionId: 'seat-e5' })
+  assert.equal(claim.task_id, created.task_id)
+  await store.employeeComplete({
+    employee_uid: 'E0005',
+    sessionId: 'seat-e5',
+    task_id: claim.task_id,
+    token: claim.token,
+    outcome: 'done',
+    summary: 'First tester step done.',
+    evidence: 'First step verified.',
+    memory_note: 'none',
+  })
+  const detail = await store.ticketDetail({ task_id: created.task_id })
+  assert.equal(detail.ticket.current_index, 1)
+  agent.status = 'idle'
+  const second = await runEmployeeWakeScan(ctx, wakeState, 4000)
+  assert.equal(second.woke.length, 1, 'a new ready step must not wait for the wake cooldown')
+  assert.equal(second.woke[0].taskId, created.task_id)
+  assert.equal(agent.followups.length, 2)
+})
+
+test('employee wake trigger registry calls the registered listener and can be disposed', () => {
+  const seen = []
+  const dispose = registerEmployeeWakeTrigger((options) => { seen.push(options) })
+  try {
+    assert.equal(triggerEmployeeWake({ waitForAgents: ['seat-a'] }), true)
+    assert.deepEqual(seen, [{ waitForAgents: ['seat-a'] }])
+  } finally {
+    dispose()
+  }
+  assert.equal(triggerEmployeeWake(), false)
 })
 
 test('role wake scan is Host-gated, event-first and silent when no role step is ready', async (t) => {

@@ -87,7 +87,7 @@
 ### 4.4 自主唤醒
 
 - `wake` 属于员工，不属于岗位；`superteam_employee_work` 只接受绑定员工自己的席位。开启 wake 前必须有该员工直聊绑定，否则 `EMPLOYEE_CHAT_REQUIRED`。
-- Host 每 15 秒由工作区注册表扫描，先在本地检查信箱，不额外调用模型。只有“有可领取工作”或“有未处理的 `immediate` 邮件”才触发 `followup`；`digest` 邮件不单独唤醒，只在员工因工作唤醒时优先展示，`silent` 永不触发唤醒。员工缺席会话、正在运行或冷却未到时不唤醒；关闭 wake 用 `wake.enabled=false`。
+- Host 每 15 秒由工作区注册表扫描兜底，并在保存员工、任务/版本变化、步骤完成等写入后立即触发扫描；员工完成步骤后会等该席位 `whenIdle` 再补一次扫描。扫描先在本地检查信箱，不额外调用模型。只有“有可领取工作”或“有未处理的 `immediate` 邮件”才触发 `followup`；`digest` 邮件不单独唤醒，只在员工因工作唤醒时优先展示，`silent` 永不触发唤醒。员工缺席会话或正在运行时不唤醒；关闭 wake 用 `wake.enabled=false`。`dispatch_via_chat` 的新待办步骤按 `task:step:role` 签名立即派发，不受 `wake.every_minutes` 冷却影响，同一步骤不会重复派发。
 - `employeeClaim` 的闸门：存在非 `silent` 且需要确认（`requires_ack`）的未 ack 邮件，或存在未读的 `immediate` 邮件时，抛 `MAILBOX_PENDING`。只有 `read` 不算处理完；`digest` 且 `requires_ack=false` 的更新摘要不阻止领取工作。处理并 ack 后才能继续 claim。
 - 中断记忆候选：worker 在正常收尾前被中断时（`superteam_worker_control` 的 stop/retry、会议或界面强制拉会、`expireActiveLeases` 租约过期），Host 在销毁 worker 前读取其会话事件，取最后一条 `MEMORY:` 行（`none` / 空则不投递），由 `stageMemoryCandidate` 写入一封 `type=memory_candidate`、`digest`、`requires_ack=true`、`resource_type=task` 的邮件（payload 存完整 MEMORY 行、task_id、role、step_index、worker_session_id、reason；同 worker 会话用去重键只投一次）。它不直接写记忆、不单独唤醒；员工 read 后在 ack 时填确认后的 `memory_note`（≤1000 字）才写入本人记忆并带上 `[taskId]`，不带则丢弃。
 - 员工直聊会话在 `superteam-worker` preset 下运行；直聊本身不领活，只有【员工自主唤醒】后台消息才 claim/complete 一步。
